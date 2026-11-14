@@ -1,0 +1,20 @@
+[package]
+name = "framecraft-pdf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft printouts: style sheets, materials and costs, cutting list, bar plan and estimate as A4 pages, written to PDF with krilla"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+framecraft-doc = { workspace = true }
+framecraft-catalog = { workspace = true }
+framecraft-calc = { workspace = true }
+framecraft-optimize = { workspace = true }
+framecraft-render = { workspace = true }
+krilla = { workspace = true }
+thiserror = { workspace = true }

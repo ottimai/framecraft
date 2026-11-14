@@ -1,0 +1,18 @@
+[package]
+name = "framecraft-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft drawings: window elevations with profiles, glass, opening symbols and dimensions as a vector scene, its built-in stroke font, and rasterising on tiny-skia"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+framecraft-doc = { workspace = true }
+framecraft-catalog = { workspace = true }
+framecraft-calc = { workspace = true }
+thiserror = { workspace = true }
+tiny-skia = { workspace = true }
