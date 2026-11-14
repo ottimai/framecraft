@@ -1,0 +1,22 @@
+[package]
+name = "framecraft-format"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft files: .framecraft jobs (zip of job.json and a catalog snapshot), catalog TOML and the .fpz profile archive import"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+framecraft-doc = { workspace = true }
+framecraft-catalog = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft-atomic = { workspace = true }

@@ -1,0 +1,451 @@
+//! Import of `.fpz` profile archives, the zip catalogs profile suppliers publish for FP PRO-style
+//! fabrication software.
+//!
+//! An archive holds one cross-section drawing per profile at
+//! `Profili/<maker>/<system>/Dxf/<series>/<code>.DXF`. The drawing's attribute tags carry the
+//! profile's data as `KEY:VALUE` (description, weight, stock bar length, glass range and more);
+//! the series' display names are in the root manifests. FrameCraft reads the drawings and those
+//! few values and builds a [`Catalog`] with one [`Series`] per series folder: each profile gets its
+//! code, description, a guessed [`Role`], its face and depth (from the drawing's extent), stock
+//! bar length, weight and the section drawing itself. Prices, colours, glass, accessories and the
+//! series' defaults are not in the drawings: an imported series is set up before positions are
+//! calculated in it. Everything else in the archive (node, structure and block files, `.ADD`
+//! files, the binary `SHAPES.DAT`) is counted in the [`ImportReport`] and left alone; nothing in an
+//! archive is ever run.
+//!
+//! Drawing axes: the archives draw a section with the outside to the left and the glazing at the
+//! top, so a drawing's x runs through the depth and its y along the face. FrameCraft's sections
+//! run x along the face and y through the depth, both from the extent's corner.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Cursor, Read};
+
+use framecraft_catalog::{Catalog, Defaults, MAX_SECTION_PATHS, MAX_SECTION_POINTS, Material, Profile, Role, Series};
+use framecraft_geom::{Joint, limits};
+
+use crate::{FormatError, dxf};
+
+/// What an import made, and what it skipped or ignored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Import {
+    pub catalog: Catalog,
+    pub report: ImportReport,
+}
+
+/// What an import did, for the user.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ImportReport {
+    pub series: usize,
+    pub profiles: usize,
+    /// Why items were skipped, one line each (at most [`MAX_REPORTED`], then a count).
+    pub skipped: Vec<String>,
+    /// Archive members not imported, counted by kind (extension, lowercase).
+    pub ignored: BTreeMap<String, usize>,
+    /// Remarks on the import as a whole.
+    pub notes: Vec<String>,
+}
+
+/// The most skipped items listed one by one in a report.
+pub const MAX_REPORTED: usize = 200;
+/// Flattening tolerance for arcs in section drawings, and the distance at which ends meet (mm).
+const ARC_TOLERANCE: f64 = 0.05;
+const JOIN: f64 = 0.01;
+
+/// Limits on what one archive may hold or unpack (zip bombs).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Caps {
+    pub entries: usize,
+    pub member: u64,
+    pub total: u64,
+}
+
+pub(crate) const CAPS: Caps = Caps { entries: 50_000, member: 16 * 1024 * 1024, total: 1024 * 1024 * 1024 };
+
+impl ImportReport {
+    fn skip(&mut self, why: String) {
+        if self.skipped.len() < MAX_REPORTED {
+            self.skipped.push(why);
+        } else if self.skipped.len() == MAX_REPORTED {
+            self.skipped.push("… and more".into());
+        }
+    }
+
+    fn ignore(&mut self, kind: &str) {
+        *self.ignored.entry(kind.to_string()).or_default() += 1;
+    }
+}
+
+/// One section drawing found in the archive.
+struct Entry {
+    index: usize,
+    path: String,
+    code: String,
+}
+
+/// Read a profile archive. `name` (the file name) names the catalog when the archive does not.
+pub fn import(name: &str, bytes: &[u8]) -> Result<Import, FormatError> {
+    import_with(name, bytes, CAPS)
+}
+
+pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import, FormatError> {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| FormatError::Corrupt(format!("not a zip archive: {e}")))?;
+    if z.len() > caps.entries {
+        return Err(FormatError::Corrupt(format!("the archive has more than {} entries", caps.entries)));
+    }
+    let mut report = ImportReport::default();
+    let mut left = caps.total;
+    let mut brand = String::new();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    // series folder -> system folder -> drawings
+    let mut found: BTreeMap<String, BTreeMap<String, Vec<Entry>>> = BTreeMap::new();
+    let entries: Vec<(usize, String, bool)> =
+        (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
+    for (index, path, is_dir) in entries {
+        if is_dir {
+            continue;
+        }
+        let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        let file = parts.last().copied().unwrap_or_default();
+        let upper = file.to_ascii_uppercase();
+        match parts.as_slice() {
+            [p, maker, dir, d, series, f]
+                if p.eq_ignore_ascii_case("profili") && d.eq_ignore_ascii_case("dxf") && f.to_ascii_uppercase().ends_with(".DXF") =>
+            {
+                if brand.is_empty() {
+                    brand = clip(maker);
+                }
+                let code = f.get(..f.len().saturating_sub(4)).unwrap_or_default().trim().to_string();
+                let e = Entry { index, path: path.clone(), code };
+                found.entry(series.to_string()).or_default().entry(dir.to_string()).or_default().push(e);
+            }
+            [_] if upper == "ARCHIVE_REQUEST.XML" || upper == "SETUP_MANIFEST.XML" => {
+                let text = read_text(&mut z, index, &path, caps, &mut left)?;
+                read_names(&text, upper == "ARCHIVE_REQUEST.XML", &mut names, &mut brand);
+            }
+            [_] if upper == "FPP_INSTALLER.XML" => {
+                report.ignore("installer script");
+                report.notes.push("The archive's installer instructions (FPP_INSTALLER.XML) were ignored: nothing in an archive is run.".into());
+            }
+            _ => report.ignore(&kind(file)),
+        }
+    }
+    let mut series = Vec::new();
+    for (code, dirs) in found {
+        let Some(s) = read_series(&mut z, &code, dirs, &names, caps, &mut left, &mut report)? else { continue };
+        series.push(s);
+    }
+    if series.is_empty() {
+        return Err(FormatError::Corrupt("no profile sections found (expected Profili/<maker>/<system>/Dxf/<series>/<code>.DXF)".into()));
+    }
+    report.series = series.len();
+    report.profiles = series.iter().map(|s| s.profiles.len()).sum();
+    report.notes.push("Prices, colours, glass, accessories and the series' default profiles are not in a profile archive: set them up before calculating positions in these series.".into());
+    report.notes.push("Profile roles were guessed from their descriptions, and every series is marked aluminium: check both.".into());
+    let stem = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
+    let title = if brand.is_empty() { stem.trim().to_string() } else { brand.clone() };
+    let mut id = slug(&title);
+    if id.is_empty() {
+        id = "imported".into();
+    }
+    let catalog =
+        Catalog { id, name: title, maker: brand, currency: "EUR".into(), series, glass: Vec::new(), colours: Vec::new(), accessories: Vec::new() };
+    catalog.validate()?;
+    Ok(Import { catalog, report })
+}
+
+/// One series from its drawings. A series found in several system folders is read from the
+/// preferred one (see [`pick_dir`]); the other copies are reported and skipped.
+fn read_series(
+    z: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    code: &str,
+    mut dirs: BTreeMap<String, Vec<Entry>>,
+    names: &BTreeMap<String, String>,
+    caps: Caps,
+    left: &mut u64,
+    report: &mut ImportReport,
+) -> Result<Option<Series>, FormatError> {
+    let Some(dir) = pick_dir(code, dirs.keys()) else { return Ok(None) };
+    let Some(mut entries) = dirs.remove(&dir) else { return Ok(None) };
+    for (other, list) in &dirs {
+        report.skip(format!("series {code}: {} drawings in folder {other} skipped (a second copy; {dir} was read)", list.len()));
+    }
+    entries.sort_by(|a, b| a.code.cmp(&b.code).then(a.path.cmp(&b.path)));
+    let mut profiles: Vec<Profile> = Vec::new();
+    let mut seen = BTreeSet::new();
+    for e in entries {
+        if e.code.is_empty() || !seen.insert(e.code.clone()) {
+            report.skip(format!("{}: a second drawing for profile {}", e.path, e.code));
+            continue;
+        }
+        if profiles.len() >= limits::MAX_CATALOG_ITEMS {
+            report.skip(format!("series {code}: more than {} profiles", limits::MAX_CATALOG_ITEMS));
+            break;
+        }
+        let bytes = match read_member(z, e.index, &e.path, caps.member, left) {
+            Ok(b) => b,
+            Err(Budget::Member(why)) => {
+                report.skip(why);
+                continue;
+            }
+            Err(Budget::Total(err)) => return Err(err),
+        };
+        match profile(&e.code, &bytes) {
+            Ok((p, note)) => {
+                if let Some(n) = note {
+                    report.skip(format!("{}: {n}", e.path));
+                }
+                profiles.push(p);
+            }
+            Err(why) => report.skip(format!("{}: {why}", e.path)),
+        }
+    }
+    if profiles.is_empty() {
+        report.skip(format!("series {code}: no usable profile drawings"));
+        return Ok(None);
+    }
+    Ok(Some(Series {
+        code: code.to_string(),
+        name: names.get(code).cloned().unwrap_or_else(|| code.to_string()),
+        material: Material::default(),
+        price_kg: 0.0,
+        uf: 0.0,
+        defaults: Defaults::default(),
+        profiles,
+        beads: Vec::new(),
+        kits: Vec::new(),
+        sash_min: [0.0, 0.0],
+        sash_max: [limits::MAX_LENGTH_MM, limits::MAX_LENGTH_MM],
+    }))
+}
+
+/// The system folder to read a series from: one not starting with `_` (archives keep
+/// underscore-prefixed copies of some systems), the one named like the series first, then the
+/// first by name.
+fn pick_dir<'a>(series: &str, dirs: impl Iterator<Item = &'a String>) -> Option<String> {
+    let mut dirs: Vec<&String> = dirs.collect();
+    dirs.sort_by_key(|d| (d.starts_with('_'), !d.eq_ignore_ascii_case(series), d.to_ascii_uppercase()));
+    dirs.first().map(|d| d.to_string())
+}
+
+/// A profile from its section drawing: the profile, and a remark when part of it was left out.
+fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<String>), String> {
+    let d = dxf::parse(bytes).map_err(|e| e.to_string())?;
+    let Some([x0, y0, x1, y1]) = d.bbox() else { return Err("the drawing has no lines or arcs".into()) };
+    let face = round2(y1 - y0);
+    let depth = round2(x1 - x0);
+    if !(1.0..=1000.0).contains(&face) || !(0.0..=1000.0).contains(&depth) {
+        return Err(format!("a section of {face} × {depth} mm is out of range (1–1000 mm)"));
+    }
+    let description: String = d.attribute("DESC").unwrap_or_default().chars().take(500).collect();
+    let bar_length = d
+        .attribute("BL01")
+        .and_then(|v| v.split(',').next())
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| (100.0..=limits::MAX_LENGTH_MM).contains(v))
+        .unwrap_or(6500.0);
+    let kg_m = d.attribute("DENS").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| (0.0..=1000.0).contains(v)).unwrap_or(0.0);
+    let mut note = None;
+    let mut section: Vec<Vec<[f64; 2]>> = d
+        .paths(ARC_TOLERANCE, JOIN)
+        .into_iter()
+        .map(|p| p.points.into_iter().map(|[x, y]| [round2(y - y0), round2(x - x0)]).collect::<Vec<_>>())
+        .filter(|p| p.len() > 1)
+        .collect();
+    let points: usize = section.iter().map(Vec::len).sum();
+    if section.len() > MAX_SECTION_PATHS || points > MAX_SECTION_POINTS {
+        note = Some(format!("the section drawing is too detailed ({points} points) and was left out"));
+        section.clear();
+    }
+    let role = guess_role(&description);
+    Ok((
+        Profile {
+            code: code.chars().take(200).collect(),
+            description,
+            role,
+            face,
+            depth,
+            glass_bite: 0.0,
+            overlap: 0.0,
+            engagement: 0.0,
+            joint: Joint::default(),
+            bar_length,
+            price_m: 0.0,
+            kg_m,
+            section,
+        },
+        note,
+    ))
+}
+
+/// The role a profile's description names first (Italian or English), or [`Role::Other`].
+fn guess_role(description: &str) -> Role {
+    const WORDS: &[(&str, Role)] = &[
+        ("telaio", Role::Frame),
+        ("frame", Role::Frame),
+        ("anta", Role::Sash),
+        ("sash", Role::Sash),
+        ("montante", Role::Mullion),
+        ("mullion", Role::Mullion),
+        ("traverso", Role::Transom),
+        ("transom", Role::Transom),
+        ("fermavetro", Role::Bead),
+        ("bead", Role::Bead),
+        ("soglia", Role::Threshold),
+        ("threshold", Role::Threshold),
+    ];
+    let text = description.to_lowercase();
+    let mut best: Option<(usize, Role)> = None;
+    for &(word, role) in WORDS {
+        let Some(at) = word_at(&text, word) else { continue };
+        if best.is_none_or(|(b, _)| at < b) {
+            best = Some((at, role));
+        }
+    }
+    best.map_or(Role::Other, |(_, r)| r)
+}
+
+/// Where `word` first starts a word of `text` (not preceded by a letter or digit).
+fn word_at(text: &str, word: &str) -> Option<usize> {
+    text.match_indices(word).map(|(i, _)| i).find(|&i| !text.get(..i).and_then(|s| s.chars().next_back()).is_some_and(char::is_alphanumeric))
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// A catalog id from a name: lowercase letters, digits and `-`.
+fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    out.trim_end_matches('-').to_string()
+}
+
+/// How an archive member is counted in the report: its extension, or its name when it has none.
+fn kind(file: &str) -> String {
+    let lower = file.to_lowercase();
+    let k = match lower.rsplit_once('.') {
+        Some((_, ext)) if !ext.is_empty() => format!(".{ext}"),
+        _ => lower,
+    };
+    k.chars().take(32).collect()
+}
+
+enum Budget {
+    /// This member is too large: skip it.
+    Member(String),
+    /// The archive as a whole unpacks to too much: stop.
+    Total(FormatError),
+}
+
+fn read_member(z: &mut zip::ZipArchive<Cursor<&[u8]>>, index: usize, path: &str, limit: u64, left: &mut u64) -> Result<Vec<u8>, Budget> {
+    let f = z.by_index(index).map_err(|e| Budget::Member(format!("{path}: {e}")))?;
+    let too_large = || Budget::Member(format!("{path}: larger than {}, skipped", size(limit)));
+    if f.size() > limit {
+        return Err(too_large());
+    }
+    let mut data = Vec::new();
+    f.take(limit.saturating_add(1)).read_to_end(&mut data).map_err(|e| Budget::Member(format!("{path}: {e}")))?;
+    if data.len() as u64 > limit {
+        return Err(too_large());
+    }
+    *left = left.checked_sub(data.len() as u64).ok_or_else(|| Budget::Total(FormatError::Corrupt("the archive unpacks to too much data".into())))?;
+    Ok(data)
+}
+
+/// A byte count for the user: whole MiB when it is one, bytes otherwise.
+fn size(n: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if n >= MIB && n.is_multiple_of(MIB) { format!("{} MiB", n / MIB) } else { format!("{n} bytes") }
+}
+
+fn read_text(z: &mut zip::ZipArchive<Cursor<&[u8]>>, index: usize, path: &str, caps: Caps, left: &mut u64) -> Result<String, FormatError> {
+    match read_member(z, index, path, caps.member, left) {
+        Ok(b) => Ok(match String::from_utf8(b) {
+            Ok(s) => s,
+            Err(e) => e.into_bytes().iter().map(|&b| char::from(b)).collect(),
+        }),
+        Err(Budget::Member(_)) => Ok(String::new()),
+        Err(Budget::Total(e)) => Err(e),
+    }
+}
+
+/// Series display names (and the maker) from a root manifest: `ARCHIVE_REQUEST.XML`
+/// (`<profiles brand serie ext_serie>`) or `SETUP_MANIFEST.XML` (`<Serie name ext_name>`).
+fn read_names(xml: &str, request: bool, names: &mut BTreeMap<String, String>, brand: &mut String) {
+    let (tag, code, ext) = if request { ("profiles", "serie", "ext_serie") } else { ("serie", "name", "ext_name") };
+    for attrs in tags(xml, tag) {
+        if let (Some(c), Some(n)) = (attr(&attrs, code), attr(&attrs, ext))
+            && !n.trim().is_empty()
+        {
+            names.entry(c.trim().to_string()).or_insert_with(|| clip(&n));
+        }
+        if brand.is_empty()
+            && let Some(b) = attr(&attrs, "brand")
+        {
+            *brand = clip(&b);
+        }
+    }
+}
+
+/// A name from a manifest, trimmed and cut to a sensible length.
+fn clip(s: &str) -> String {
+    s.trim().chars().take(200).collect()
+}
+
+/// The attribute lists of every `<tag …>` element in `xml` (tag names compared ignoring case).
+fn tags(xml: &str, tag: &str) -> Vec<String> {
+    let lower = xml.to_ascii_lowercase();
+    let open = format!("<{}", tag.to_ascii_lowercase());
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = lower.get(from..).and_then(|s| s.find(&open)) {
+        let start = from + at + open.len();
+        from = start;
+        // `<serie` must not match `<series`.
+        if !lower.get(start..).and_then(|s| s.chars().next()).is_some_and(|c| c.is_whitespace() || c == '/' || c == '>') {
+            continue;
+        }
+        let end = lower.get(start..).and_then(|s| s.find('>')).map_or(lower.len(), |e| start + e);
+        out.push(xml.get(start..end).unwrap_or_default().to_string());
+        from = end;
+        if out.len() >= 10_000 {
+            break;
+        }
+    }
+    out
+}
+
+/// The value of attribute `name` in an element's attribute list, entities decoded.
+fn attr(attrs: &str, name: &str) -> Option<String> {
+    let mut rest = attrs;
+    loop {
+        let eq = rest.find('=')?;
+        let key = rest.get(..eq)?.trim().rsplit(char::is_whitespace).next().unwrap_or_default();
+        let after = rest.get(eq + 1..)?.trim_start();
+        let quote = after.chars().next()?;
+        if quote != '"' && quote != '\'' {
+            return None;
+        }
+        let body = after.get(1..)?;
+        let close = body.find(quote)?;
+        let value = body.get(..close)?;
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"));
+        }
+        rest = body.get(close + 1..)?;
+    }
+}
+
+#[cfg(test)]
+#[path = "fpz_tests.rs"]
+mod tests;

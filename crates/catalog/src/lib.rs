@@ -111,15 +111,20 @@ pub struct Profile {
     /// Weight per metre (kg).
     #[serde(default)]
     pub kg_m: f64,
-    /// The cross-section outline (mm, x along the face from the outer edge, y through the depth
-    /// from the outside), for drawings. Optional.
+    /// The cross-section drawing, for printouts: polylines in mm, x along the face from the outer
+    /// edge, y through the depth from the outside. A path whose last point repeats its first is
+    /// closed. Optional.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub section: Vec<[f64; 2]>,
+    pub section: Vec<Vec<[f64; 2]>>,
 }
 
 fn default_bar() -> f64 {
     6500.0
 }
+
+/// The most paths, and points over all paths, in one profile's section drawing.
+pub const MAX_SECTION_PATHS: usize = 2_000;
+pub const MAX_SECTION_POINTS: usize = 50_000;
 
 /// A glass (or panel) type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -292,12 +297,17 @@ pub struct KitRule {
     pub qty: Qty,
 }
 
-/// The profiles a series uses by default for each role.
+/// The profiles, colour and glass a series uses by default. Any may be empty (a series imported
+/// from a profile archive has none yet); a position cannot be calculated in a series until the
+/// defaults it needs are set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Defaults {
+    #[serde(default)]
     pub frame: String,
+    #[serde(default)]
     pub sash: String,
+    #[serde(default)]
     pub mullion: String,
     /// The transom profile; the mullion's when empty.
     #[serde(default)]
@@ -305,7 +315,9 @@ pub struct Defaults {
     /// The mullion dividing a sash; the series mullion when empty.
     #[serde(default)]
     pub sash_mullion: String,
+    #[serde(default)]
     pub colour: String,
+    #[serde(default)]
     pub glass: String,
 }
 
@@ -382,6 +394,9 @@ impl Series {
             Role::Mullion | Role::Transom => &d.mullion,
             _ => return Err(CatalogError::Missing { kind: "default profile", code: role.name().into() }),
         };
+        if code.is_empty() {
+            return Err(CatalogError::Invalid(format!("series {} has no default {} profile", self.code, role.name())));
+        }
         self.profile(code)
     }
 
@@ -495,10 +510,10 @@ impl Catalog {
             check_range(&w("bar length"), p.bar_length, 100.0, limits::MAX_LENGTH_MM)?;
             price(&w("price"), p.price_m)?;
             price(&w("weight"), p.kg_m)?;
-            if p.section.len() > 10_000 {
-                return Err(CatalogError::Invalid(w("section has too many points")));
+            if p.section.len() > MAX_SECTION_PATHS || p.section.iter().map(Vec::len).sum::<usize>() > MAX_SECTION_POINTS {
+                return Err(CatalogError::Invalid(w("section has too many paths or points")));
             }
-            for pt in &p.section {
+            for pt in p.section.iter().flatten() {
                 check_range(&w("section x"), pt[0], -1000.0, 1000.0)?;
                 check_range(&w("section y"), pt[1], -1000.0, 1000.0)?;
             }
@@ -508,7 +523,7 @@ impl Catalog {
         }
         let d = &s.defaults;
         let roles = [(Role::Frame, &d.frame), (Role::Sash, &d.sash), (Role::Mullion, &d.mullion)];
-        for (role, code) in roles {
+        for (role, code) in roles.into_iter().filter(|(_, code)| !code.is_empty()) {
             let p = s.profile(code)?;
             let ok = p.role == role || (role == Role::Mullion && p.role == Role::Transom);
             if !ok {
@@ -521,8 +536,12 @@ impl Catalog {
         if !d.sash_mullion.is_empty() {
             s.profile(&d.sash_mullion)?;
         }
-        self.colour(&d.colour)?;
-        self.glass(&d.glass)?;
+        if !d.colour.is_empty() {
+            self.colour(&d.colour)?;
+        }
+        if !d.glass.is_empty() {
+            self.glass(&d.glass)?;
+        }
         for b in &s.beads {
             check_mm("bead rule min", b.min)?;
             check_mm("bead rule max", b.max)?;

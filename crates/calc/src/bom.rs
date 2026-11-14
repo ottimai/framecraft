@@ -240,6 +240,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     framecraft_doc::validate_position(position)?;
     let series = catalog.series(&position.series)?;
     let colour = if position.colour.is_empty() { series.defaults.colour.clone() } else { position.colour.clone() };
+    if colour.is_empty() {
+        return Err(CalcError::Invalid(format!("no colour is chosen and series {} has no default colour", series.code)));
+    }
     catalog.colour(&colour)?;
     if !position.colour_in.is_empty() {
         catalog.colour(&position.colour_in)?;
@@ -315,6 +318,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             return Err(CalcError::Invalid(format!("{name} has no room inside its frame and dividers")));
         }
         let code = if r.light.glass.is_empty() { position_glass } else { r.light.glass.as_str() };
+        if code.is_empty() {
+            return Err(CalcError::Invalid(format!("{name} has no glass and series {} has no default glass", series.code)));
+        }
         let glass = catalog.glass(code)?;
         let opening = r.light.opening;
         let (sash_rect, visible, pane) = if opening.has_sash() {

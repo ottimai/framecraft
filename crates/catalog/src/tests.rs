@@ -46,6 +46,22 @@ fn hostile_catalogs_are_rejected_not_panicking() {
 }
 
 #[test]
+fn a_series_without_defaults_validates_and_says_what_is_missing() {
+    let mut cat = demo70().unwrap();
+    cat.series[0].defaults = super::Defaults::default();
+    cat.validate().unwrap();
+    let err = cat.series[0].default_profile(Role::Frame).unwrap_err();
+    assert_eq!(err, CatalogError::Invalid("series D70 has no default frame profile".into()));
+    // Sections over the caps are refused.
+    let mut detailed = demo70().unwrap();
+    detailed.series[0].profiles[0].section = vec![vec![[0.0, 0.0], [1.0, 0.0]]; super::MAX_SECTION_PATHS + 1];
+    assert!(detailed.validate().is_err());
+    let mut far = demo70().unwrap();
+    far.series[0].profiles[0].section = vec![vec![[0.0, 0.0], [5000.0, 0.0]]];
+    assert!(far.validate().is_err());
+}
+
+#[test]
 fn quantity_rules() {
     let m = |of: Measure| match of {
         Measure::Width => 526.0,
