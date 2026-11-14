@@ -1,0 +1,285 @@
+//! A job's positions (its items): add, copy, delete and order them, select one, and set what it
+//! is made of.
+
+use framecraft_catalog::Catalog;
+use framecraft_doc::{CellPath, NewPosition, Position};
+use framecraft_geom::limits;
+use serde_json::{Value, json};
+
+use crate::cmd::CommandSpec;
+use crate::cmd::job::to_json;
+use crate::params::{opt_count, opt_id, opt_num, opt_string, req_index, req_num};
+use crate::{EngineError, Result, Selection, Session, bad, spec};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        spec!(
+            "position.add",
+            "New door/window",
+            "{width (mm), height (mm), qty?, series? (default: the catalog's first), colour?, glass? (default: the series'), description?}",
+            true,
+            add
+        ),
+        spec!("position.duplicate", "Copy", "{id? (default: the selected position)}", true, duplicate),
+        spec!("position.delete", "Delete", "{id?}", true, delete),
+        spec!("position.move", "Sort items", "{id?, to (0-based index, below the number of positions)}", true, move_to),
+        spec!("position.select", "Modify", "{id? (none: deselect), cell? (a cell path such as 0.1; \"\" is the whole style)}", false, select),
+        spec!(
+            "position.set",
+            "Change quantity",
+            "{id?, code?, description?, qty?, series?, colour? (\"\": the series' default), colourIn? (\"\": as outside), \
+             glass? (\"\": the series' default), notes?}",
+            true,
+            set
+        ),
+        spec!("position.setTimes", "Production times", "{id?, cutting? (minutes per piece), machining?, assembly?, installation?}", true, set_times),
+        spec!("position.list", "Items", "{}", false, list),
+        spec!("position.info", "Item details", "{id?}", false, info),
+    ]
+}
+
+/// The position `id` names, else the selected one.
+pub(crate) fn target(s: &Session, cmd: &str, p: &Value) -> Result<u64> {
+    let id = opt_id(cmd, p, "id")?;
+    Ok(s.position_or_selected(cmd, id)?.id)
+}
+
+/// Check that the catalog has `what` `code` (an empty code is allowed: "none" or "the default").
+fn check(cmd: &str, catalog: &Catalog, what: &str, code: &str) -> Result<()> {
+    let found = match what {
+        "series" => catalog.series(code).is_ok(),
+        "colour" | "colourIn" => catalog.colour(code).is_ok(),
+        _ => catalog.glass(code).is_ok(),
+    };
+    if code.is_empty() || found {
+        return Ok(());
+    }
+    Err(bad(cmd, format!("catalog `{}` has no {what} `{code}` (see catalog.info)", catalog.id)))
+}
+
+fn select_position(s: &mut Session, id: Option<u64>) -> Result<()> {
+    s.ds()?;
+    s.set_selection(Selection { position: id, cell: CellPath::root() });
+    Ok(())
+}
+
+fn add(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.add";
+    let (width, height) = (req_num(cmd, p, "width")?, req_num(cmd, p, "height")?);
+    let qty = opt_count(cmd, p, "qty", u64::from(limits::MAX_QTY))?.unwrap_or(1);
+    let description = opt_string(cmd, p, "description")?;
+    let catalog = s.doc()?.catalog.clone();
+    let series = match opt_string(cmd, p, "series")? {
+        Some(code) => catalog.series(code.trim()).map_err(|e| bad(cmd, e.to_string()))?,
+        None => catalog
+            .series
+            .first()
+            .ok_or_else(|| EngineError::Disabled(cmd.into(), format!("catalog `{}` has no series: import one and run catalog.use", catalog.id)))?,
+    };
+    let colour = opt_string(cmd, p, "colour")?.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| series.defaults.colour.clone());
+    let glass = opt_string(cmd, p, "glass")?.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| series.defaults.glass.clone());
+    check(cmd, &catalog, "colour", &colour)?;
+    check(cmd, &catalog, "glass", &glass)?;
+    let new = NewPosition { series: series.code.clone(), colour, glass, width, height, qty: u32::try_from(qty).unwrap_or(1) };
+    let job = s.job_mut()?;
+    let id = job.add_position(new).map_err(crate::refused(cmd))?;
+    if let Some(d) = description {
+        job.update_position(id, |pos| {
+            pos.description = d;
+            Ok(())
+        })
+        .map_err(crate::refused(cmd))?;
+    }
+    let code = job.position(id)?.code.clone();
+    select_position(s, Some(id))?;
+    Ok(json!({"id": id, "code": code}))
+}
+
+fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.duplicate";
+    let id = target(s, cmd, p)?;
+    let job = s.job_mut()?;
+    let new = job.duplicate_position(id).map_err(crate::refused(cmd))?;
+    let code = job.position(new)?.code.clone();
+    select_position(s, Some(new))?;
+    Ok(json!({"id": new, "code": code}))
+}
+
+fn delete(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.delete";
+    let id = target(s, cmd, p)?;
+    let job = s.job_mut()?;
+    let i = job.index_of(id)?;
+    job.remove_position(id)?;
+    // The position that took its place is selected, else the one before.
+    let next = job.positions.get(i).or_else(|| job.positions.back()).map(|p| p.id);
+    if s.selection().position == Some(id) {
+        select_position(s, next)?;
+    }
+    Ok(json!({"deleted": id, "positions": s.job()?.positions.len()}))
+}
+
+fn move_to(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.move";
+    let id = target(s, cmd, p)?;
+    let to = req_index(cmd, p, "to")?;
+    let job = s.job_mut()?;
+    let last = job.positions.len().saturating_sub(1);
+    if to > last {
+        return Err(bad(cmd, format!("`to` must be from 0 to {last}")));
+    }
+    job.move_position(id, to)?;
+    Ok(json!({"id": id, "index": job.index_of(id)?}))
+}
+
+fn select(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.select";
+    let id = opt_id(cmd, p, "id")?;
+    let cell = opt_string(cmd, p, "cell")?;
+    let position = match (id, &cell) {
+        (Some(id), _) => Some(s.job()?.position(id)?.id),
+        // A cell alone picks it in the selected position.
+        (None, Some(_)) => Some(s.position_or_selected(cmd, None)?.id),
+        (None, None) => None,
+    };
+    let path = match position {
+        Some(id) => s.cell_or_selected(cmd, id, cell.as_deref().or(Some("")))?,
+        None => CellPath::root(),
+    };
+    s.set_selection(Selection { position, cell: path });
+    let sel = s.selection();
+    Ok(json!({"position": sel.position, "cell": sel.cell.to_string()}))
+}
+
+fn set(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.set";
+    let id = target(s, cmd, p)?;
+    let catalog = s.doc()?.catalog.clone();
+    let code = opt_string(cmd, p, "code")?.map(|c| c.trim().to_string());
+    let description = opt_string(cmd, p, "description")?;
+    let notes = opt_string(cmd, p, "notes")?;
+    let qty = opt_count(cmd, p, "qty", u64::from(limits::MAX_QTY))?;
+    let series = opt_string(cmd, p, "series")?.map(|c| c.trim().to_string());
+    if let Some(code) = &series {
+        if code.is_empty() {
+            return Err(bad(cmd, "`series` is empty"));
+        }
+        check(cmd, &catalog, "series", code)?;
+    }
+    let mut codes = Vec::new();
+    for key in ["colour", "colourIn", "glass"] {
+        if let Some(c) = opt_string(cmd, p, key)? {
+            let c = c.trim().to_string();
+            check(cmd, &catalog, key, &c)?;
+            codes.push((key, c));
+        }
+    }
+    if let Some(c) = &code
+        && s.job()?.positions.iter().any(|q| q.id != id && &q.code == c)
+    {
+        return Err(bad(cmd, format!("another position already has code `{c}`")));
+    }
+    s.job_mut()?
+        .update_position(id, |pos| {
+            if let Some(c) = code {
+                pos.code = c;
+            }
+            if let Some(d) = description {
+                pos.description = d;
+            }
+            if let Some(n) = notes {
+                pos.notes = n;
+            }
+            if let Some(q) = qty {
+                pos.qty = u32::try_from(q).unwrap_or(pos.qty);
+            }
+            if let Some(sr) = series {
+                pos.series = sr;
+            }
+            // An empty colour or glass falls back to the series' default (looked up after a
+            // series change); an empty inside colour means "as outside".
+            let defaults = catalog.series(&pos.series).map(|sr| sr.defaults.clone()).ok();
+            for (key, c) in codes {
+                match key {
+                    "colour" => pos.colour = if c.is_empty() { defaults.as_ref().map(|d| d.colour.clone()).unwrap_or_default() } else { c },
+                    "colourIn" => pos.colour_in = c,
+                    _ => pos.glass = if c.is_empty() { defaults.as_ref().map(|d| d.glass.clone()).unwrap_or_default() } else { c },
+                }
+            }
+            Ok(())
+        })
+        .map_err(crate::refused(cmd))?;
+    crate::cmd::ok()
+}
+
+fn set_times(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.setTimes";
+    let id = target(s, cmd, p)?;
+    let mut values = Vec::new();
+    for key in ["cutting", "machining", "assembly", "installation"] {
+        if let Some(v) = opt_num(cmd, p, key)? {
+            values.push((key, v));
+        }
+    }
+    s.job_mut()?
+        .update_position(id, |pos| {
+            for (key, v) in values {
+                let field = match key {
+                    "cutting" => &mut pos.times.cutting,
+                    "machining" => &mut pos.times.machining,
+                    "assembly" => &mut pos.times.assembly,
+                    _ => &mut pos.times.installation,
+                };
+                *field = v;
+            }
+            Ok(())
+        })
+        .map_err(crate::refused(cmd))?;
+    crate::cmd::ok()
+}
+
+/// The style's lights, counted.
+fn lights(p: &Position) -> usize {
+    p.style.layout().map(|l| l.regions.len()).unwrap_or(0)
+}
+
+fn list(s: &mut Session, _p: &Value) -> Result<Value> {
+    let selected = s.selection().position;
+    let rows: Vec<Value> = s
+        .job()?
+        .positions
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "code": p.code,
+                "description": p.description,
+                "qty": p.qty,
+                "series": p.series,
+                "colour": p.colour,
+                "glass": p.glass,
+                "width": p.style.width,
+                "height": p.style.height,
+                "lights": lights(p),
+                "selected": selected == Some(p.id),
+            })
+        })
+        .collect();
+    Ok(Value::Array(rows))
+}
+
+fn info(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.info";
+    let id = opt_id(cmd, p, "id")?;
+    let pos = s.position_or_selected(cmd, id)?;
+    let mut v = to_json(pos)?;
+    if let Some(o) = v.as_object_mut() {
+        o.insert("lights".into(), json!(lights(pos)));
+        o.insert("index".into(), json!(s.job()?.index_of(pos.id)?));
+        let sel = s.selection();
+        if sel.position == Some(pos.id) {
+            o.insert("selectedCell".into(), json!(sel.cell.to_string()));
+        }
+    }
+    Ok(v)
+}

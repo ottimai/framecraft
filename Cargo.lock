@@ -125,6 +125,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-docpath"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545#e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -243,6 +248,27 @@ dependencies = [
  "chrono",
  "framecraft-geom",
  "imbl",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "framecraft-engine"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "craft-atomic",
+ "craft-docpath",
+ "framecraft-calc",
+ "framecraft-catalog",
+ "framecraft-doc",
+ "framecraft-format",
+ "framecraft-geom",
+ "framecraft-pdf",
+ "framecraft-render",
+ "imbl",
+ "log",
  "serde",
  "serde_json",
  "thiserror",
@@ -928,6 +954,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "framecraft-engine",
  "serde_json",
 ]
 

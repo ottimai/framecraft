@@ -26,6 +26,8 @@ framecraft-ui-egui = { path = "crates/ui-egui" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545" }
 # Crash-safe saves: write beside the destination, fsync, rename over it (retries on Windows locks).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545" }
+# Which paths a command may touch: refuses network shares, devices and URLs before any file access.
+craft-docpath = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545" }
 
 # foundation
 # 2D geometry (points, rects, lines, paths) for the elevation, joints and drawings.

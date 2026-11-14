@@ -11,7 +11,7 @@ use framecraft_geom::{Joint, check_mm, check_range, limits};
 use serde::{Deserialize, Serialize};
 
 mod demo;
-pub use demo::demo70;
+pub use demo::{DEMO70_TOML, demo70};
 
 /// Why a catalog cannot be used.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

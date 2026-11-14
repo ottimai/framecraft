@@ -1,0 +1,30 @@
+[package]
+name = "framecraft-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft engine: sessions of open jobs, undo history, and the command registry every surface (UI, CLI, control channel) dispatches through, with the FP PRO menu mirror"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+framecraft-doc = { workspace = true }
+framecraft-catalog = { workspace = true }
+framecraft-calc = { workspace = true }
+framecraft-render = { workspace = true }
+framecraft-format = { workspace = true }
+framecraft-pdf = { workspace = true }
+craft-docpath = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+imbl = { workspace = true }
+chrono = { workspace = true }
+
+# Crash-safe saves (desktop only: the browser has no file system).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft-atomic = { workspace = true }

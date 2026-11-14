@@ -133,11 +133,43 @@ fn walk(dir: &std::path::Path, f: &mut dyn FnMut(&std::path::Path)) {
     }
 }
 
-/// Menu-catalog coverage needs the engine's command registry and menu mirror, which land with the
-/// engine (M1.5); until then the task says so and fails, so nobody mistakes it for 0 %.
+/// Menu-catalog coverage → docs/parity-checklist.md.
 fn parity() -> bool {
-    eprintln!("parity: the engine crate (crates/engine) is not in the workspace yet");
-    false
+    // Ids the UI layer implements rather than the engine (dialogs, window state). None yet: the
+    // UI lands in M1.6.
+    let ui: [&str; 0] = [];
+    let (done, total, missing) = framecraft_engine::catalog::parity(&ui);
+    let pct = done as f64 * 100.0 / total.max(1) as f64;
+    // The generation date: the date of the last commit (no clock dependency in xtask).
+    let date = Command::new("git")
+        .args(["log", "-1", "--format=%cs"])
+        .current_dir(root())
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|d| format!(" {}", d.trim()))
+        .filter(|d| d.len() > 1)
+        .unwrap_or_default();
+    let mut md = format!(
+        "# Parity checklist\n\n> **Generated:**{date} by `cargo xtask parity`. Do not edit by hand.\n\nFrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program ({} commands in the engine).\n\n**{done} / {total} menu items ({pct:.1}%)**\n\n",
+        framecraft_engine::all_commands().len()
+    );
+    if missing.is_empty() {
+        md.push_str("Every catalog item has a command.\n");
+    } else {
+        md.push_str("## Missing\n\n");
+        for m in &missing {
+            md.push_str(&format!("- `{m}`\n"));
+        }
+    }
+    md.push_str("\nMenu coverage measures breadth only; see docs/target-app-parity.md for depth and fidelity.\n");
+    let path = root().join("docs/parity-checklist.md");
+    if let Err(e) = std::fs::write(&path, md) {
+        eprintln!("{}: {e}", path.display());
+        return false;
+    }
+    eprintln!("parity: {done}/{total} ({pct:.1}%) → docs/parity-checklist.md");
+    true
 }
 
 fn version(sub: Option<&str>, value: Option<&str>) -> bool {

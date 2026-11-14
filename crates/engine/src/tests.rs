@@ -1,0 +1,626 @@
+//! Engine tests: every command against junk parameters, undo and redo, batches, repeat, the menu
+//! mirror, and the commands of the first vertical slice from job to printout.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::cmd::{doc_items, item_names};
+use crate::file_access::{Roots, confined};
+
+/// A fresh folder for one test, `<tmp>/framecraft-engine-<name>-<pid>/root`, which is the only
+/// folder the commands may read or write while confined to it. `outside/` is next to it.
+struct Fixture {
+    dir: PathBuf,
+    roots: Arc<Roots>,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("framecraft-engine-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("root")).unwrap();
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        std::fs::write(dir.join("root/demo.toml"), framecraft_catalog::DEMO70_TOML).unwrap();
+        let roots = Arc::new(Roots::new(&[], &[dir.join("root").to_string_lossy().into_owned()]).unwrap());
+        Self { dir, roots }
+    }
+
+    /// `rel` inside the root, as a param.
+    fn p(&self, rel: &str) -> String {
+        self.dir.join("root").join(rel).to_string_lossy().into_owned()
+    }
+
+    fn outside(&self, rel: &str) -> String {
+        self.dir.join("outside").join(rel).to_string_lossy().into_owned()
+    }
+
+    /// Run `f` with file access confined to the root.
+    fn run<R>(&self, f: impl FnOnce() -> R) -> R {
+        confined(Some(&self.roots), f)
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[track_caller]
+fn ex(s: &mut Session, id: &str, p: Value) -> Value {
+    match s.execute(id, &p) {
+        Ok(v) => v,
+        Err(e) => panic!("{id} {p}: {e}"),
+    }
+}
+
+fn id_of(v: &Value) -> u64 {
+    v["id"].as_u64().unwrap()
+}
+
+/// A 1200 × 1400 window on the demo series.
+fn window(s: &mut Session) -> u64 {
+    id_of(&ex(s, "position.add", json!({"width": 1200, "height": 1400})))
+}
+
+fn positions(s: &Session) -> usize {
+    s.job().unwrap().positions.len()
+}
+
+fn lights(s: &Session, id: u64) -> usize {
+    s.job().unwrap().position(id).unwrap().style.layout().unwrap().regions.len()
+}
+
+/// What a failed command must leave as it was: every open job and its content, and the catalogs.
+fn state(s: &Session) -> (Vec<(u64, Arc<Doc>)>, Vec<String>) {
+    (s.docs.iter().map(|d| (d.uid, d.doc.clone())).collect(), s.catalogs.iter().map(|c| c.id.clone()).collect())
+}
+
+/// A value that lets command `cmd` get past parameter `name` (so junk in another parameter reaches
+/// its parser), or `None` to leave the name out.
+fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
+    Some(match name {
+        "path" => json!(match cmd {
+            "file.open" => f.p("job.framecraft"),
+            "catalog.import" => f.p("demo.toml"),
+            "catalog.export" => f.p("out.toml"),
+            "export.png" => f.p("out.png"),
+            "file.saveAs" => f.p("saved.framecraft"),
+            _ => f.p("out.pdf"),
+        }),
+        "id" if cmd.starts_with("catalog.") => json!("demo"),
+        "id" => json!(pos),
+        "uid" => json!(1),
+        "width" => json!(1200),
+        "height" => json!(1400),
+        "to" => json!(0),
+        "direction" => json!("vertical"),
+        "opening" => json!("casement_left"),
+        "glass" => json!(""),
+        "size" => json!(0),
+        "status" => json!("order"),
+        "commands" => json!([]),
+        _ => return None,
+    })
+}
+
+/// No command panics on junk parameters, and one that fails leaves the jobs as they were.
+#[test]
+fn every_command_survives_junk_params() {
+    let f = Fixture::new("junk");
+    let long = "x".repeat(70_000);
+    let deep = vec!["0"; 40].join(".");
+    let values = [
+        json!(null),
+        json!(-1),
+        json!(0),
+        json!(2.5),
+        json!(1e9),
+        json!(1e308),
+        json!(-1e308),
+        json!(u64::MAX),
+        json!("NaN"),
+        json!("inf"),
+        json!(""),
+        json!(" "),
+        json!("\u{0}"),
+        json!(long),
+        json!(deep),
+        json!("../outside/x"),
+        json!([]),
+        json!([1, "a", null]),
+        json!({}),
+        json!(true),
+        json!({"$step": 0}),
+    ];
+    // Junk for the whole params, and for the steps of a batch.
+    let whole = [json!(null), json!(7), json!("x"), json!([1, 2, 3]), json!({"": 1})];
+    let batches = [
+        json!({"commands": [
+            {"command": "position.add", "params": {"width": 1000, "height": 1000}},
+            {"command": "style.addMullion", "params": {"id": {"$step": 0}}},
+            {"command": "style.setOpening", "params": {"id": {"$step": 5}, "opening": "hopper"}}]}),
+        json!({"commands": [{"command": "edit.undo"}, {"command": "edit.undo"}, {"command": "edit.redo"}, {"command": "nope"}]}),
+        json!({"commands": [{"command": "file.close", "params": {"discard": true}}, {"command": "position.add", "params": {"width": 1}}]}),
+        json!({"commands": [{"command": "command.batch", "params": {"commands": [{"command": "position.delete"}, {"command": "position.delete"}]}}]}),
+        json!({"onError": "continue", "commands": [{"command": "nope"}, {"command": "position.delete"}, {"command": "position.delete"}]}),
+        json!({"commands": [{"command": "position.add", "as": "a", "params": {"width": 900, "height": 900}},
+            {"command": "position.set", "params": {"id": {"$ref": "a", "field": "id/x/y"}, "qty": 2}}]}),
+        json!({"commands": [{"command": "file.new"}, {"command": "file.new"}, {"command": "style.split", "params": {"direction": "sideways"}}]}),
+        json!({"commands": [{"command": "edit.repeat"}, {"command": "edit.repeat"}, {"command": "catalog.use", "params": {"id": "nope"}}]}),
+    ];
+    for spec in all_commands() {
+        let names = param_names(spec.id).unwrap_or_default();
+        let mut s = Session::new();
+        let pos = window(&mut s);
+        let mut base = json!({});
+        for name in names {
+            if let Some(v) = good(spec.id, name, &f, pos) {
+                base[*name] = v;
+            }
+        }
+        let mut cases: Vec<Value> = whole.to_vec();
+        cases.push(base.clone());
+        for name in names {
+            for v in &values {
+                let mut p = base.clone();
+                p[*name] = v.clone();
+                cases.push(p);
+            }
+        }
+        if spec.id == "command.batch" {
+            cases.extend(batches.iter().cloned());
+        }
+        for params in &cases {
+            let mut s = Session::new();
+            f.run(|| {
+                let pos = window(&mut s);
+                ex(&mut s, "style.addMullion", json!({"id": pos}));
+                if spec.id.starts_with("file.") {
+                    ex(&mut s, "file.saveAs", json!({"path": f.p("job.framecraft")}));
+                }
+                let before = state(&s);
+                match s.execute(spec.id, params) {
+                    Err(EngineError::Internal { cmd, msg }) => panic!("{cmd} panicked on {params}: {msg}"),
+                    Err(e) => assert!(before == state(&s), "{} failed on {params} ({e}) but changed the jobs", spec.id),
+                    Ok(_) => {}
+                }
+            });
+        }
+    }
+}
+
+/// Every command id is unique, has a label and a params doc that parses, and is in the menu
+/// mirror (`command.batch`, for scripts, is the one that isn't).
+#[test]
+fn commands_are_listed_once_with_docs() {
+    let mut ids = std::collections::HashSet::new();
+    for spec in all_commands() {
+        assert!(ids.insert(spec.id), "{} is registered twice", spec.id);
+        assert!(!spec.label.trim().is_empty(), "{} has no label", spec.id);
+        let items = doc_items(spec.params).unwrap_or_else(|| panic!("{}: the params doc `{}` doesn't parse", spec.id, spec.params));
+        for item in items.iter().filter(|i| !i.trim().is_empty()) {
+            assert!(!item_names(item).is_empty(), "{}: `{item}` names no parameter", spec.id);
+        }
+        assert!(param_names(spec.id).is_some(), "{}", spec.id);
+        if spec.id != "command.batch" {
+            assert!(catalog::items().any(|m| m.id == spec.id), "{} is not in the menu mirror", spec.id);
+        }
+    }
+    assert!(ids.len() >= 50, "{} commands", ids.len());
+}
+
+/// The parity count: FrameCraft's own items are commands, and the share of the incumbent's menu
+/// items with a command doesn't fall. Raise the floor as commands land.
+#[test]
+fn parity_does_not_fall() {
+    const FLOOR: usize = 35;
+    let (done, total, missing) = catalog::parity(&[]);
+    assert!(total > 100, "{total} menu items");
+    assert!(done >= FLOOR, "{done}/{total}; missing: {missing:?}");
+    assert_eq!(done + missing.len(), total);
+    for m in catalog::items().filter(|m| catalog::is_own(m.id)) {
+        assert!(find_command(m.id).is_some(), "own item {} has no command", m.id);
+    }
+}
+
+#[test]
+fn unknown_and_misspelt_params_are_refused() {
+    let mut s = Session::new();
+    let e = s.execute("position.add", &json!({"widht": 1200, "height": 1400})).unwrap_err().to_string();
+    assert!(e.contains("`widht`") && e.contains("width"), "{e}");
+    assert!(matches!(s.execute("position.nope", &json!({})), Err(EngineError::UnknownCommand(_))));
+    assert_eq!(positions(&s), 0);
+    assert!(needs_params("position.add") && needs_params("export.pdf"));
+    assert!(!needs_params("calc.calculate") && !needs_params("style.merge"));
+}
+
+#[test]
+fn add_undo_redo() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    assert_eq!(s.selection().position, Some(id));
+    assert_eq!(s.undo_depth(), (1, 0));
+    assert!(s.ds().unwrap().dirty());
+    assert!(s.undo().unwrap());
+    assert_eq!(positions(&s), 0);
+    assert!(!s.ds().unwrap().dirty());
+    assert!(s.redo().unwrap());
+    assert_eq!(positions(&s), 1);
+    assert!(!s.redo().unwrap(), "nothing left to redo");
+    assert_eq!(ex(&mut s, "edit.undo", json!({})), json!({"undone": true}));
+    assert_eq!(ex(&mut s, "edit.undo", json!({})), json!({"undone": false}));
+}
+
+#[test]
+fn reads_and_no_ops_are_not_undo_steps() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    for cmd in ["position.list", "position.info", "style.info", "calc.calculate", "calc.optimize", "calc.estimate", "job.info"] {
+        ex(&mut s, cmd, json!({}));
+    }
+    // Setting a quantity to the one it has changes nothing.
+    ex(&mut s, "position.set", json!({"id": id, "qty": 1}));
+    assert_eq!(s.undo_depth(), (1, 0));
+    ex(&mut s, "position.set", json!({"id": id, "qty": 3}));
+    assert_eq!(s.undo_depth(), (2, 0));
+    assert_eq!(s.undo_labels(1), vec!["Change quantity".to_string()]);
+}
+
+#[test]
+fn a_failed_command_changes_nothing() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let before = state(&s);
+    // Past the size caps, a code the catalog lacks, a cell that doesn't exist.
+    assert!(s.execute("style.resize", &json!({"id": id, "width": 1e9})).is_err());
+    assert!(s.execute("position.set", &json!({"id": id, "colour": "NOPE"})).is_err());
+    assert!(s.execute("style.setOpening", &json!({"id": id, "cell": "3.1", "opening": "hopper"})).is_err());
+    assert!(matches!(s.execute("position.info", &json!({"id": 999})), Err(EngineError::NoPosition(999))));
+    assert!(before == state(&s));
+    assert_eq!(s.undo_depth(), (1, 0));
+}
+
+#[test]
+fn repeat_runs_the_last_edit_again() {
+    let mut s = Session::new();
+    assert!(matches!(s.execute("edit.repeat", &json!({})), Err(EngineError::Disabled(..))));
+    window(&mut s);
+    ex(&mut s, "edit.repeat", json!({}));
+    ex(&mut s, "edit.repeat", json!({}));
+    assert_eq!(positions(&s), 3);
+    assert_eq!(s.last_command, Some(("position.add".to_string(), json!({"width": 1200, "height": 1400}))));
+    assert_eq!(s.undo_depth(), (3, 0));
+    assert!(s.undo().unwrap());
+    assert_eq!(positions(&s), 2);
+    // A read in between doesn't change what repeats.
+    ex(&mut s, "calc.calculate", json!({}));
+    ex(&mut s, "edit.repeat", json!({}));
+    assert_eq!(positions(&s), 3);
+}
+
+#[test]
+fn a_batch_is_one_undo_step_and_refers_to_earlier_steps() {
+    let mut s = Session::new();
+    let r = ex(
+        &mut s,
+        "command.batch",
+        json!({"label": "Two-light window", "commands": [
+            {"command": "position.add", "params": {"width": 1200, "height": 1400}, "as": "w"},
+            {"command": "style.addMullion", "params": {"id": {"$ref": "w"}}},
+            {"command": "style.setOpening", "params": {"id": {"$step": 0}, "cell": "1", "opening": "casement_left"}},
+        ]}),
+    );
+    let id = id_of(&r[0]);
+    assert_eq!(lights(&s, id), 2);
+    assert_eq!(s.undo_depth(), (1, 0));
+    assert_eq!(s.undo_labels(1), vec!["Two-light window".to_string()]);
+    assert!(s.undo().unwrap());
+    assert_eq!(positions(&s), 0);
+}
+
+#[test]
+fn a_failing_batch_rolls_everything_back() {
+    let mut s = Session::new();
+    window(&mut s);
+    let before = state(&s);
+    let e = s
+        .execute(
+            "command.batch",
+            &json!({"commands": [
+                {"command": "position.add", "params": {"width": 900, "height": 900}},
+                {"command": "file.new"},
+                {"command": "style.split", "params": {"direction": "sideways"}},
+            ]}),
+        )
+        .unwrap_err();
+    assert!(e.to_string().contains("step 2"), "{e}");
+    assert!(before == state(&s));
+    assert_eq!(s.undo_depth(), (1, 0));
+    // `continue` keeps the steps that worked and says which failed, still as one step.
+    let r = ex(
+        &mut s,
+        "command.batch",
+        json!({"onError": "continue", "commands": [
+            {"command": "position.add", "params": {"width": 900, "height": 900}},
+            {"command": "style.setOpening", "params": {"opening": "sideways"}},
+            {"command": "position.duplicate"},
+        ]}),
+    );
+    let ok: Vec<bool> = r.as_array().unwrap().iter().map(|o| o["ok"].as_bool().unwrap()).collect();
+    assert_eq!(ok, [true, false, true]);
+    assert_eq!(positions(&s), 3);
+    assert_eq!(s.undo_depth(), (2, 0));
+}
+
+#[test]
+fn nested_batches_are_bounded() {
+    let add = json!({"commands": [{"command": "position.add", "params": {"width": 900, "height": 900}}]});
+    let nest = |levels: usize| {
+        let mut p = add.clone();
+        for _ in 0..levels {
+            p = json!({"commands": [{"command": "command.batch", "params": p}]});
+        }
+        p
+    };
+    let mut s = Session::new();
+    ex(&mut s, "command.batch", nest(crate::cmd::edit::MAX_BATCH_NESTING - 1));
+    assert_eq!(positions(&s), 1);
+    // Built in code, so no parser limited the depth.
+    let e = s.execute("command.batch", &nest(500)).unwrap_err();
+    assert!(e.to_string().contains("nest"), "{e}");
+    assert_eq!(positions(&s), 1);
+    assert_eq!(s.group_depth, 0);
+}
+
+#[test]
+fn split_merge_and_openings() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let r = ex(&mut s, "style.addMullion", json!({}));
+    assert_eq!(r["cells"], json!(["0", "1"]));
+    assert_eq!(r["selected"], "0");
+    assert_eq!(lights(&s, id), 2);
+    // The right light opens; its hinge side flips; a fixed light has none to flip.
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "casement_left"}));
+    let r = ex(&mut s, "style.changeOpeningSide", json!({"cell": "1"}));
+    assert_eq!(r["opening"], "casement_right");
+    assert!(matches!(s.execute("style.changeOpeningSide", &json!({"cell": "0"})), Err(EngineError::Disabled(..))));
+    // Stack the left light in three; the transoms are dividers of the left split.
+    ex(&mut s, "style.addTransom", json!({"cell": "0", "parts": 3}));
+    assert_eq!(lights(&s, id), 4);
+    let info = ex(&mut s, "style.info", json!({}));
+    let kinds: Vec<&str> = info["dividers"].as_array().unwrap().iter().map(|d| d["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == "mullion").count(), 1);
+    assert_eq!(kinds.iter().filter(|k| **k == "transom").count(), 2);
+    assert_eq!(info["selectedCell"], "0.0");
+    // Merging a light merges its split.
+    ex(&mut s, "style.merge", json!({"cell": "0.2"}));
+    assert_eq!(lights(&s, id), 2);
+    ex(&mut s, "style.merge", json!({"cell": ""}));
+    assert_eq!(lights(&s, id), 1);
+    assert!(matches!(s.execute("style.merge", &json!({})), Err(EngineError::Disabled(..))));
+    assert!(s.execute("style.split", &json!({"direction": "vertical", "parts": 1})).is_err());
+    assert!(s.execute("style.split", &json!({"direction": "vertical", "parts": 33})).is_err());
+    // Each edit was one step.
+    assert_eq!(s.undo_depth(), (7, 0));
+    // A reset gives one fixed light of the size asked.
+    ex(&mut s, "style.addMullion", json!({}));
+    ex(&mut s, "style.reset", json!({"width": 800}));
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!((info["width"].as_f64(), info["height"].as_f64()), (Some(800.0), Some(1400.0)));
+    assert_eq!(info["lights"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn part_sizes_resize_and_glass() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    ex(&mut s, "style.addMullion", json!({}));
+    ex(&mut s, "style.setPartSize", json!({"cell": "0", "size": 400}));
+    let info = ex(&mut s, "style.info", json!({}));
+    let widths: Vec<f64> = info["lights"].as_array().unwrap().iter().map(|l| l["width"].as_f64().unwrap()).collect();
+    assert_eq!(widths.len(), 2);
+    assert!((widths[0] + widths[1] - 1200.0).abs() < 1e-6, "{widths:?}");
+    assert!(widths[0] < widths[1], "{widths:?}");
+    assert!(s.execute("style.resize", &json!({})).is_err());
+    ex(&mut s, "style.resize", json!({"height": 1000}));
+    assert_eq!(s.job().unwrap().position(id).unwrap().style.height, 1000.0);
+    ex(&mut s, "style.setGlass", json!({"cell": "1", "glass": "G32"}));
+    assert!(s.execute("style.setGlass", &json!({"cell": "1", "glass": "NOPE"})).is_err());
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!(info["lights"][1]["glass"], "G32");
+}
+
+#[test]
+fn positions_add_copy_move_delete() {
+    let mut s = Session::new();
+    let a = window(&mut s);
+    let b = id_of(&ex(&mut s, "position.duplicate", json!({"id": a})));
+    let c = id_of(&ex(&mut s, "position.add", json!({"width": 800, "height": 600, "qty": 4, "description": "Bathroom"})));
+    let order = |s: &Session| s.job().unwrap().positions.iter().map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(order(&s), [a, b, c]);
+    ex(&mut s, "position.move", json!({"id": c, "to": 0}));
+    assert_eq!(order(&s), [c, a, b]);
+    assert!(s.execute("position.move", &json!({"id": c, "to": 3})).is_err());
+    ex(&mut s, "position.select", json!({"id": a}));
+    ex(&mut s, "position.delete", json!({}));
+    assert_eq!(order(&s), [c, b]);
+    assert_eq!(s.selection().position, Some(b), "the position that took its place is selected");
+    let list = ex(&mut s, "position.list", json!({}));
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(s.execute("position.add", &json!({"width": 1200, "height": 1400, "qty": 0})).is_err());
+    assert!(s.execute("position.add", &json!({"width": 1200, "height": 1400, "series": "NOPE"})).is_err());
+    assert!(s.execute("position.add", &json!({"width": -5, "height": 1400})).is_err());
+}
+
+#[test]
+fn calculation_figures() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    ex(&mut s, "style.addMullion", json!({}));
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "casement_left"}));
+    ex(&mut s, "position.set", json!({"id": id, "qty": 2}));
+    let c = ex(&mut s, "calc.calculate", json!({}));
+    assert_eq!(c["currency"], "EUR");
+    let p = &c["positions"][0];
+    assert_eq!(p["qty"], 2);
+    assert!(p["cuts"].as_u64().unwrap() >= 4 + 1 + 4, "frame, mullion, sash: {p}");
+    assert_eq!(p["glass"], 2 * 2, "two lights in each of two windows: {p}");
+    assert!(p["unitPrice"].as_f64().unwrap() > 0.0, "{p}");
+    assert!(c["total"].as_f64().unwrap() > p["unitPrice"].as_f64().unwrap(), "{c}");
+    assert!(c["bars"].as_u64().unwrap() > 0);
+    let o = ex(&mut s, "calc.optimize", json!({}));
+    for g in o["groups"].as_array().unwrap() {
+        assert_eq!(g["unplaced"], 0, "{g}");
+        assert!(g["usedPct"].as_f64().unwrap() > 0.0 && g["usedPct"].as_f64().unwrap() <= 100.0, "{g}");
+    }
+    let e = ex(&mut s, "calc.estimate", json!({}));
+    assert_eq!(e["positions"][0]["amount"].as_f64(), Some(framecraft_calc::money(p["unitPrice"].as_f64().unwrap() * 2.0)));
+    let m = ex(&mut s, "calc.position", json!({}));
+    assert_eq!((m["width"].as_f64(), m["height"].as_f64()), (Some(1200.0), Some(1400.0)));
+    let t = ex(&mut s, "calc.thermal", json!({}));
+    let uw = t["uw"].as_f64().unwrap();
+    assert!(uw.is_finite() && uw > 0.0 && uw < 10.0, "{t}");
+    // Reads only.
+    assert_eq!(s.undo_depth(), (4, 0));
+}
+
+#[test]
+fn printouts_and_pictures_are_written() {
+    let f = Fixture::new("export");
+    let mut s = Session::new();
+    window(&mut s);
+    ex(&mut s, "style.addMullion", json!({}));
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "tilt_turn_right"}));
+    f.run(|| {
+        let r = ex(&mut s, "export.pdf", json!({"path": f.p("job.pdf")}));
+        assert_eq!(r["printouts"].as_array().unwrap().len(), framecraft_pdf::Printout::ALL.len());
+        let r = ex(&mut s, "export.pdf", json!({"path": f.p("two.pdf"), "printouts": "estimate,cutting-list,estimate"}));
+        assert_eq!(r["printouts"], json!(["estimate", "cutting-list"]));
+        assert!(s.execute("export.pdf", &json!({"path": f.p("x.pdf"), "printouts": ["receipt"]})).is_err());
+        assert!(s.execute("export.pdf", &json!({"path": f.p("x.pdf"), "printouts": []})).is_err());
+        for (cmd, name) in [
+            ("print.styleSheets", "s.pdf"),
+            ("print.materials", "m.pdf"),
+            ("print.cuttingList", "c.pdf"),
+            ("print.barPlan", "b.pdf"),
+            ("print.estimate", "e.pdf"),
+        ] {
+            ex(&mut s, cmd, json!({"path": f.p(name)}));
+            assert!(std::fs::read(f.p(name)).unwrap().starts_with(b"%PDF"), "{cmd}");
+        }
+        let r = ex(&mut s, "export.png", json!({"path": f.p("w.png"), "width": 400, "height": 300, "scale": 2}));
+        assert_eq!((r["width"].as_f64(), r["height"].as_f64()), (Some(800.0), Some(600.0)));
+        assert_eq!(r["toScale"], true);
+        assert!(std::fs::read(f.p("w.png")).unwrap().starts_with(b"\x89PNG"));
+        assert!(s.execute("export.png", &json!({"path": f.p("w.png"), "width": 1e9})).is_err());
+        // Outside the root: refused, nothing written.
+        assert!(s.execute("export.pdf", &json!({"path": f.outside("job.pdf")})).is_err());
+        assert!(!std::path::Path::new(&f.outside("job.pdf")).exists());
+    });
+    assert!(std::fs::read(f.p("job.pdf")).unwrap().starts_with(b"%PDF"));
+    assert_eq!(s.undo_depth(), (3, 0), "printing is no edit");
+}
+
+#[test]
+fn catalogs_export_import_and_switch() {
+    let f = Fixture::new("catalogs");
+    let mut s = Session::new();
+    let id = window(&mut s);
+    f.run(|| {
+        let list = ex(&mut s, "catalog.list", json!({}));
+        assert_eq!(list[0]["id"], "demo");
+        assert_eq!(list[0]["active"], true);
+        ex(&mut s, "catalog.export", json!({"path": f.p("copy.toml")}));
+        let r = ex(&mut s, "catalog.import", json!({"path": f.p("copy.toml"), "id": "copy"}));
+        assert_eq!((r["id"].as_str(), r["replaced"].as_bool()), (Some("copy"), Some(false)));
+        let r = ex(&mut s, "catalog.import", json!({"path": f.p("copy.toml"), "id": "copy"}));
+        assert_eq!(r["replaced"], true);
+        assert!(s.execute("catalog.import", &json!({"path": f.p("missing.fpz")})).is_err());
+        assert!(s.execute("catalog.import", &json!({"path": f.outside("x.toml")})).is_err());
+    });
+    assert_eq!(s.catalogs.len(), 2);
+    // Importing is no edit of the job; switching is, and the same codes resolve in the copy.
+    assert_eq!(s.undo_depth(), (1, 0));
+    let r = ex(&mut s, "catalog.use", json!({"id": "copy"}));
+    assert_eq!(r["missing"], json!([]));
+    assert_eq!(s.doc().unwrap().catalog.id, "copy");
+    assert_eq!(s.job().unwrap().catalog, "copy");
+    assert_eq!(s.undo_depth(), (2, 0));
+    let info = ex(&mut s, "catalog.info", json!({}));
+    assert_eq!(info["series"][0]["code"], "D70");
+    ex(&mut s, "calc.position", json!({"id": id}));
+    assert!(s.undo().unwrap());
+    assert_eq!(s.doc().unwrap().catalog.id, "demo");
+    assert!(s.execute("catalog.use", &json!({"id": "nope"})).is_err());
+}
+
+#[test]
+fn a_catalog_without_the_jobs_codes_says_which_are_missing() {
+    let f = Fixture::new("missing");
+    let other = framecraft_catalog::DEMO70_TOML.replace("id = \"demo\"", "id = \"other\"").replace("\"G32\"", "\"G33\"");
+    std::fs::write(f.p("other.toml"), other).unwrap();
+    let mut s = Session::new();
+    let id = window(&mut s);
+    ex(&mut s, "position.set", json!({"id": id, "glass": "G32"}));
+    f.run(|| ex(&mut s, "catalog.import", json!({"path": f.p("other.toml")})));
+    let r = ex(&mut s, "catalog.use", json!({"id": "other"}));
+    let missing = r["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 1, "{r}");
+    assert!(missing[0].as_str().unwrap().contains("glass `G32`"), "{r}");
+}
+
+#[test]
+fn jobs_save_open_and_close() {
+    let f = Fixture::new("files");
+    let mut s = Session::new();
+    window(&mut s);
+    ex(&mut s, "job.set", json!({"description": "Synthetic house"}));
+    f.run(|| {
+        let r = ex(&mut s, "file.saveAs", json!({"path": f.p("house")}));
+        assert!(r["path"].as_str().unwrap().ends_with("house.framecraft"), "{r}");
+        assert!(!s.ds().unwrap().dirty());
+        // Already open: brought to the front, not opened twice.
+        let r = ex(&mut s, "file.open", json!({"path": f.p("house.framecraft")}));
+        assert_eq!(r["alreadyOpen"], true);
+        ex(&mut s, "file.new", json!({}));
+        assert_eq!(s.docs.len(), 2);
+        assert_eq!(positions(&s), 0);
+        ex(&mut s, "file.close", json!({"uid": 1}));
+        assert_eq!(s.docs.len(), 1);
+        let r = ex(&mut s, "file.open", json!({"path": f.p("house.framecraft")}));
+        assert_eq!(r["positions"], 1);
+        assert_eq!(s.job().unwrap().description, "Synthetic house");
+        assert!(s.execute("file.open", &json!({"path": f.p("demo.toml")})).is_err());
+        assert!(s.execute("file.saveAs", &json!({"path": f.outside("house.framecraft")})).is_err());
+    });
+    // An unsaved change keeps the job open unless discarded.
+    window(&mut s);
+    let uid = s.ds().unwrap().uid;
+    assert!(s.execute("file.close", &json!({})).is_err());
+    ex(&mut s, "file.close", json!({"discard": true}));
+    assert!(s.docs.iter().all(|d| d.uid != uid));
+    ex(&mut s, "file.close", json!({}));
+    assert!(s.docs.is_empty());
+    // With no job open, job commands say so.
+    assert!(matches!(s.execute("position.list", &json!({})), Err(EngineError::NoDocument)));
+}
+
+#[test]
+fn job_data_pricing_and_status() {
+    let mut s = Session::new();
+    ex(&mut s, "job.setCustomer", json!({"name": "Synthetic Customer", "city": "Testville"}));
+    ex(&mut s, "job.setStatus", json!({"status": "order"}));
+    assert!(s.execute("job.setStatus", &json!({"status": "lost"})).is_err());
+    ex(&mut s, "job.setPricing", json!({"discount": 10, "vat": 22}));
+    assert!(s.execute("job.setPricing", &json!({"discount": 250})).is_err());
+    ex(&mut s, "job.setCutting", json!({"kerf": 3}));
+    assert!(s.execute("job.setCutting", &json!({"kerf": -1})).is_err());
+    let info = ex(&mut s, "job.info", json!({}));
+    assert_eq!(info["customer"]["name"], "Synthetic Customer");
+    assert_eq!(s.undo_depth(), (4, 0));
+}
