@@ -1,0 +1,11 @@
+*~
+plan/
+plans/
+/target/
+/target-*/
+/dist/
+/log/
+.DS_Store
+*.profraw
+.cache/
+.vscode/

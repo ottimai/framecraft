@@ -1,0 +1,111 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]  # "apps/*" joins when the apps land (an empty glob is an error)
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# internal
+framecraft-geom = { path = "crates/geom" }
+framecraft-doc = { path = "crates/doc" }
+framecraft-catalog = { path = "crates/catalog" }
+framecraft-calc = { path = "crates/calc" }
+framecraft-optimize = { path = "crates/optimize" }
+framecraft-render = { path = "crates/render" }
+framecraft-format = { path = "crates/format" }
+framecraft-pdf = { path = "crates/pdf" }
+framecraft-engine = { path = "crates/engine" }
+framecraft-ui-egui = { path = "crates/ui-egui" }
+
+# Shared Craft libraries, on the revision FigCraft pins.
+# Shared dropdown menus: a combo box whose menu grows back after shrinking (egui's cannot).
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545" }
+# Crash-safe saves: write beside the destination, fsync, rename over it (retries on Windows locks).
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545" }
+
+# foundation
+# 2D geometry (points, rects, lines, paths) for the elevation, joints and drawings.
+kurbo = { version = "0.13", features = ["serde"] }
+thiserror = "2"
+# Command-line parsing for framecraft-cli (clap derive, as the other Craft apps do).
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+log = "0.4"
+# All date/time conversion goes through chrono (job dates, print headers; AGENTS.md).
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+# Persistent collections: a job snapshot per undo step shares every unchanged position.
+imbl = { version = "7", features = ["serde"] }
+# Catalogs are authored as TOML (data/catalogs/*.toml, the synthetic Demo 70 series).
+toml = "1"
+
+# rendering / formats
+# The elevation drawing: the single source of pixels for the canvas, screenshots and PNG export.
+tiny-skia = "0.12"
+# PDF printouts (style sheet, bill of materials, cutting list, bar plan).
+krilla = "0.8"
+# .framecraft files and catalog archives are ZIP containers.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+# ui
+egui = "0.37"
+egui_extras = { version = "0.37", default-features = false }
+eframe = { version = "0.37", default-features = false }
+# Native open/save dialogs (desktop only).
+rfd = "0.17"
+env_logger = "0.11"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+needless_range_loop = "allow"
+# FrameCraft never crashes: shipped code returns `Result`/`Option` instead of panicking (see
+# AGENTS.md › Never crash). Tests may unwrap (clippy.toml).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+
+# Workspace crates keep file:line in panic backtraces; dependencies carry no debug info. Both make
+# the test build faster and the target dir smaller.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+# Keep the complete egui family and native event bridge on the reviewed fork commits the other
+# Craft apps use (craft-ui is built against them).
+[patch.crates-io]
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }
+# craft-libs' vendored krilla 0.8.2: decoded PNGs are capped at 1 GiB and reserved fallibly, and a
+# panic while drawing unwinds without aborting.
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "e11f9d9aebea5f6b8e74643c1ea1ed172ba5f545" }

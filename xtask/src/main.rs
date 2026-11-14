@@ -1,0 +1,172 @@
+//! Project tasks: `cargo xtask <task>`.
+//!
+//! - `ci`      fmt check, clippy -D warnings, tests, layers, assets, docs, wasm check
+//! - `test`    the workspace tests (nextest when installed) and doctests
+//! - `layers`  crate dependency layering check
+//! - `assets`  every file under assets/, docs/images/ and data/ has a row in ATTRIBUTION.md
+//! - `docs`    no table row twice and no status-line item listed twice in ROADMAP.md and docs/*.md
+//!   (what a merge that keeps both sides leaves)
+//! - `parity`  menu-catalog coverage → docs/parity-checklist.md
+//! - `version` print the version, or `version set X.Y.Z`
+//! - `wasm`    check the core crates and the UI for wasm32
+
+mod docs_check;
+mod layers;
+
+use std::process::{Command, ExitCode, Stdio};
+
+fn run(cmd: &mut Command) -> bool {
+    eprintln!("$ {cmd:?}");
+    cmd.status().map(|s| s.success()).unwrap_or(false)
+}
+
+fn cargo() -> Command {
+    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+}
+
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(std::path::Path::to_path_buf).unwrap_or_default()
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let task = args.first().map(String::as_str).unwrap_or("help");
+    let ok = match task {
+        "ci" => ci(),
+        "test" => test(),
+        "layers" => layers::check(&root()),
+        "assets" => assets(),
+        "docs" => docs_check::check(&root()),
+        "parity" => parity(),
+        "version" => version(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
+        "wasm" => wasm(),
+        _ => {
+            eprintln!("tasks: ci, test, layers, assets, docs, parity, version [set X.Y.Z], wasm");
+            task == "help"
+        }
+    };
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn ci() -> bool {
+    run(cargo().args(["fmt", "--all", "--check"]))
+        && run(cargo().args(["clippy", "--workspace", "--all-targets", "--keep-going", "--", "-D", "warnings"]))
+        && test()
+        && layers::check(&root())
+        && assets()
+        && docs_check::check(&root())
+        && wasm()
+}
+
+/// Unit and integration tests with nextest when it is installed (`cargo install cargo-nextest`),
+/// else with `cargo test`; then the doctests, which nextest does not run. Examples are not built:
+/// clippy's `--all-targets` already checks them.
+fn test() -> bool {
+    let nextest = cargo().args(["nextest", "--version"]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let units = if nextest {
+        run(cargo().args(["nextest", "run", "--workspace", "--lib", "--bins", "--tests"]))
+    } else {
+        eprintln!("xtask: cargo-nextest not installed; running unit and integration tests with `cargo test`");
+        run(cargo().args(["test", "--workspace", "--lib", "--bins", "--tests"]))
+    };
+    units && run(cargo().args(["test", "--workspace", "--doc"]))
+}
+
+/// The crates that must keep building for the browser: everything below the apps.
+fn wasm() -> bool {
+    let mut c = cargo();
+    c.args(["check", "--keep-going", "--target", "wasm32-unknown-unknown"]);
+    // Crates that are not written yet are skipped, so the check covers whatever exists.
+    for p in ["geom", "doc", "catalog", "calc", "optimize", "render", "format", "pdf", "engine", "ui-egui"] {
+        if root().join("crates").join(p).join("Cargo.toml").is_file() {
+            c.args(["-p", &format!("framecraft-{p}")]);
+        }
+    }
+    run(&mut c)
+}
+
+/// Every asset file must be listed in ATTRIBUTION.md.
+fn assets() -> bool {
+    let root = root();
+    let attribution = std::fs::read_to_string(root.join("ATTRIBUTION.md")).unwrap_or_default();
+    let mut missing = Vec::new();
+    for dir in ["assets", "docs/images", "data"] {
+        walk(&root.join(dir), &mut |p| {
+            let rel = p.strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            let name = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            if name.starts_with('.') || name.ends_with(".md") || name.ends_with(".txt") {
+                return;
+            }
+            // Listed by path, or by any ancestor directory written as `dir/`.
+            let mut listed = attribution.contains(&format!("`{rel}`"));
+            let mut cur = rel.as_str();
+            while let Some((parent, _)) = cur.rsplit_once('/') {
+                if attribution.contains(&format!("`{parent}/`")) {
+                    listed = true;
+                    break;
+                }
+                cur = parent;
+            }
+            if !listed {
+                missing.push(rel);
+            }
+        });
+    }
+    if !missing.is_empty() {
+        eprintln!("assets without an ATTRIBUTION.md row:\n  {}", missing.join("\n  "));
+        return false;
+    }
+    eprintln!("assets: ok");
+    true
+}
+
+fn walk(dir: &std::path::Path, f: &mut dyn FnMut(&std::path::Path)) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        let p = e.path();
+        if ft.is_dir() && !ft.is_symlink() {
+            walk(&p, f);
+        } else if !ft.is_dir() {
+            f(&p);
+        }
+    }
+}
+
+/// Menu-catalog coverage needs the engine's command registry and menu mirror, which land with the
+/// engine (M1.5); until then the task says so and fails, so nobody mistakes it for 0 %.
+fn parity() -> bool {
+    eprintln!("parity: the engine crate (crates/engine) is not in the workspace yet");
+    false
+}
+
+fn version(sub: Option<&str>, value: Option<&str>) -> bool {
+    let path = root().join("Cargo.toml");
+    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let cur = text
+        .lines()
+        .skip_while(|l| !l.starts_with("[workspace.package]"))
+        .find_map(|l| l.strip_prefix("version = \"").and_then(|r| r.strip_suffix('"')))
+        .unwrap_or("0.0.0")
+        .to_string();
+    match (sub, value) {
+        (Some("set"), Some(v)) => {
+            let valid =
+                v.split(['-', '+']).next().is_some_and(|core| core.split('.').count() == 3 && core.split('.').all(|p| p.parse::<u64>().is_ok()));
+            if !valid {
+                eprintln!("version must look like 1.2.3 or 1.2.3-rc.1");
+                return false;
+            }
+            let new = text.replacen(&format!("version = \"{cur}\""), &format!("version = \"{v}\""), 1);
+            if std::fs::write(&path, new).is_err() {
+                return false;
+            }
+            eprintln!("version {cur} → {v}");
+            run(cargo().args(["update", "--workspace"]))
+        }
+        _ => {
+            println!("{cur}");
+            true
+        }
+    }
+}

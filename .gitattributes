@@ -1,0 +1,2 @@
+# Scripts run on Linux and in Git Bash: keep their line endings LF in every checkout and archive.
+*.sh text eol=lf
