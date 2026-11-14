@@ -1,0 +1,410 @@
+use framecraft_catalog::{Catalog, Role, demo70};
+use framecraft_doc::{CellPath, Dir, Hand, Job, NewPosition, Opening, Pricing, ProfileBasis};
+use framecraft_geom::{Rect, limits};
+
+use super::{CalcError, Cascade, bom, calc_job, cascade, mm1, money, uw};
+
+fn close(a: f64, b: f64, tol: f64) -> bool {
+    (a - b).abs() <= tol
+}
+
+#[track_caller]
+fn assert_close(a: f64, b: f64) {
+    assert!(close(a, b, 1e-9), "{a} ≠ {b}");
+}
+
+#[track_caller]
+fn assert_rect(r: Rect, x0: f64, y0: f64, x1: f64, y1: f64) {
+    assert!(close(r.x0, x0, 1e-9) && close(r.y0, y0, 1e-9) && close(r.x1, x1, 1e-9) && close(r.y1, y1, 1e-9), "{r:?} ≠ ({x0}, {y0}) – ({x1}, {y1})");
+}
+
+fn p(s: &str) -> CellPath {
+    CellPath::parse(s).unwrap()
+}
+
+fn window(width: f64, height: f64, qty: u32) -> NewPosition {
+    NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width, height, qty }
+}
+
+/// The hand-checked window: 1200 × 1400 in Demo 70, split into two equal lights by a mullion, the
+/// left one fixed and the right one a casement hinged on the right, in white with 24 mm glass.
+fn two_light_job(qty: u32) -> Job {
+    let mut job = Job::new("J1", "demo");
+    let id = job.add_position(window(1200.0, 1400.0, qty)).unwrap();
+    job.update_position(id, |pos| {
+        pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+        pos.style.set_opening(&p("1"), Opening::Casement { hinge: Hand::Right, outward: false })
+    })
+    .unwrap();
+    job
+}
+
+fn cat() -> Catalog {
+    demo70().unwrap()
+}
+
+#[test]
+fn hand_checked_members_and_lights() {
+    let job = two_light_job(1);
+    let b = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+
+    // Frame: 50 mm face, mitred: each side cut at its outer length, 45° at both ends.
+    let frame: Vec<f64> = b.members.iter().filter(|m| m.role == Role::Frame).map(|m| m.length).collect();
+    assert_eq!(frame, [1200.0, 1400.0, 1200.0, 1400.0]);
+    assert!(b.members.iter().filter(|m| m.role == Role::Frame).all(|m| m.angles == [45.0, 45.0]));
+
+    // Mullion: 80 mm face on the 600 axis, from the frame's inner face to the frame's inner face.
+    let mullion: Vec<_> = b.members.iter().filter(|m| m.role == Role::Mullion).collect();
+    assert_eq!(mullion.len(), 1);
+    assert_eq!(mullion[0].length, 1300.0);
+    assert_eq!(mullion[0].angles, [90.0, 90.0]);
+    assert_eq!(mullion[0].outline[0].x, 560.0);
+    assert_eq!(mullion[0].outline[2].x, 640.0);
+    assert_eq!(mullion[0].outline[0].y, 50.0);
+    assert_eq!(mullion[0].outline[2].y, 1350.0);
+
+    // Left light: the opening between frame and mullion is 510 × 1300; the fixed pane goes 14 mm
+    // into each member around it: 538 × 1328.
+    let fixed = &b.lights[0];
+    assert_eq!(fixed.opening, Opening::Fixed);
+    assert_rect(fixed.rect, 50.0, 50.0, 560.0, 1350.0);
+    assert_eq!(fixed.sash, None);
+    assert_rect(fixed.visible, 50.0, 50.0, 560.0, 1350.0);
+    assert_rect(fixed.pane, 36.0, 36.0, 574.0, 1364.0);
+    assert_eq!(fixed.bead, "D70-B24");
+
+    // Right light: the sash overlaps the opening by 8 mm all round (526 × 1316); inside its 60 mm
+    // face 406 × 1196 is glass, and the pane bites 14 mm into the sash: 434 × 1224.
+    let sash = &b.lights[1];
+    assert_rect(sash.rect, 640.0, 50.0, 1150.0, 1350.0);
+    assert_rect(sash.sash.unwrap(), 632.0, 42.0, 1158.0, 1358.0);
+    assert_rect(sash.visible, 692.0, 102.0, 1098.0, 1298.0);
+    assert_rect(sash.pane, 678.0, 88.0, 1112.0, 1312.0);
+    let sash_members: Vec<f64> = b.members.iter().filter(|m| m.role == Role::Sash).map(|m| m.length).collect();
+    assert_eq!(sash_members, [526.0, 1316.0, 526.0, 1316.0]);
+}
+
+#[test]
+fn hand_checked_cutting_list_glass_and_hardware() {
+    let job = two_light_job(1);
+    let b = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    let cuts: Vec<(&str, f64, [f64; 2], u64)> = b.cuts.iter().map(|c| (c.profile.as_str(), c.length, c.angles, c.qty)).collect();
+    assert_eq!(
+        cuts,
+        [
+            ("D70-100", 1400.0, [45.0, 45.0], 2),
+            ("D70-100", 1200.0, [45.0, 45.0], 2),
+            ("D70-300", 1300.0, [90.0, 90.0], 1),
+            ("D70-200", 1316.0, [45.0, 45.0], 2),
+            ("D70-200", 526.0, [45.0, 45.0], 2),
+            ("D70-B24", 1300.0, [45.0, 45.0], 2),
+            ("D70-B24", 1196.0, [45.0, 45.0], 2),
+            ("D70-B24", 510.0, [45.0, 45.0], 2),
+            ("D70-B24", 406.0, [45.0, 45.0], 2),
+        ]
+    );
+
+    let glass: Vec<(f64, f64, u64)> = b.glass.iter().map(|g| (g.width, g.height, g.qty)).collect();
+    assert_eq!(glass, [(434.0, 1224.0, 1), (538.0, 1328.0, 1)]);
+    assert_close(b.glass[0].price, 0.434 * 1.224 * 38.0);
+    assert_close(b.glass[1].price, 0.538 * 1.328 * 38.0);
+
+    let acc = |code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    for (code, n) in [("A-CLF", 4.0), ("A-DRN", 2.0), ("A-MCN", 2.0), ("A-CLS", 4.0), ("A-HNG", 3.0), ("A-HDL", 1.0), ("A-TTG", 0.0), ("A-STY", 0.0)]
+    {
+        assert_close(acc(code), n);
+    }
+    // Two gaskets round each pane: 2 × (3.732 + 3.316) m. One weatherstrip round the sash.
+    assert_close(acc("A-GSG"), 14.096);
+    assert_close(acc("A-GSW"), 3.684);
+
+    // Net profile: frame 5.2 m, mullion 1.3 m, sash 3.684 m, beads 6.824 m.
+    let codes: Vec<&str> = b.profiles.iter().map(|u| u.profile.as_str()).collect();
+    assert_eq!(codes, ["D70-100", "D70-300", "D70-200", "D70-B24"]);
+    for (u, metres) in b.profiles.iter().zip([5.2, 1.3, 3.684, 6.824]) {
+        assert_close(u.metres, metres);
+    }
+    let kg: f64 = b.profiles.iter().map(|u| u.kg).sum();
+    assert_close(kg, 5.2 * 1.42 + 1.3 * 1.88 + 3.684 * 1.65 + 6.824 * 0.21);
+    assert_close(kg, 17.33964);
+    assert_close(b.weight, 17.33964 + (0.538 * 1.328 + 0.434 * 1.224) * 20.0);
+}
+
+#[test]
+fn hand_checked_uw() {
+    let job = two_light_job(1);
+    let t = bom(job.positions.front().unwrap(), &cat()).unwrap().thermal;
+    assert_close(t.area, 1.68);
+    assert_close(t.ag, 0.663 + 0.485576);
+    assert_close(t.af, 1.68 - 1.148576);
+    assert_close(t.lg, 6.824);
+    assert_close(t.ug, 1.1);
+    assert_close(t.psi, 0.04);
+    assert_close(t.uw, (1.148576 * 1.1 + 0.531424 * 2.8 + 6.824 * 0.04) / 1.68);
+    assert!(close(t.uw, 1.80023, 1e-5), "{}", t.uw);
+    assert_close(t.uw, uw(t.ag, t.ug, t.af, t.uf, t.lg, t.psi));
+}
+
+#[test]
+fn uw_worked_example() {
+    // A larger window: Ag 3.917335 m², Af 1.482665 m², Lg 15.562 m.
+    assert!(close(uw(3.917335, 1.10, 1.482665, 3.2558, 15.5620, 0.02), 1.7496, 1e-4));
+    assert_eq!(uw(0.0, 1.0, 0.0, 1.0, 1.0, 1.0), 0.0);
+    assert_eq!(uw(f64::NAN, 1.0, 1.0, 1.0, 1.0, 1.0), 0.0);
+}
+
+#[test]
+fn hand_checked_costs_by_the_piece() {
+    let job = two_light_job(1);
+    let calc = calc_job(&job, &cat()).unwrap();
+    assert!(calc.warnings.is_empty(), "{:?}", calc.warnings);
+    let c = calc.positions[0].costs;
+    // 17.33964 kg at 4.10 / kg of metal and 0.95 / kg of white paint, plus 10 % waste.
+    assert_close(c.profiles_raw, 71.092524);
+    assert_close(c.profiles_treated, 16.472658);
+    assert_close(c.lost_scrap, 8.7565182);
+    assert_close(c.glass, 27.149632 + 20.186208);
+    assert_close(c.fittings, 4.0 * 1.20 + 2.0 * 0.30 + 2.0 * 2.40 + 4.0 * 1.10 + 3.0 * 6.80 + 14.50);
+    assert_close(c.gaskets, 14.096 * 0.85 + 3.684 * 1.10);
+    assert_close(c.labour, 0.0);
+    assert_close(c.pure(), 209.1915402);
+
+    let shown = calc.positions[0].cascade.shown();
+    assert_eq!((shown.pure, shown.general, shown.industrial), (209.19, 31.38, 240.57));
+    assert_eq!((shown.profit, shown.total_cost), (72.17, 312.74));
+    assert_eq!((shown.vat, shown.total), (68.80, 381.54));
+    assert_eq!(calc.cascade, calc.positions[0].cascade);
+    assert_eq!(calc.costs, c);
+}
+
+#[test]
+fn quantity_and_labour_scale_the_position() {
+    let mut job = two_light_job(3);
+    let id = job.positions.front().unwrap().id;
+    job.update_position(id, |pos| {
+        pos.times.assembly = 90.0;
+        pos.times.installation = 30.0;
+        Ok(())
+    })
+    .unwrap();
+    let calc = calc_job(&job, &cat()).unwrap();
+    let pc = &calc.positions[0];
+    assert!(pc.bom.cuts.iter().take(2).all(|c| c.qty == 6));
+    assert_eq!(pc.bom.glass[0].qty, 3);
+    // 3 × 1.5 h at 30 and 3 × 0.5 h at 35.
+    assert_close(pc.labour.assembly, 135.0);
+    assert_close(pc.labour.installation, 52.5);
+    assert_close(pc.costs.pure(), 3.0 * 209.1915402 + 187.5);
+    assert_close(pc.unit_price * 3.0, pc.cascade.total);
+}
+
+#[test]
+fn costs_by_the_bar_share_the_bars_and_their_scrap() {
+    let mut job = two_light_job(1);
+    job.pricing.profile_basis = ProfileBasis::Bars;
+    let calc = calc_job(&job, &cat()).unwrap();
+    let frame = calc.bars.iter().find(|g| g.profile == "D70-100").unwrap();
+    // 1400 + 1400 + 1200 + 1200 and four kerfs from the 6480 mm a 6500 bar gives: 1264 left, kept.
+    assert_eq!(frame.plan.bars.len(), 1);
+    assert_eq!(frame.plan.bars[0].remnant, 1264.0);
+    assert!(frame.plan.bars[0].offcut);
+    assert_close(frame.gross, 6500.0);
+    assert_close(frame.net, 5200.0);
+    assert_close(frame.scrap, 36.0);
+    assert_close(frame.raw, 6.5 * 1.42 * 4.10);
+    assert_close(frame.treated, 6.5 * 1.42 * 0.95);
+    // The one position takes the bar's cost less the kept offcut's share.
+    let pc = &calc.positions[0].profile_costs[0];
+    assert_eq!(pc.profile, "D70-100");
+    assert_close(pc.raw + pc.treated + pc.lost_scrap, (frame.raw + frame.treated) * 5200.0 / (5200.0 + 1264.0));
+    assert_close(pc.lost_scrap, (pc.raw + pc.treated) * 36.0 / 6464.0);
+}
+
+#[test]
+fn positions_sharing_bars_split_their_cost_by_length() {
+    let mut job = two_light_job(1);
+    job.pricing.profile_basis = ProfileBasis::Bars;
+    job.add_position(window(1200.0, 1400.0, 2)).unwrap();
+    let calc = calc_job(&job, &cat()).unwrap();
+    let frame = calc.bars.iter().find(|g| g.profile == "D70-100").unwrap();
+    // 3 × 5200 mm of frame, labelled with the positions' codes.
+    assert_close(frame.net, 15_600.0);
+    assert!(frame.pieces.iter().any(|p| p.label == job.positions[0].code));
+    assert!(frame.pieces.iter().any(|p| p.label == job.positions[1].code));
+    let cost = |i: usize| {
+        let c = calc.positions[i].profile_costs.iter().find(|c| c.profile == "D70-100").unwrap();
+        c.raw + c.treated + c.lost_scrap
+    };
+    assert_close(cost(1), 2.0 * cost(0));
+    let kept = frame.plan.offcuts;
+    assert_close(cost(0) + cost(1), (frame.raw + frame.treated) * frame.net / (frame.net + kept));
+    let mut sum = super::Costs::default();
+    for pc in &calc.positions {
+        sum.add(&pc.costs);
+    }
+    assert_eq!(sum, calc.costs);
+}
+
+#[test]
+fn cascade_worked_examples() {
+    let pricing = |general: f64, profit: f64, commission: f64, misc: f64, vat: f64| Pricing {
+        general_pct: general,
+        profit_pct: profit,
+        commission_pct: commission,
+        misc_pct: misc,
+        vat_pct: vat,
+        ..Pricing::default()
+    };
+    let s = cascade(1151.991, &pricing(15.0, 30.0, 0.0, 20.0, 20.0)).shown();
+    assert_eq!((s.pure, s.industrial, s.total_cost), (1151.99, 1324.79, 1722.23));
+    assert_eq!((s.misc, s.taxable, s.total), (344.44, 2066.67, 2480.01));
+
+    // A 10 % commission is a tenth of the selling price, not of the cost.
+    let s = cascade(942.586, &pricing(15.0, 30.0, 10.0, 20.0, 0.0)).shown();
+    assert_eq!((s.industrial, s.total_cost, s.misc, s.taxable), (1083.97, 1565.74, 313.15, 1878.89));
+    // The shown commission is the total cost less the rounded industrial cost with profit
+    // (1083.9739 × 1.3 = 1409.17), not a rounding of rounded steps.
+    assert_eq!(s.commission, 156.57);
+    let raw = cascade(942.586, &pricing(15.0, 30.0, 10.0, 20.0, 0.0));
+    assert_close(raw.commission, raw.total_cost * 0.1);
+
+    for (pure, industrial, total_cost, total) in [(759.88, 873.86, 1136.02, 1363.22), (593.58, 682.62, 887.40, 1064.88)] {
+        let s = cascade(pure, &pricing(15.0, 30.0, 0.0, 0.0, 20.0)).shown();
+        assert_eq!((s.pure, s.industrial, s.total_cost, s.total), (pure, industrial, total_cost, total));
+    }
+
+    // The discount comes off the taxable amount, before tax.
+    let c = cascade(100.0, &Pricing { general_pct: 0.0, profit_pct: 0.0, discount_pct: 10.0, vat_pct: 20.0, ..Pricing::default() });
+    assert_close(c.net, 90.0);
+    assert_close(c.total, 108.0);
+}
+
+#[test]
+fn shown_cascade_columns_add_up() {
+    let c = cascade(1234.5678, &Pricing { commission_pct: 7.0, misc_pct: 3.0, discount_pct: 5.0, ..Pricing::default() });
+    let s = c.shown();
+    assert_close(money(s.pure + s.general), s.industrial);
+    assert_close(money(s.industrial + s.profit + s.commission), s.total_cost);
+    assert_close(money(s.total_cost + s.misc), s.taxable);
+    assert_close(money(s.taxable - s.discount), s.net);
+    assert_close(money(s.net + s.vat), s.total);
+    // Hostile percentages are clamped rather than dividing by zero.
+    let wild = cascade(100.0, &Pricing { commission_pct: 100.0, profit_pct: f64::NAN, ..Pricing::default() });
+    assert!(wild.total.is_finite());
+    assert_eq!(cascade(f64::INFINITY, &Pricing::default()), Cascade::default());
+}
+
+#[test]
+fn rounding() {
+    assert_eq!(money(1.005), 1.01);
+    assert_eq!(money(2.675), 2.68);
+    assert_eq!(money(-1.005), -1.01);
+    assert_eq!(money(240.570_271), 240.57);
+    assert_eq!(money(f64::NAN), 0.0);
+    assert_eq!(mm1(1316.04), 1316.0);
+    assert_eq!(mm1(f64::INFINITY), 0.0);
+}
+
+#[test]
+fn sizes_the_series_cannot_make_are_errors_or_warnings() {
+    let c = cat();
+    // No room inside the frame.
+    let mut job = Job::new("J", "demo");
+    job.add_position(window(100.0, 1400.0, 1)).unwrap();
+    assert!(matches!(calc_job(&job, &c), Err(CalcError::Position { .. })));
+
+    // A casement too narrow for its own sash.
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(200.0, 1400.0, 1)).unwrap();
+    job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })).unwrap();
+    let err = calc_job(&job, &c).unwrap_err();
+    assert!(err.to_string().contains("too small"), "{err}");
+
+    // A light with no room between members: a mullion wider than the parts beside it.
+    let mut wide = c.clone();
+    let series = wide.series.iter_mut().find(|s| s.code == "D70").unwrap();
+    series.profiles.iter_mut().find(|p| p.code == "D70-300").unwrap().face = 250.0;
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(300.0, 1400.0, 1)).unwrap();
+    job.update_position(id, |pos| pos.style.split(&CellPath::root(), Dir::Vertical, 2)).unwrap();
+    let err = calc_job(&job, &wide).unwrap_err();
+    assert!(err.to_string().contains("no room"), "{err}");
+
+    // A sash bigger than the series allows is made, with a warning.
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(3000.0, 1400.0, 1)).unwrap();
+    job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::Awning)).unwrap();
+    let calc = calc_job(&job, &c).unwrap();
+    assert!(calc.warnings.iter().any(|w| w.contains("larger than the series allows")), "{:?}", calc.warnings);
+    // Awnings take the hung kit.
+    assert!(calc.positions[0].bom.accessories.iter().any(|a| a.code == "A-STY"));
+}
+
+#[test]
+fn unknown_catalog_items_are_errors() {
+    let c = cat();
+    for (series, colour, glass) in [("NOPE", "RAL9010", "G24"), ("D70", "NOPE", "G24"), ("D70", "RAL9010", "NOPE")] {
+        let mut job = Job::new("J", "demo");
+        job.add_position(NewPosition { series: series.into(), colour: colour.into(), glass: glass.into(), ..window(1200.0, 1400.0, 1) }).unwrap();
+        assert!(calc_job(&job, &c).is_err(), "{series} {colour} {glass}");
+    }
+    let mut job = two_light_job(1);
+    job.catalog = "other".into();
+    assert!(calc_job(&job, &c).unwrap().warnings.iter().any(|w| w.contains("other")));
+}
+
+#[test]
+fn too_many_pieces_warn_by_the_piece_and_fail_by_the_bar() {
+    // 32 lights × 4 beads × 8000 windows: more pieces of bead than one optimisation takes.
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(3200.0, 1000.0, 8000)).unwrap();
+    job.update_position(id, |pos| pos.style.split(&CellPath::root(), Dir::Vertical, limits::MAX_SPLIT_PARTS)).unwrap();
+    let calc = calc_job(&job, &cat()).unwrap();
+    assert!(calc.warnings.iter().any(|w| w.contains("D70-B24")), "{:?}", calc.warnings);
+    job.pricing.profile_basis = ProfileBasis::Bars;
+    assert!(calc_job(&job, &cat()).is_err());
+}
+
+#[test]
+fn odd_styles_never_panic() {
+    let c = cat();
+    let openings = [
+        Opening::Fixed,
+        Opening::Casement { hinge: Hand::Left, outward: true },
+        Opening::TiltTurn { hinge: Hand::Right },
+        Opening::Hopper,
+        Opening::Awning,
+    ];
+    let sizes = [100.0, 101.0, 150.0, 199.0, 200.0, 201.0, 260.0, 999.9, 4321.0, limits::MAX_LENGTH_MM];
+    for &w in &sizes {
+        for &h in &sizes {
+            for (k, opening) in openings.iter().enumerate() {
+                let mut job = Job::new("J", "demo");
+                let id = job.add_position(window(w, h, 1)).unwrap();
+                let _ = job.update_position(id, |pos| {
+                    pos.style.split(&CellPath::root(), if k % 2 == 0 { Dir::Vertical } else { Dir::Horizontal }, 2 + k)?;
+                    pos.style.split(&p("0"), Dir::Horizontal, 2)?;
+                    pos.style.set_opening(&p("0.1"), *opening)?;
+                    pos.style.set_opening(&p("1"), *opening)
+                });
+                for basis in [ProfileBasis::Pieces, ProfileBasis::Bars] {
+                    job.pricing.profile_basis = basis;
+                    if let Ok(calc) = calc_job(&job, &c) {
+                        assert!(calc.cascade.total.is_finite());
+                        assert!(calc.positions[0].bom.thermal.uw.is_finite());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn results_serialize() {
+    let calc = calc_job(&two_light_job(1), &cat()).unwrap();
+    let json = serde_json::to_value(&calc).unwrap();
+    assert_eq!(json["positions"][0]["bom"]["cuts"][0]["profile"], "D70-100");
+    assert_eq!(json["positions"][0]["bom"]["lights"][0]["path"], "0");
+    assert_eq!(json["positions"][0]["bom"]["members"][0]["side"], "top");
+}

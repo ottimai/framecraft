@@ -1,0 +1,482 @@
+//! From one position's style to the members, cuts, glass, accessories and Uw of that position.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use framecraft_catalog::{Applies, Catalog, Measure, Profile, Role, Unit};
+use framecraft_doc::{CellPath, Edge, Opening, Position};
+use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, joint_angle, member_outline};
+use serde::Serialize;
+
+use crate::{CalcError, tenths};
+
+/// One bar of the window as drawn and cut: a frame side, a mullion or transom, a sash side or a
+/// glazing bead.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Member {
+    pub role: Role,
+    pub profile: String,
+    /// The side of the frame, sash or bead ring it lies on; none for a mullion or transom.
+    pub side: Option<Side>,
+    /// The light a sash or bead member belongs to.
+    pub light: Option<CellPath>,
+    /// A mullion's or transom's index in the style's layout.
+    pub divider: Option<usize>,
+    /// Its corners in the elevation (mm, y down). Ring members go outer start, outer end, inner
+    /// end, inner start, clockwise round the ring; dividers go round their rectangle.
+    pub outline: [Point; 4],
+    /// The length to cut (mm): point to point for a mitre, engagement included for a divider.
+    pub length: f64,
+    /// The saw angle at each end (degrees from the bar's axis; 90 is a square cut).
+    pub angles: [f64; 2],
+}
+
+/// One light as built.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LightCalc {
+    pub path: CellPath,
+    pub opening: Opening,
+    /// The opening between the frame and divider members around the light (mm).
+    pub rect: Rect,
+    /// The sash's outer edge, when the light opens.
+    pub sash: Option<Rect>,
+    /// The glass that can be seen: the opening, or the inside of the sash.
+    pub visible: Rect,
+    pub glass: String,
+    /// The pane as ordered: the visible glass and the bite of the members holding it.
+    pub pane: Rect,
+    /// The glazing bead's profile code; empty when the series has none for this glass.
+    pub bead: String,
+}
+
+/// Identical pieces on the cutting list, for the position's whole quantity.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CutLine {
+    pub role: Role,
+    pub profile: String,
+    /// mm, to 0.1.
+    pub length: f64,
+    /// Degrees, to 0.1.
+    pub angles: [f64; 2],
+    pub qty: u64,
+}
+
+/// Identical panes, for the position's whole quantity.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GlassLine {
+    pub code: String,
+    pub description: String,
+    /// mm, to 0.1.
+    pub width: f64,
+    pub height: f64,
+    pub qty: u64,
+    /// One pane's area.
+    pub area_m2: f64,
+    /// The area charged for all the panes: each at least the glass's minimum area.
+    pub charged_m2: f64,
+    pub kg: f64,
+    pub price: f64,
+}
+
+/// An accessory, for the position's whole quantity.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AccessoryLine {
+    pub code: String,
+    pub description: String,
+    pub unit: Unit,
+    /// Pieces or metres.
+    pub qty: f64,
+    pub price: f64,
+}
+
+/// How much of a profile the cutting list takes, net, for the position's whole quantity.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProfileUse {
+    pub profile: String,
+    pub description: String,
+    pub role: Role,
+    pub metres: f64,
+    pub kg: f64,
+}
+
+/// The thermal transmittance of one window (EN ISO 10077-1, simplified): areas in m², lengths in
+/// m, U in W/m²K.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Default)]
+pub struct Thermal {
+    /// The whole window.
+    pub area: f64,
+    /// Visible glass.
+    pub ag: f64,
+    /// Profiles: the rest of the area.
+    pub af: f64,
+    /// The visible glass's perimeter.
+    pub lg: f64,
+    /// The glass's Ug, weighted by area (one glass type: that glass's Ug).
+    pub ug: f64,
+    /// The glass edge's Ψ, weighted by length.
+    pub psi: f64,
+    pub uf: f64,
+    pub uw: f64,
+}
+
+/// `Uw = (Ag·Ug + Af·Uf + Lg·Ψg) / (Ag + Af)`; 0 for no area.
+pub fn uw(ag: f64, ug: f64, af: f64, uf: f64, lg: f64, psi: f64) -> f64 {
+    let area = ag + af;
+    let u = (ag * ug + af * uf + lg * psi) / area;
+    if area > 0.0 && u.is_finite() { u } else { 0.0 }
+}
+
+/// What a position is made of.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Bom {
+    pub width: f64,
+    pub height: f64,
+    pub qty: u32,
+    pub series: String,
+    pub colour: String,
+    pub colour_in: String,
+    /// One window's members and lights, for drawing.
+    pub members: Vec<Member>,
+    pub lights: Vec<LightCalc>,
+    /// Frame, mullions, transoms, sashes, beads; longest first within a profile.
+    pub cuts: Vec<CutLine>,
+    pub glass: Vec<GlassLine>,
+    pub accessories: Vec<AccessoryLine>,
+    pub profiles: Vec<ProfileUse>,
+    /// One window.
+    pub thermal: Thermal,
+    /// Profiles and glass, all windows (kg).
+    pub weight: f64,
+    pub warnings: Vec<String>,
+}
+
+/// The sizes a kit rule's quantity is measured on (mm).
+#[derive(Debug, Clone, Copy)]
+struct Measures {
+    width: f64,
+    height: f64,
+    glass_perimeter: f64,
+}
+
+impl Measures {
+    fn of(r: Rect, glass_perimeter: f64) -> Measures {
+        Measures { width: r.width(), height: r.height(), glass_perimeter }
+    }
+
+    fn get(&self, m: Measure) -> f64 {
+        match m {
+            Measure::Width => self.width,
+            Measure::Height => self.height,
+            Measure::Perimeter => 2.0 * (self.width + self.height),
+            Measure::GlassPerimeter => self.glass_perimeter,
+        }
+    }
+}
+
+/// How identical cuts are grouped and ordered: role, profile, longest first (in tenths of a mm),
+/// then the two saw angles (in tenths of a degree).
+type CutKey = (u8, String, Reverse<i64>, i64, i64);
+
+fn role_rank(role: Role) -> u8 {
+    match role {
+        Role::Frame => 0,
+        Role::Threshold => 1,
+        Role::Mullion => 2,
+        Role::Transom => 3,
+        Role::Sash => 4,
+        Role::Bead => 5,
+        Role::Other => 6,
+    }
+}
+
+/// How a ring member ends: horizontals take the profile's joint, verticals the opposite one, so a
+/// `long` frame has horizontals running through.
+fn side_joint(joint: Joint, side: Side) -> Joint {
+    match (joint, side.is_horizontal()) {
+        (Joint::Mitre, _) => Joint::Mitre,
+        (j, true) => j,
+        (Joint::Long, false) => Joint::Short,
+        (Joint::Short, false) => Joint::Long,
+    }
+}
+
+fn grow(r: Rect, by: Sides) -> Rect {
+    Rect::new(r.x0 - by.left, r.y0 - by.top, r.x1 + by.right, r.y1 + by.bottom)
+}
+
+fn has_room(r: Rect) -> bool {
+    r.width() > 0.0 && r.height() > 0.0 && r.width().is_finite() && r.height().is_finite()
+}
+
+fn perimeter(r: Rect) -> f64 {
+    2.0 * (r.width() + r.height())
+}
+
+fn light_name(path: &CellPath) -> String {
+    if path.is_root() { "the light".into() } else { format!("light {path}") }
+}
+
+/// Four members of `profile` round the inside of `outer`.
+fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, light: Option<&CellPath>) {
+    for side in Side::ALL {
+        let joint = side_joint(profile.joint, side);
+        let outline = member_outline(outer, side, profile.face, (joint, profile.face), (joint, profile.face));
+        let angle = joint_angle(joint, profile.face, profile.face);
+        members.push(Member {
+            role,
+            profile: profile.code.clone(),
+            side: Some(side),
+            light: light.cloned(),
+            divider: None,
+            outline,
+            length: cut_length(&outline),
+            angles: [angle, angle],
+        });
+    }
+}
+
+/// Members, cuts, glass, accessories and Uw of `position` built from `catalog`.
+pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
+    framecraft_doc::validate_position(position)?;
+    let series = catalog.series(&position.series)?;
+    let colour = if position.colour.is_empty() { series.defaults.colour.clone() } else { position.colour.clone() };
+    catalog.colour(&colour)?;
+    if !position.colour_in.is_empty() {
+        catalog.colour(&position.colour_in)?;
+    }
+    let position_glass = if position.glass.is_empty() { series.defaults.glass.as_str() } else { position.glass.as_str() };
+    let frame = series.default_profile(Role::Frame)?;
+    let sash = series.default_profile(Role::Sash)?;
+    let mullion = series.default_profile(Role::Mullion)?;
+    let transom = series.default_profile(Role::Transom)?;
+    let style = &position.style;
+    let layout = style.layout()?;
+    let qty = u64::from(position.qty);
+    let mut warnings = Vec::new();
+
+    let outer = Rect::new(0.0, 0.0, style.width, style.height);
+    if style.width <= 2.0 * frame.face || style.height <= 2.0 * frame.face {
+        return Err(CalcError::Invalid(format!("{} × {} mm leaves no room inside the {} mm frame", style.width, style.height, frame.face)));
+    }
+    let mut members = Vec::new();
+    ring(&mut members, outer, frame, Role::Frame, None);
+
+    // Mullions and transoms. A divider stops at the inner face of the frame, or at the axis of a
+    // divider less half that divider's face.
+    let div: Vec<&Profile> = layout.dividers.iter().map(|d| if d.is_vertical() { mullion } else { transom }).collect();
+    let inset_for = |e: Edge| -> f64 {
+        match e {
+            Edge::Frame => frame.face,
+            Edge::Divider(j) => div.get(j).map_or(0.0, |p| p.face / 2.0),
+        }
+    };
+    let bite_for = |e: Edge| -> f64 {
+        match e {
+            Edge::Frame => frame.glass_bite,
+            Edge::Divider(j) => div.get(j).map_or(0.0, |p| p.glass_bite),
+        }
+    };
+    let mut kit_items: Vec<(Applies, Measures)> = Vec::new();
+    for (i, d) in layout.dividers.iter().enumerate() {
+        let Some(p) = div.get(i).copied() else { continue };
+        let (role, what) = if d.is_vertical() { (Role::Mullion, "mullion") } else { (Role::Transom, "transom") };
+        let start = d.from + inset_for(d.ends.0);
+        let end = d.to - inset_for(d.ends.1);
+        let length = end - start + 2.0 * p.engagement;
+        if end <= start || length <= 0.0 {
+            return Err(CalcError::Invalid(format!("the {what} at {} mm has no room between the members it meets", d.at)));
+        }
+        let h = p.face / 2.0;
+        let outline = if d.is_vertical() {
+            [Point::new(d.at - h, start), Point::new(d.at + h, start), Point::new(d.at + h, end), Point::new(d.at - h, end)]
+        } else {
+            [Point::new(start, d.at - h), Point::new(end, d.at - h), Point::new(end, d.at + h), Point::new(start, d.at + h)]
+        };
+        members.push(Member { role, profile: p.code.clone(), side: None, light: None, divider: Some(i), outline, length, angles: [90.0, 90.0] });
+        kit_items.push((Applies::Divider, Measures { width: p.face, height: length, glass_perimeter: 0.0 }));
+    }
+
+    // Lights.
+    let mut lights = Vec::with_capacity(layout.regions.len());
+    let mut panes: BTreeMap<(String, i64, i64), u64> = BTreeMap::new();
+    let mut thermal = Thermal { area: style.width * style.height / 1e6, uf: series.uf, ..Thermal::default() };
+    let (mut ag_ug, mut lg_psi) = (0.0, 0.0);
+    let mut glass_perimeter = 0.0;
+    for r in &layout.regions {
+        let name = light_name(&r.path);
+        let by = Sides {
+            top: inset_for(r.edge(Side::Top)),
+            right: inset_for(r.edge(Side::Right)),
+            bottom: inset_for(r.edge(Side::Bottom)),
+            left: inset_for(r.edge(Side::Left)),
+        };
+        let rect = Rect::new(r.rect.x0 + by.left, r.rect.y0 + by.top, r.rect.x1 - by.right, r.rect.y1 - by.bottom);
+        if !has_room(rect) {
+            return Err(CalcError::Invalid(format!("{name} has no room inside its frame and dividers")));
+        }
+        let code = if r.light.glass.is_empty() { position_glass } else { r.light.glass.as_str() };
+        let glass = catalog.glass(code)?;
+        let opening = r.light.opening;
+        let (sash_rect, visible, pane) = if opening.has_sash() {
+            let so = grow(rect, Sides::all(sash.overlap));
+            ring(&mut members, so, sash, Role::Sash, Some(&r.path));
+            let inner = Rect::new(so.x0 + sash.face, so.y0 + sash.face, so.x1 - sash.face, so.y1 - sash.face);
+            if !has_room(inner) {
+                return Err(CalcError::Invalid(format!("{name} is too small for a {} mm sash", sash.face)));
+            }
+            let [wmin, hmin] = series.sash_min;
+            let [wmax, hmax] = series.sash_max;
+            if so.width() < wmin || so.height() < hmin {
+                warnings.push(format!(
+                    "{name}: the {:.0} × {:.0} mm sash is smaller than the series allows ({wmin:.0} × {hmin:.0} mm)",
+                    so.width(),
+                    so.height()
+                ));
+            }
+            if so.width() > wmax || so.height() > hmax {
+                warnings.push(format!(
+                    "{name}: the {:.0} × {:.0} mm sash is larger than the series allows ({wmax:.0} × {hmax:.0} mm)",
+                    so.width(),
+                    so.height()
+                ));
+            }
+            (Some(so), inner, grow(inner, Sides::all(sash.glass_bite)))
+        } else {
+            let bite = Sides {
+                top: bite_for(r.edge(Side::Top)),
+                right: bite_for(r.edge(Side::Right)),
+                bottom: bite_for(r.edge(Side::Bottom)),
+                left: bite_for(r.edge(Side::Left)),
+            };
+            (None, rect, grow(rect, bite))
+        };
+        let bead = match series.bead_for(glass.thickness) {
+            Ok(b) => {
+                ring(&mut members, visible, b, Role::Bead, Some(&r.path));
+                b.code.clone()
+            }
+            Err(_) => {
+                warnings.push(format!("{name}: the series has no glazing bead for {} mm glass", glass.thickness));
+                String::new()
+            }
+        };
+        let pane_perimeter = perimeter(pane);
+        glass_perimeter += pane_perimeter;
+        *panes.entry((glass.code.clone(), tenths(pane.width()), tenths(pane.height()))).or_insert(0) += 1;
+        let area = visible.width() * visible.height() / 1e6;
+        let edge = perimeter(visible) / 1e3;
+        thermal.ag += area;
+        thermal.lg += edge;
+        ag_ug += area * glass.ug;
+        lg_psi += edge * glass.psi;
+        match (opening, sash_rect) {
+            (Opening::Fixed, _) | (_, None) => kit_items.push((Applies::Fixed, Measures::of(rect, pane_perimeter))),
+            (_, Some(so)) => {
+                let m = Measures::of(so, pane_perimeter);
+                kit_items.push((Applies::Sash, m));
+                let kind = match opening {
+                    Opening::Casement { .. } => Applies::Casement,
+                    Opening::TiltTurn { .. } => Applies::TiltTurn,
+                    Opening::Hopper | Opening::Awning | Opening::Fixed => Applies::Hung,
+                };
+                kit_items.push((kind, m));
+            }
+        }
+        lights.push(LightCalc { path: r.path.clone(), opening, rect, sash: sash_rect, visible, glass: glass.code.clone(), pane, bead });
+    }
+    kit_items.insert(0, (Applies::Frame, Measures::of(outer, glass_perimeter)));
+    thermal.af = (thermal.area - thermal.ag).max(0.0);
+    thermal.ug = if thermal.ag > 0.0 { ag_ug / thermal.ag } else { 0.0 };
+    thermal.psi = if thermal.lg > 0.0 { lg_psi / thermal.lg } else { 0.0 };
+    thermal.uw = if thermal.area > 0.0 { (ag_ug + thermal.af * thermal.uf + lg_psi) / thermal.area } else { 0.0 };
+
+    // The cutting list: identical pieces together, frame first, longest first.
+    let mut cut_map: BTreeMap<CutKey, (Role, u64)> = BTreeMap::new();
+    for m in &members {
+        let key = (role_rank(m.role), m.profile.clone(), Reverse(tenths(m.length)), tenths(m.angles[0]), tenths(m.angles[1]));
+        cut_map.entry(key).or_insert((m.role, 0)).1 += 1;
+    }
+    let cuts: Vec<CutLine> = cut_map
+        .into_iter()
+        .map(|((_, profile, Reverse(len), a0, a1), (role, n))| CutLine {
+            role,
+            profile,
+            length: len as f64 / 10.0,
+            angles: [a0 as f64 / 10.0, a1 as f64 / 10.0],
+            qty: n.saturating_mul(qty),
+        })
+        .collect();
+
+    // Net profile use, from the cutting list so every figure agrees with it.
+    let mut profiles: Vec<ProfileUse> = Vec::new();
+    for c in &cuts {
+        let metres = c.length * c.qty as f64 / 1000.0;
+        if let Some(u) = profiles.iter_mut().find(|u| u.profile == c.profile) {
+            u.metres += metres;
+        } else {
+            let p = series.profile(&c.profile)?;
+            profiles.push(ProfileUse { profile: p.code.clone(), description: p.description.clone(), role: c.role, metres, kg: 0.0 });
+        }
+    }
+    for u in &mut profiles {
+        u.kg = u.metres * series.profile(&u.profile).map_or(0.0, |p| p.kg_m);
+    }
+
+    let mut glass_lines = Vec::with_capacity(panes.len());
+    for ((code, w, h), n) in panes {
+        let g = catalog.glass(&code)?;
+        let (width, height) = (w as f64 / 10.0, h as f64 / 10.0);
+        let count = n.saturating_mul(qty);
+        let area = width * height / 1e6;
+        let charged = count as f64 * area.max(g.min_area_m2);
+        glass_lines.push(GlassLine {
+            code,
+            description: g.description.clone(),
+            width,
+            height,
+            qty: count,
+            area_m2: area,
+            charged_m2: charged,
+            kg: count as f64 * area * g.kg_m2,
+            price: charged * g.price_m2,
+        });
+    }
+
+    let mut accessories: Vec<AccessoryLine> = Vec::new();
+    for (applies, m) in &kit_items {
+        for rule in series.kits.iter().filter(|k| k.applies == *applies) {
+            let n = rule.qty.eval(|what| m.get(what)) * qty as f64;
+            if n <= 0.0 {
+                continue;
+            }
+            let a = catalog.accessory(&rule.accessory)?;
+            if let Some(line) = accessories.iter_mut().find(|l| l.code == a.code) {
+                line.qty += n;
+            } else {
+                accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: n, price: 0.0 });
+            }
+        }
+    }
+    for line in &mut accessories {
+        line.price = line.qty * catalog.accessory(&line.code).map_or(0.0, |a| a.price);
+    }
+
+    let weight = profiles.iter().map(|u| u.kg).sum::<f64>() + glass_lines.iter().map(|g| g.kg).sum::<f64>();
+    Ok(Bom {
+        width: style.width,
+        height: style.height,
+        qty: position.qty,
+        series: series.code.clone(),
+        colour,
+        colour_in: position.colour_in.clone(),
+        members,
+        lights,
+        cuts,
+        glass: glass_lines,
+        accessories,
+        profiles,
+        thermal,
+        weight,
+        warnings,
+    })
+}

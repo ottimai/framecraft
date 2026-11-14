@@ -1,0 +1,21 @@
+[package]
+name = "framecraft-calc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft calculation: members, cutting list, glass, accessories, costs and Uw of a job"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+framecraft-doc = { workspace = true }
+framecraft-catalog = { workspace = true }
+framecraft-optimize = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
