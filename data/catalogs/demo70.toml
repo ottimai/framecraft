@@ -1,0 +1,291 @@
+# Demo 70: a synthetic aluminium casement series bundled with FrameCraft so the app works without
+# any supplier data. Every code, size, price and rule here is invented for FrameCraft; none is
+# taken from a real profile system. Lengths in mm, prices in EUR, weights in kg.
+
+id = "demo"
+name = "FrameCraft demo catalog"
+maker = "FrameCraft"
+currency = "EUR"
+
+[[series]]
+code = "D70"
+name = "Demo 70 thermal casement"
+material = "aluminium"
+price_kg = 4.10
+uf = 2.8
+sash_min = [300.0, 400.0]
+sash_max = [1400.0, 2400.0]
+
+[series.defaults]
+frame = "D70-100"
+sash = "D70-200"
+mullion = "D70-300"
+sash_mullion = "D70-350"
+colour = "RAL9010"
+glass = "G24"
+
+[[series.profiles]]
+code = "D70-100"
+description = "Frame 50"
+role = "frame"
+face = 50.0
+depth = 70.0
+glass_bite = 14.0
+joint = "mitre"
+bar_length = 6500.0
+kg_m = 1.42
+section = [[0.0, 0.0], [50.0, 0.0], [50.0, 22.0], [36.0, 22.0], [36.0, 70.0], [0.0, 70.0]]
+
+[[series.profiles]]
+code = "D70-200"
+description = "Casement sash 60"
+role = "sash"
+face = 60.0
+depth = 78.0
+glass_bite = 14.0
+overlap = 8.0
+joint = "mitre"
+bar_length = 6500.0
+kg_m = 1.65
+section = [[0.0, 0.0], [60.0, 0.0], [60.0, 78.0], [8.0, 78.0], [8.0, 56.0], [0.0, 56.0]]
+
+[[series.profiles]]
+code = "D70-300"
+description = "Mullion / transom 80"
+role = "mullion"
+face = 80.0
+depth = 70.0
+glass_bite = 14.0
+engagement = 0.0
+joint = "short"
+bar_length = 6500.0
+kg_m = 1.88
+
+[[series.profiles]]
+code = "D70-350"
+description = "Sash mullion 72"
+role = "mullion"
+face = 72.0
+depth = 78.0
+glass_bite = 14.0
+joint = "short"
+bar_length = 6500.0
+kg_m = 1.70
+
+[[series.profiles]]
+code = "D70-B24"
+description = "Glazing bead for 22-26 mm glass"
+role = "bead"
+face = 18.0
+depth = 20.0
+joint = "mitre"
+bar_length = 6000.0
+kg_m = 0.21
+
+[[series.profiles]]
+code = "D70-B28"
+description = "Glazing bead for 26-30 mm glass"
+role = "bead"
+face = 18.0
+depth = 16.0
+joint = "mitre"
+bar_length = 6000.0
+kg_m = 0.19
+
+[[series.profiles]]
+code = "D70-B32"
+description = "Glazing bead for 30-34 mm glass"
+role = "bead"
+face = 18.0
+depth = 12.0
+joint = "mitre"
+bar_length = 6000.0
+kg_m = 0.17
+
+[[series.beads]]
+min = 22.0
+max = 26.0
+profile = "D70-B24"
+
+[[series.beads]]
+min = 26.01
+max = 30.0
+profile = "D70-B28"
+
+[[series.beads]]
+min = 30.01
+max = 34.0
+profile = "D70-B32"
+
+[[series.kits]]
+applies = "frame"
+accessory = "A-CLF"
+qty = { kind = "each", n = 4.0 }
+
+[[series.kits]]
+applies = "frame"
+accessory = "A-DRN"
+qty = { kind = "each", n = 2.0 }
+
+[[series.kits]]
+applies = "divider"
+accessory = "A-MCN"
+qty = { kind = "each", n = 2.0 }
+
+[[series.kits]]
+applies = "fixed"
+accessory = "A-GSG"
+qty = { kind = "metres", of = "glass_perimeter", factor = 2.0 }
+
+[[series.kits]]
+applies = "sash"
+accessory = "A-GSG"
+qty = { kind = "metres", of = "glass_perimeter", factor = 2.0 }
+
+[[series.kits]]
+applies = "sash"
+accessory = "A-CLS"
+qty = { kind = "each", n = 4.0 }
+
+[[series.kits]]
+applies = "sash"
+accessory = "A-GSW"
+qty = { kind = "metres", of = "perimeter", factor = 1.0 }
+
+[[series.kits]]
+applies = "casement"
+accessory = "A-HNG"
+qty = { kind = "steps", of = "height", steps = [{ upto = 1200.0, n = 2.0 }, { upto = 2400.0, n = 3.0 }] }
+
+[[series.kits]]
+applies = "casement"
+accessory = "A-HDL"
+qty = { kind = "each", n = 1.0 }
+
+[[series.kits]]
+applies = "tilt_turn"
+accessory = "A-TTG"
+qty = { kind = "each", n = 1.0 }
+
+[[series.kits]]
+applies = "tilt_turn"
+accessory = "A-HDL"
+qty = { kind = "each", n = 1.0 }
+
+[[series.kits]]
+applies = "hung"
+accessory = "A-STY"
+qty = { kind = "each", n = 2.0 }
+
+[[series.kits]]
+applies = "hung"
+accessory = "A-HDL"
+qty = { kind = "each", n = 1.0 }
+
+[[glass]]
+code = "G24"
+description = "Double glazing 4/16/4"
+thickness = 24.0
+price_m2 = 38.00
+kg_m2 = 20.0
+min_area_m2 = 0.3
+ug = 1.1
+psi = 0.04
+
+[[glass]]
+code = "G29"
+description = "Laminated double glazing 44.2/16/4"
+thickness = 28.8
+price_m2 = 62.00
+kg_m2 = 30.5
+min_area_m2 = 0.3
+ug = 1.0
+psi = 0.04
+
+[[glass]]
+code = "G32"
+description = "Triple glazing 4/10/4/10/4"
+thickness = 32.0
+price_m2 = 71.00
+kg_m2 = 30.0
+min_area_m2 = 0.4
+ug = 0.6
+psi = 0.035
+
+[[colours]]
+code = "RAL9010"
+name = "White RAL 9010"
+rgb = [244, 244, 236]
+price_kg = 0.95
+
+[[colours]]
+code = "RAL7016"
+name = "Anthracite RAL 7016"
+rgb = [56, 62, 66]
+price_kg = 1.20
+
+[[colours]]
+code = "ANOD"
+name = "Natural anodised"
+rgb = [196, 198, 200]
+price_kg = 1.60
+
+[[accessories]]
+code = "A-CLF"
+description = "Frame corner cleat"
+unit = "piece"
+price = 1.20
+
+[[accessories]]
+code = "A-CLS"
+description = "Sash corner cleat"
+unit = "piece"
+price = 1.10
+
+[[accessories]]
+code = "A-MCN"
+description = "Mullion connector"
+unit = "piece"
+price = 2.40
+
+[[accessories]]
+code = "A-DRN"
+description = "Drainage slot cap"
+unit = "piece"
+price = 0.30
+
+[[accessories]]
+code = "A-HNG"
+description = "Casement hinge"
+unit = "piece"
+price = 6.80
+
+[[accessories]]
+code = "A-HDL"
+description = "Window handle"
+unit = "piece"
+price = 14.50
+
+[[accessories]]
+code = "A-TTG"
+description = "Tilt-turn gear set"
+unit = "piece"
+price = 48.00
+
+[[accessories]]
+code = "A-STY"
+description = "Hung sash stay"
+unit = "piece"
+price = 18.00
+
+[[accessories]]
+code = "A-GSG"
+description = "Glazing gasket"
+unit = "metre"
+price = 0.85
+
+[[accessories]]
+code = "A-GSW"
+description = "Sash weather gasket"
+unit = "metre"
+price = 1.10

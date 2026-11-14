@@ -1,0 +1,16 @@
+[package]
+name = "framecraft-catalog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft profile catalogs: series, profiles, glass, colours, accessories, hardware rules"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }

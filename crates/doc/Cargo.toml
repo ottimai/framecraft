@@ -1,0 +1,20 @@
+[package]
+name = "framecraft-doc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft job model: jobs, positions, styles split by mullions and transoms into openings"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-geom = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+imbl = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -1,0 +1,252 @@
+use super::{Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, Light, MAX_CELLS, NewPosition, Opening, Style};
+use framecraft_geom::{Rect, Side, limits};
+
+fn p(s: &str) -> CellPath {
+    CellPath::parse(s).unwrap()
+}
+
+fn window(w: f64, h: f64) -> NewPosition {
+    NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width: w, height: h, qty: 1 }
+}
+
+/// 1200 × 1400 split into two equal lights, the right one a casement hinged on the right.
+fn two_light() -> Style {
+    let mut s = Style::new(1200.0, 1400.0);
+    s.split(&CellPath::root(), Dir::Vertical, 2).unwrap();
+    s.set_opening(&p("1"), Opening::Casement { hinge: Hand::Right, outward: false }).unwrap();
+    s
+}
+
+#[test]
+fn cell_paths_parse_and_print() {
+    assert_eq!(p(""), CellPath::root());
+    assert_eq!(p("root"), CellPath::root());
+    assert_eq!(p("0.12.3").0, vec![0, 12, 3]);
+    assert_eq!(p("0.12.3").to_string(), "0.12.3");
+    assert_eq!(p("2").parent(), Some((CellPath::root(), 2)));
+    assert_eq!(CellPath::root().parent(), None);
+    for junk in ["a", "1..2", "-1", "1.", "99999999999999999999999", &"0.".repeat(100)] {
+        assert!(CellPath::parse(junk).is_err(), "{junk:?}");
+    }
+}
+
+#[test]
+fn equal_split_lays_out_axis_to_axis() {
+    let s = two_light();
+    let l = s.layout().unwrap();
+    assert_eq!(l.dividers.len(), 1);
+    let d = &l.dividers[0];
+    assert!(d.is_vertical());
+    assert_eq!((d.at, d.from, d.to, d.span()), (600.0, 0.0, 1400.0, 1400.0));
+    assert_eq!(d.ends, (Edge::Frame, Edge::Frame));
+    assert_eq!(l.regions.len(), 2);
+    assert_eq!(l.regions[0].rect, Rect::new(0.0, 0.0, 600.0, 1400.0));
+    assert_eq!(l.regions[1].rect, Rect::new(600.0, 0.0, 1200.0, 1400.0));
+    assert_eq!(l.regions[0].edge(Side::Right), Edge::Divider(0));
+    assert_eq!(l.regions[0].edge(Side::Left), Edge::Frame);
+    assert_eq!(l.regions[1].edge(Side::Left), Edge::Divider(0));
+    assert_eq!(l.regions[0].light.opening, Opening::Fixed);
+    assert_eq!(l.regions[1].light.opening.hinge_side(), Some(Side::Right));
+}
+
+#[test]
+fn nested_split_bounds_name_their_dividers() {
+    // A transom 400 mm from the top across the whole width, the lower part split by a mullion.
+    let mut s = Style::new(1500.0, 2000.0);
+    s.split(&CellPath::root(), Dir::Horizontal, 2).unwrap();
+    s.set_part_size(&p("0"), Some(400.0)).unwrap();
+    s.split(&p("1"), Dir::Vertical, 2).unwrap();
+    s.set_part_size(&p("1.1"), Some(500.0)).unwrap();
+    let l = s.layout().unwrap();
+    assert_eq!(l.dividers.len(), 2);
+    let (t, m) = (&l.dividers[0], &l.dividers[1]);
+    assert_eq!((t.dir, t.at, t.from, t.to), (Dir::Horizontal, 400.0, 0.0, 1500.0));
+    assert_eq!((m.dir, m.at, m.from, m.to), (Dir::Vertical, 1000.0, 400.0, 2000.0));
+    assert_eq!(m.ends, (Edge::Divider(0), Edge::Frame));
+    let paths: Vec<String> = l.regions.iter().map(|r| r.path.to_string()).collect();
+    assert_eq!(paths, ["0", "1.0", "1.1"]);
+    assert_eq!(l.regions[1].rect, Rect::new(0.0, 400.0, 1000.0, 2000.0));
+    assert_eq!(l.regions[1].edges, [Edge::Divider(0), Edge::Divider(1), Edge::Frame, Edge::Frame]);
+    // Resizing moves only the parts without a size.
+    s.resize(1800.0, 2100.0).unwrap();
+    let l = s.layout().unwrap();
+    assert_eq!(l.dividers[0].at, 400.0);
+    assert_eq!(l.dividers[1].at, 1300.0);
+}
+
+#[test]
+fn refused_edits_leave_the_style_unchanged() {
+    let mut s = two_light();
+    let before = s.clone();
+    // Too small for its parts, too big, not finite.
+    for (w, h) in [(150.0, 1400.0), (60_000.0, 1400.0), (f64::NAN, 1400.0), (1200.0, f64::INFINITY)] {
+        assert!(s.resize(w, h).is_err(), "{w}x{h}");
+    }
+    // Every part sized; a size that leaves too little for the other part; a negative size.
+    assert!(s.set_part_size(&p("0"), Some(600.0)).is_ok());
+    assert!(s.set_part_size(&p("1"), Some(600.0)).is_err());
+    assert!(s.set_part_size(&p("0"), Some(1150.0)).is_err());
+    assert!(s.set_part_size(&p("0"), Some(-5.0)).is_err());
+    assert!(s.set_part_size(&CellPath::root(), Some(500.0)).is_err());
+    s.set_part_size(&p("0"), None).unwrap();
+    assert_eq!(s, before);
+    // Bad addresses and kinds of cell.
+    assert!(matches!(s.set_opening(&p("7"), Opening::Hopper), Err(DocError::NoCell(_))));
+    assert!(matches!(s.set_opening(&p("0.0"), Opening::Hopper), Err(DocError::NoCell(_))));
+    assert!(s.set_opening(&CellPath::root(), Opening::Hopper).is_err());
+    assert!(s.split(&CellPath::root(), Dir::Horizontal, 2).is_err());
+    assert!(s.split(&p("0"), Dir::Horizontal, 1).is_err());
+    assert!(s.split(&p("0"), Dir::Horizontal, limits::MAX_SPLIT_PARTS + 1).is_err());
+    // 1400 high leaves 100 mm parts at most 14 to a split.
+    assert!(s.split(&p("0"), Dir::Horizontal, 15).is_err());
+    assert!(s.merge(&p("0")).is_err());
+    assert_eq!(s, before);
+}
+
+#[test]
+fn merge_keeps_the_first_light() {
+    let mut s = two_light();
+    s.set_opening(&p("0"), Opening::TiltTurn { hinge: Hand::Left }).unwrap();
+    s.split(&p("0"), Dir::Horizontal, 3).unwrap();
+    assert_eq!(s.layout().unwrap().regions.len(), 4);
+    s.merge(&CellPath::root()).unwrap();
+    assert_eq!(s.root, Cell::Light(Light { opening: Opening::TiltTurn { hinge: Hand::Left }, glass: String::new() }));
+}
+
+#[test]
+fn split_depth_and_cell_count_are_capped() {
+    let mut s = Style::new(limits::MAX_LENGTH_MM, limits::MAX_LENGTH_MM);
+    let mut path = CellPath::root();
+    for depth in 0..limits::MAX_SPLIT_DEPTH {
+        s.split(&path, if depth % 2 == 0 { Dir::Vertical } else { Dir::Horizontal }, 2).unwrap();
+        path = path.child(0);
+    }
+    assert!(s.split(&path, Dir::Vertical, 2).is_err());
+    // A wide flat tree runs into the cell cap instead.
+    let mut wide = Style::new(limits::MAX_LENGTH_MM, limits::MAX_LENGTH_MM);
+    wide.split(&CellPath::root(), Dir::Vertical, limits::MAX_SPLIT_PARTS).unwrap();
+    let mut refused = false;
+    for i in 0..limits::MAX_SPLIT_PARTS {
+        refused |= wide.split(&p(&i.to_string()), Dir::Horizontal, limits::MAX_SPLIT_PARTS).is_err();
+    }
+    assert!(refused, "{MAX_CELLS} cells should stop 32 × 32 lights");
+}
+
+#[test]
+fn opening_names_round_trip() {
+    for name in Opening::NAMES {
+        assert_eq!(Opening::parse(name).unwrap().name(), name);
+    }
+    assert_eq!(Opening::parse("sideways"), None);
+    assert!(!Opening::Fixed.has_sash());
+    assert!(Opening::Awning.has_sash());
+    assert_eq!(Opening::Hopper.hinge_side(), Some(Side::Bottom));
+    assert_eq!(Dir::parse("transom"), Some(Dir::Horizontal));
+    assert_eq!(Dir::parse(Dir::Vertical.name()), Some(Dir::Vertical));
+}
+
+#[test]
+fn positions_get_fresh_ids_and_codes() {
+    let mut job = Job::new("2026-001", "demo");
+    let a = job.add_position(window(1200.0, 1400.0)).unwrap();
+    let b = job.add_position(window(800.0, 600.0)).unwrap();
+    assert_eq!((a, b), (1, 2));
+    assert_eq!(job.position(b).unwrap().code, "02");
+    let c = job.duplicate_position(a).unwrap();
+    assert_eq!(c, 3);
+    let codes: Vec<&str> = job.positions.iter().map(|p| p.code.as_str()).collect();
+    assert_eq!(codes, ["01", "03", "02"]);
+    job.remove_position(a).unwrap();
+    // Ids are never reused, codes fill the first gap.
+    let d = job.add_position(window(900.0, 900.0)).unwrap();
+    assert_eq!(d, 4);
+    assert_eq!(job.position(d).unwrap().code, "01");
+    job.move_position(d, 0).unwrap();
+    assert_eq!(job.positions[0].id, d);
+    job.move_position(d, 99).unwrap();
+    assert_eq!(job.positions.back().unwrap().id, d);
+    assert!(matches!(job.remove_position(99), Err(DocError::NoPosition(99))));
+    job.validate().unwrap();
+}
+
+#[test]
+fn position_edits_are_validated() {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(1200.0, 1400.0)).unwrap();
+    let before = job.clone();
+    assert!(
+        job.update_position(id, |p| {
+            p.qty = 0;
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(
+        job.update_position(id, |p| {
+            p.series.clear();
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(
+        job.update_position(id, |p| {
+            p.times.cutting = f64::NAN;
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(
+        job.update_position(id, |p| {
+            p.style.width = 20.0;
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(job.add_position(window(50.0, 1400.0)).is_err());
+    assert_eq!(job, before);
+    job.update_position(id, |p| p.style.split(&CellPath::root(), Dir::Vertical, 2)).unwrap();
+    assert_eq!(job.position(id).unwrap().style.layout().unwrap().regions.len(), 2);
+}
+
+#[test]
+fn json_round_trips_and_hostile_jobs_are_rejected() {
+    let mut job = Job::new("2026-001", "demo");
+    job.customer.name = "Synthetic Customer".into();
+    job.date = chrono::NaiveDate::from_ymd_opt(2026, 11, 14);
+    job.status = JobStatus::Estimate;
+    let id = job.add_position(window(1200.0, 1400.0)).unwrap();
+    job.update_position(id, |p| {
+        p.style = two_light();
+        Ok(())
+    })
+    .unwrap();
+    let text = serde_json::to_string(&job).unwrap();
+    let back: Job = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, job);
+    back.validate().unwrap();
+
+    let mut dup = job.clone();
+    let first = dup.positions[0].clone();
+    dup.positions.push_back(first);
+    assert!(dup.validate().is_err());
+    let mut neg = job.clone();
+    neg.pricing.vat_pct = -1.0;
+    assert!(neg.validate().is_err());
+    let mut kerf = job.clone();
+    kerf.cutting.kerf = f64::INFINITY;
+    assert!(kerf.validate().is_err());
+    let mut long = job;
+    long.notes = "x".repeat(limits::MAX_TEXT + 1);
+    assert!(long.validate().is_err());
+
+    // A split with no parts parses but neither validates nor lays out.
+    let empty = r#"{"width":1000,"height":1000,"root":{"split":{"dir":"vertical","parts":[]}}}"#;
+    let s: Style = serde_json::from_str(empty).unwrap();
+    assert!(s.validate().is_err());
+    assert!(s.layout().is_err());
+    for junk in [r#"{"width":1000}"#, r#"{"width":"x","height":1,"root":"light"}"#, r#"{"width":1,"height":1,"root":{"leaf":{}}}"#] {
+        assert!(serde_json::from_str::<Style>(junk).is_err(), "{junk}");
+    }
+    assert_eq!(JobStatus::parse("in_production"), Some(JobStatus::InProduction));
+    assert_eq!(JobStatus::parse("lost"), None);
+}

@@ -1,0 +1,571 @@
+//! A style: the outer size of a window or door and the tree of lights inside it.
+//!
+//! Coordinates are millimetres from the top-left outer corner of the frame, y down. A split divides
+//! its cell into parts along one axis; part sizes run from the cell's edge (the outer frame edge, or
+//! a parent divider's axis) to the axis of the next divider, so dividers sit exactly on part
+//! boundaries. Parts with a size keep it; the parts without one (at least one per split) share the
+//! rest equally, so resizing the style moves only those.
+
+use std::fmt;
+
+use framecraft_geom::{Rect, Side, check_range, limits};
+use serde::{Deserialize, Serialize};
+
+use crate::{DocError, Result};
+
+/// The smallest part a split may leave (axis to axis, or edge to axis).
+pub const MIN_PART_MM: f64 = 100.0;
+/// The most cells (lights and splits) one style may hold. Depth and parts per split are capped
+/// separately; this caps their product, which a hostile file could otherwise make astronomic.
+pub const MAX_CELLS: usize = 1024;
+
+/// Which side the hinges are on, as drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Hand {
+    #[default]
+    Left,
+    Right,
+}
+
+impl Hand {
+    pub fn side(self) -> Side {
+        match self {
+            Hand::Left => Side::Left,
+            Hand::Right => Side::Right,
+        }
+    }
+}
+
+/// How a light opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Opening {
+    /// Glazed straight into the frame or a divider; no sash.
+    #[default]
+    Fixed,
+    /// A sash hinged on one side.
+    Casement {
+        hinge: Hand,
+        #[serde(default)]
+        outward: bool,
+    },
+    /// A sash that turns on its side hinges or tilts in from the bottom.
+    TiltTurn { hinge: Hand },
+    /// A sash hinged at the bottom that tilts in at the top.
+    Hopper,
+    /// A sash hinged at the top that swings out at the bottom.
+    Awning,
+}
+
+impl Opening {
+    /// Whether the light has a sash (any opening but fixed glass).
+    pub fn has_sash(self) -> bool {
+        !matches!(self, Opening::Fixed)
+    }
+
+    /// The side the sash is hinged on, if it opens at all.
+    pub fn hinge_side(self) -> Option<Side> {
+        match self {
+            Opening::Fixed => None,
+            Opening::Casement { hinge, .. } | Opening::TiltTurn { hinge } => Some(hinge.side()),
+            Opening::Hopper => Some(Side::Bottom),
+            Opening::Awning => Some(Side::Top),
+        }
+    }
+
+    /// The command-parameter spelling: `fixed`, `casement_left`, `casement_right_out`, `tilt_turn_left`,
+    /// `hopper`, `awning`.
+    pub fn name(self) -> String {
+        let hand = |h: Hand| if h == Hand::Left { "left" } else { "right" };
+        match self {
+            Opening::Fixed => "fixed".into(),
+            Opening::Casement { hinge, outward } => format!("casement_{}{}", hand(hinge), if outward { "_out" } else { "" }),
+            Opening::TiltTurn { hinge } => format!("tilt_turn_{}", hand(hinge)),
+            Opening::Hopper => "hopper".into(),
+            Opening::Awning => "awning".into(),
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Opening> {
+        Some(match s {
+            "fixed" => Opening::Fixed,
+            "casement_left" => Opening::Casement { hinge: Hand::Left, outward: false },
+            "casement_right" => Opening::Casement { hinge: Hand::Right, outward: false },
+            "casement_left_out" => Opening::Casement { hinge: Hand::Left, outward: true },
+            "casement_right_out" => Opening::Casement { hinge: Hand::Right, outward: true },
+            "tilt_turn_left" => Opening::TiltTurn { hinge: Hand::Left },
+            "tilt_turn_right" => Opening::TiltTurn { hinge: Hand::Right },
+            "hopper" => Opening::Hopper,
+            "awning" => Opening::Awning,
+            _ => return None,
+        })
+    }
+
+    /// Every spelling [`Opening::parse`] accepts.
+    pub const NAMES: [&'static str; 9] = [
+        "fixed",
+        "casement_left",
+        "casement_right",
+        "casement_left_out",
+        "casement_right_out",
+        "tilt_turn_left",
+        "tilt_turn_right",
+        "hopper",
+        "awning",
+    ];
+}
+
+/// A light: one glazed opening, fixed or in a sash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Light {
+    #[serde(default)]
+    pub opening: Opening,
+    /// The glass code; empty means the position's glass.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub glass: String,
+}
+
+/// The axis along which a split lays its parts out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dir {
+    /// Parts side by side, left to right, with vertical dividers (mullions) between them.
+    Vertical,
+    /// Parts stacked top to bottom, with horizontal dividers (transoms) between them.
+    Horizontal,
+}
+
+impl Dir {
+    pub fn name(self) -> &'static str {
+        match self {
+            Dir::Vertical => "vertical",
+            Dir::Horizontal => "horizontal",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Dir> {
+        match s {
+            "vertical" | "mullion" => Some(Dir::Vertical),
+            "horizontal" | "transom" => Some(Dir::Horizontal),
+            _ => None,
+        }
+    }
+}
+
+/// One part of a split.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    /// Edge or axis to axis, mm; `None` shares what the sized parts leave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    pub cell: Cell,
+}
+
+/// A cell divided into parts by dividers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Split {
+    pub dir: Dir,
+    pub parts: Vec<Part>,
+}
+
+/// A light, or a split into more cells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cell {
+    Light(Light),
+    Split(Split),
+}
+
+impl Default for Cell {
+    fn default() -> Self {
+        Cell::Light(Light::default())
+    }
+}
+
+/// The address of a cell: the part index at each split from the root. Written `0.1` (the second
+/// part of the first part); the root is the empty path, written `` or `root`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct CellPath(pub Vec<usize>);
+
+impl CellPath {
+    pub fn root() -> CellPath {
+        CellPath(Vec::new())
+    }
+
+    pub fn is_root(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn child(&self, i: usize) -> CellPath {
+        let mut v = self.0.clone();
+        v.push(i);
+        CellPath(v)
+    }
+
+    /// The parent split's path and this cell's index in it.
+    pub fn parent(&self) -> Option<(CellPath, usize)> {
+        let (last, rest) = self.0.split_last()?;
+        Some((CellPath(rest.to_vec()), *last))
+    }
+
+    pub fn parse(s: &str) -> Result<CellPath> {
+        let s = s.trim();
+        if s.is_empty() || s == "root" {
+            return Ok(CellPath::root());
+        }
+        let mut v = Vec::new();
+        for part in s.split('.') {
+            if v.len() > limits::MAX_SPLIT_DEPTH {
+                return Err(DocError::NoCell(s.chars().take(64).collect()));
+            }
+            v.push(part.parse::<usize>().map_err(|_| DocError::NoCell(s.chars().take(64).collect()))?);
+        }
+        Ok(CellPath(v))
+    }
+}
+
+impl fmt::Display for CellPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, n) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(".")?;
+            }
+            write!(f, "{n}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Serialize for CellPath {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for CellPath {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        CellPath::parse(&s).map_err(serde::de::Error::custom)
+    }
+}
+
+/// What bounds one side of a light or one end of a divider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "index", rename_all = "snake_case")]
+pub enum Edge {
+    /// The outer frame.
+    Frame,
+    /// The divider at this index in [`Layout::dividers`].
+    Divider(usize),
+}
+
+/// A light where it sits in the style.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Region {
+    pub path: CellPath,
+    /// From the outer frame edge or divider axis on each side.
+    pub rect: Rect,
+    /// What bounds each side: top, right, bottom, left.
+    pub edges: [Edge; 4],
+    pub light: Light,
+}
+
+impl Region {
+    pub fn edge(&self, side: Side) -> Edge {
+        self.edges[side_index(side)]
+    }
+}
+
+/// A mullion (in a vertical split) or a transom (in a horizontal one).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Divider {
+    /// The split it belongs to, and its index there (0 lies between parts 0 and 1).
+    pub split: CellPath,
+    pub index: usize,
+    pub dir: Dir,
+    /// The axis: x for a mullion, y for a transom.
+    pub at: f64,
+    /// Where it starts and ends along its length (y for a mullion, x for a transom), at the edges
+    /// it meets.
+    pub from: f64,
+    pub to: f64,
+    /// What it meets at its start (top or left) and end (bottom or right).
+    pub ends: (Edge, Edge),
+}
+
+impl Divider {
+    /// Whether it lies vertically (a mullion).
+    pub fn is_vertical(&self) -> bool {
+        self.dir == Dir::Vertical
+    }
+
+    /// Edge to edge, mm.
+    pub fn span(&self) -> f64 {
+        self.to - self.from
+    }
+}
+
+/// Where every light and divider of a style sits.
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+pub struct Layout {
+    pub regions: Vec<Region>,
+    /// Parents before children, in split order.
+    pub dividers: Vec<Divider>,
+}
+
+fn side_index(side: Side) -> usize {
+    match side {
+        Side::Top => 0,
+        Side::Right => 1,
+        Side::Bottom => 2,
+        Side::Left => 3,
+    }
+}
+
+/// A window or door design: its outer size and what is inside the frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Style {
+    /// Outer frame width, mm.
+    pub width: f64,
+    /// Outer frame height, mm.
+    pub height: f64,
+    pub root: Cell,
+}
+
+impl Style {
+    /// One fixed light.
+    pub fn new(width: f64, height: f64) -> Style {
+        Style { width, height, root: Cell::default() }
+    }
+
+    pub fn cell(&self, path: &CellPath) -> Result<&Cell> {
+        let mut c = &self.root;
+        for &i in &path.0 {
+            c = match c {
+                Cell::Split(s) => s.parts.get(i).map(|p| &p.cell),
+                Cell::Light(_) => None,
+            }
+            .ok_or_else(|| DocError::NoCell(path.to_string()))?;
+        }
+        Ok(c)
+    }
+
+    fn cell_mut(&mut self, path: &CellPath) -> Result<&mut Cell> {
+        let mut c = &mut self.root;
+        for &i in &path.0 {
+            c = match c {
+                Cell::Split(s) => s.parts.get_mut(i).map(|p| &mut p.cell),
+                Cell::Light(_) => None,
+            }
+            .ok_or_else(|| DocError::NoCell(path.to_string()))?;
+        }
+        Ok(c)
+    }
+
+    /// The light at `path`.
+    pub fn light(&self, path: &CellPath) -> Result<&Light> {
+        match self.cell(path)? {
+            Cell::Light(l) => Ok(l),
+            Cell::Split(_) => Err(DocError::Invalid(format!("cell `{path}` is split, not a light"))),
+        }
+    }
+
+    /// Applies `f` to a copy and keeps it only when the result is valid, so a refused edit leaves
+    /// the style as it was.
+    fn edit(&mut self, f: impl FnOnce(&mut Style) -> Result<()>) -> Result<()> {
+        let mut s = self.clone();
+        f(&mut s)?;
+        s.validate()?;
+        *self = s;
+        Ok(())
+    }
+
+    /// Splits the light at `path` into `parts` equal parts, each a copy of the light.
+    pub fn split(&mut self, path: &CellPath, dir: Dir, parts: usize) -> Result<()> {
+        if !(2..=limits::MAX_SPLIT_PARTS).contains(&parts) {
+            return Err(DocError::Invalid(format!("a split has 2 to {} parts", limits::MAX_SPLIT_PARTS)));
+        }
+        self.edit(|s| {
+            let cell = s.cell_mut(path)?;
+            let Cell::Light(light) = cell else {
+                return Err(DocError::Invalid(format!("cell `{path}` is already split")));
+            };
+            let light = light.clone();
+            *cell = Cell::Split(Split { dir, parts: (0..parts).map(|_| Part { size: None, cell: Cell::Light(light.clone()) }).collect() });
+            Ok(())
+        })
+    }
+
+    /// Replaces the split at `path` with one light: its first light.
+    pub fn merge(&mut self, path: &CellPath) -> Result<()> {
+        self.edit(|s| {
+            let cell = s.cell_mut(path)?;
+            if matches!(cell, Cell::Light(_)) {
+                return Err(DocError::Invalid(format!("cell `{path}` is not split")));
+            }
+            let mut first = &*cell;
+            while let Cell::Split(sp) = first {
+                first = &sp.parts.first().ok_or_else(|| DocError::Invalid("a split has no parts".into()))?.cell;
+            }
+            *cell = first.clone();
+            Ok(())
+        })
+    }
+
+    /// Sets the size of the part at `path` (`None` makes it share the rest).
+    pub fn set_part_size(&mut self, path: &CellPath, size: Option<f64>) -> Result<()> {
+        let (parent, i) = path.parent().ok_or_else(|| DocError::Invalid("the whole style is not a part; resize it instead".into()))?;
+        self.edit(|s| {
+            let Cell::Split(sp) = s.cell_mut(&parent)? else {
+                return Err(DocError::NoCell(path.to_string()));
+            };
+            sp.parts.get_mut(i).ok_or_else(|| DocError::NoCell(path.to_string()))?.size = size;
+            Ok(())
+        })
+    }
+
+    pub fn set_light(&mut self, path: &CellPath, light: Light) -> Result<()> {
+        self.edit(|s| match s.cell_mut(path)? {
+            Cell::Light(l) => {
+                *l = light;
+                Ok(())
+            }
+            Cell::Split(_) => Err(DocError::Invalid(format!("cell `{path}` is split, not a light"))),
+        })
+    }
+
+    pub fn set_opening(&mut self, path: &CellPath, opening: Opening) -> Result<()> {
+        let light = Light { opening, ..self.light(path)?.clone() };
+        self.set_light(path, light)
+    }
+
+    pub fn resize(&mut self, width: f64, height: f64) -> Result<()> {
+        self.edit(|s| {
+            s.width = width;
+            s.height = height;
+            Ok(())
+        })
+    }
+
+    /// Checks the size, the tree's limits and that every part fits.
+    pub fn validate(&self) -> Result<()> {
+        check_range("style width", self.width, limits::MIN_STYLE_MM, limits::MAX_LENGTH_MM)?;
+        check_range("style height", self.height, limits::MIN_STYLE_MM, limits::MAX_LENGTH_MM)?;
+        let mut cells = 0;
+        check_cell(&self.root, 0, &mut cells)?;
+        self.layout().map(|_| ())
+    }
+
+    /// Where every light and divider sits.
+    pub fn layout(&self) -> Result<Layout> {
+        let mut out = Layout::default();
+        let rect = Rect::new(0.0, 0.0, self.width, self.height);
+        lay_out(&self.root, CellPath::root(), rect, [Edge::Frame; 4], 0, &mut out)?;
+        Ok(out)
+    }
+}
+
+fn check_cell(cell: &Cell, depth: usize, cells: &mut usize) -> Result<()> {
+    *cells += 1;
+    if *cells > MAX_CELLS {
+        return Err(DocError::Invalid(format!("a style holds at most {MAX_CELLS} cells")));
+    }
+    match cell {
+        Cell::Light(l) => {
+            if l.glass.len() > limits::MAX_TEXT {
+                return Err(DocError::Invalid("glass code is too long".into()));
+            }
+            Ok(())
+        }
+        Cell::Split(sp) => {
+            if depth >= limits::MAX_SPLIT_DEPTH {
+                return Err(DocError::Invalid(format!("splits nest at most {} deep", limits::MAX_SPLIT_DEPTH)));
+            }
+            if !(2..=limits::MAX_SPLIT_PARTS).contains(&sp.parts.len()) {
+                return Err(DocError::Invalid(format!("a split has 2 to {} parts", limits::MAX_SPLIT_PARTS)));
+            }
+            if sp.parts.iter().all(|p| p.size.is_some()) {
+                return Err(DocError::Invalid("at least one part of a split must take the remaining size".into()));
+            }
+            for p in &sp.parts {
+                if let Some(v) = p.size {
+                    check_range("part size", v, MIN_PART_MM, limits::MAX_LENGTH_MM)?;
+                }
+                check_cell(&p.cell, depth + 1, cells)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Lays out `cell` in `rect`, bounded by `edges` (top, right, bottom, left). Recursion is bounded by
+/// the tree's depth, which [`check_cell`] caps; layout of an unchecked tree is bounded the same way.
+fn lay_out(cell: &Cell, path: CellPath, rect: Rect, edges: [Edge; 4], depth: usize, out: &mut Layout) -> Result<()> {
+    match cell {
+        Cell::Light(light) => {
+            out.regions.push(Region { path, rect, edges, light: light.clone() });
+            Ok(())
+        }
+        Cell::Split(sp) => {
+            if depth >= limits::MAX_SPLIT_DEPTH {
+                return Err(DocError::Invalid(format!("splits nest at most {} deep", limits::MAX_SPLIT_DEPTH)));
+            }
+            let vertical = sp.dir == Dir::Vertical;
+            let (start, len) = if vertical { (rect.x0, rect.width()) } else { (rect.y0, rect.height()) };
+            let fixed: f64 = sp.parts.iter().filter_map(|p| p.size).sum();
+            let flex = sp.parts.iter().filter(|p| p.size.is_none()).count();
+            if flex == 0 {
+                return Err(DocError::Invalid("at least one part of a split must take the remaining size".into()));
+            }
+            let share = (len - fixed) / flex as f64;
+            if !share.is_finite() || share < MIN_PART_MM - 1e-9 {
+                return Err(DocError::Invalid(format!(
+                    "cell `{path}` is {len:.1} mm; its sized parts take {fixed:.1} mm and leave less than {MIN_PART_MM} mm for each other part"
+                )));
+            }
+            // The split's dividers first, so a part's edges can name them.
+            let first = out.dividers.len();
+            let mut at = start;
+            let mut bounds = Vec::with_capacity(sp.parts.len() + 1);
+            bounds.push(start);
+            for (i, p) in sp.parts.iter().enumerate() {
+                at += p.size.unwrap_or(share);
+                if i + 1 < sp.parts.len() {
+                    let (from, to, ends) = if vertical {
+                        (rect.y0, rect.y1, (edges[side_index(Side::Top)], edges[side_index(Side::Bottom)]))
+                    } else {
+                        (rect.x0, rect.x1, (edges[side_index(Side::Left)], edges[side_index(Side::Right)]))
+                    };
+                    out.dividers.push(Divider { split: path.clone(), index: i, dir: sp.dir, at, from, to, ends });
+                }
+                bounds.push(at);
+            }
+            for (i, p) in sp.parts.iter().enumerate() {
+                let (a, b) = (bounds.get(i).copied().unwrap_or(start), bounds.get(i + 1).copied().unwrap_or(start + len));
+                let before = if i == 0 { None } else { Some(Edge::Divider(first + i - 1)) };
+                let after = if i + 1 == sp.parts.len() { None } else { Some(Edge::Divider(first + i)) };
+                let mut e = edges;
+                let r = if vertical {
+                    if let Some(d) = before {
+                        e[side_index(Side::Left)] = d;
+                    }
+                    if let Some(d) = after {
+                        e[side_index(Side::Right)] = d;
+                    }
+                    Rect::new(a, rect.y0, b, rect.y1)
+                } else {
+                    if let Some(d) = before {
+                        e[side_index(Side::Top)] = d;
+                    }
+                    if let Some(d) = after {
+                        e[side_index(Side::Bottom)] = d;
+                    }
+                    Rect::new(rect.x0, a, rect.x1, b)
+                };
+                lay_out(&p.cell, path.child(i), r, e, depth + 1, out)?;
+            }
+            Ok(())
+        }
+    }
+}

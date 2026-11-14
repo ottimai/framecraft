@@ -1,0 +1,461 @@
+//! FrameCraft's job model.
+//!
+//! A [`Job`] (an estimate or an order for one customer) holds [`Position`]s: one window or door
+//! design each, made `qty` times in one series, colour and glass. The design is a [`Style`]: an
+//! outer width × height whose inside is a tree of [`Cell`]s. A cell is either a light (glazed in the
+//! frame, or closed by a sash that opens one of the [`Opening`] ways) or a [`Split`] into parts by
+//! mullions (vertical bars) or transoms (horizontal bars).
+//!
+//! The model names catalog items by code only and knows no profile sizes: the calculation turns it
+//! into members, cuts and glass with a catalog. Everything here is plain data with persistent
+//! collections, so an undo step costs only what changed.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+
+use framecraft_geom::{check_range, limits};
+use serde::{Deserialize, Serialize};
+
+mod style;
+pub use style::{Cell, CellPath, Dir, Divider, Edge, Hand, Layout, Light, MAX_CELLS, MIN_PART_MM, Opening, Part, Region, Split, Style};
+
+/// Why an edit or a loaded job was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum DocError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("no position with id {0}")]
+    NoPosition(u64),
+    #[error("no cell at `{0}`")]
+    NoCell(String),
+}
+
+impl From<framecraft_geom::GeomError> for DocError {
+    fn from(e: framecraft_geom::GeomError) -> Self {
+        DocError::Invalid(e.to_string())
+    }
+}
+
+pub type Result<T, E = DocError> = std::result::Result<T, E>;
+
+/// Whether a job is still a quote or a firm order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    #[default]
+    Estimate,
+    Order,
+}
+
+/// Where a job is in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum JobStatus {
+    #[default]
+    New,
+    Estimate,
+    Order,
+    InProduction,
+    Produced,
+}
+
+impl JobStatus {
+    pub const ALL: [JobStatus; 5] = [JobStatus::New, JobStatus::Estimate, JobStatus::Order, JobStatus::InProduction, JobStatus::Produced];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            JobStatus::New => "new",
+            JobStatus::Estimate => "estimate",
+            JobStatus::Order => "order",
+            JobStatus::InProduction => "in_production",
+            JobStatus::Produced => "produced",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<JobStatus> {
+        JobStatus::ALL.into_iter().find(|k| k.name() == s)
+    }
+}
+
+/// A customer or a site address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Contact {
+    pub name: String,
+    pub address: String,
+    pub city: String,
+    pub postcode: String,
+    pub country: String,
+    pub phone: String,
+    pub email: String,
+    pub reference: String,
+}
+
+impl Contact {
+    fn fields(&self) -> [(&'static str, &str); 8] {
+        [
+            ("name", &self.name),
+            ("address", &self.address),
+            ("city", &self.city),
+            ("postcode", &self.postcode),
+            ("country", &self.country),
+            ("phone", &self.phone),
+            ("email", &self.email),
+            ("reference", &self.reference),
+        ]
+    }
+}
+
+/// How profiles are charged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileBasis {
+    /// The net cut lengths, plus the waste percentage.
+    #[default]
+    Pieces,
+    /// Whole stock bars from the bar optimisation.
+    Bars,
+}
+
+/// Hourly labour rates per production phase.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rates {
+    pub cutting: f64,
+    pub machining: f64,
+    pub assembly: f64,
+    pub installation: f64,
+}
+
+impl Default for Rates {
+    fn default() -> Self {
+        Rates { cutting: 30.0, machining: 30.0, assembly: 30.0, installation: 35.0 }
+    }
+}
+
+/// The highest sales commission a job takes (%).
+pub const MAX_COMMISSION_PCT: f64 = 90.0;
+
+/// Percentages and rates that turn material and labour into a price.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pricing {
+    /// Added to net profile lengths when profiles are charged by the piece (%).
+    pub waste_pct: f64,
+    /// Overheads on the net cost (%).
+    pub general_pct: f64,
+    /// Profit on the industrial cost (%).
+    pub profit_pct: f64,
+    /// Sales commission (%), taken on the selling price: the total cost is the industrial cost
+    /// with profit, divided by (1 − commission).
+    pub commission_pct: f64,
+    /// Packaging, travel and other expenses on the total cost (%). Taxable.
+    pub misc_pct: f64,
+    /// The customer's discount on the taxable amount (%).
+    pub discount_pct: f64,
+    /// Sales tax on the taxable amount less the discount (%).
+    pub vat_pct: f64,
+    pub profile_basis: ProfileBasis,
+    pub rates: Rates,
+}
+
+impl Default for Pricing {
+    fn default() -> Self {
+        Pricing {
+            waste_pct: 10.0,
+            general_pct: 15.0,
+            profit_pct: 30.0,
+            commission_pct: 0.0,
+            misc_pct: 0.0,
+            discount_pct: 0.0,
+            vat_pct: 22.0,
+            profile_basis: ProfileBasis::Pieces,
+            rates: Rates::default(),
+        }
+    }
+}
+
+/// The saw and stock allowances of the bar optimisation (mm).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cutting {
+    /// The saw blade's kerf.
+    pub kerf: f64,
+    /// Cut off the head of every bar.
+    pub head_trim: f64,
+    /// Left at the end of every bar (the clamp).
+    pub end_trim: f64,
+    /// Offcuts at least this long are kept for reuse; shorter ones are waste.
+    pub min_offcut: f64,
+}
+
+impl Default for Cutting {
+    fn default() -> Self {
+        Cutting { kerf: 4.0, head_trim: 10.0, end_trim: 10.0, min_offcut: 500.0 }
+    }
+}
+
+/// Production minutes per piece of a position.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Times {
+    pub cutting: f64,
+    pub machining: f64,
+    pub assembly: f64,
+    pub installation: f64,
+}
+
+/// One design in a job, made `qty` times.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    /// Stable within the job; never reused.
+    pub id: u64,
+    /// The position's mark on drawings and lists ("01").
+    pub code: String,
+    #[serde(default)]
+    pub description: String,
+    pub qty: u32,
+    pub series: String,
+    /// The profile colour (outside, and inside unless `colour_in` is set).
+    pub colour: String,
+    #[serde(default)]
+    pub colour_in: String,
+    /// The glass of every light that does not name its own.
+    pub glass: String,
+    #[serde(default)]
+    pub times: Times,
+    #[serde(default)]
+    pub notes: String,
+    pub style: Style,
+}
+
+/// A quote or an order: who it is for and what they get.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Job {
+    pub code: String,
+    #[serde(default)]
+    pub kind: JobKind,
+    #[serde(default)]
+    pub status: JobStatus,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub customer: Contact,
+    #[serde(default)]
+    pub site: Contact,
+    #[serde(default)]
+    pub date: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    pub delivery: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    pub notes: String,
+    /// The id of the catalog the positions' codes refer to.
+    pub catalog: String,
+    #[serde(default)]
+    pub pricing: Pricing,
+    #[serde(default)]
+    pub cutting: Cutting,
+    #[serde(default)]
+    pub positions: imbl::Vector<Position>,
+    /// The id the next new position gets.
+    #[serde(default)]
+    pub next_id: u64,
+}
+
+/// What a new position starts as.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewPosition {
+    pub series: String,
+    pub colour: String,
+    pub glass: String,
+    pub width: f64,
+    pub height: f64,
+    pub qty: u32,
+}
+
+impl Job {
+    pub fn new(code: impl Into<String>, catalog: impl Into<String>) -> Job {
+        Job {
+            code: code.into(),
+            kind: JobKind::default(),
+            status: JobStatus::default(),
+            description: String::new(),
+            customer: Contact::default(),
+            site: Contact::default(),
+            date: None,
+            delivery: None,
+            notes: String::new(),
+            catalog: catalog.into(),
+            pricing: Pricing::default(),
+            cutting: Cutting::default(),
+            positions: imbl::Vector::new(),
+            next_id: 1,
+        }
+    }
+
+    /// The index of the position with `id`.
+    pub fn index_of(&self, id: u64) -> Result<usize> {
+        self.positions.iter().position(|p| p.id == id).ok_or(DocError::NoPosition(id))
+    }
+
+    pub fn position(&self, id: u64) -> Result<&Position> {
+        let i = self.index_of(id)?;
+        self.positions.get(i).ok_or(DocError::NoPosition(id))
+    }
+
+    /// Applies `f` to the position with `id`, keeping the change only when the result is valid.
+    pub fn update_position(&mut self, id: u64, f: impl FnOnce(&mut Position) -> Result<()>) -> Result<()> {
+        let i = self.index_of(id)?;
+        let mut p = self.positions.get(i).cloned().ok_or(DocError::NoPosition(id))?;
+        f(&mut p)?;
+        validate_position(&p)?;
+        self.positions.set(i, p);
+        Ok(())
+    }
+
+    /// Adds a single-light position at the end and returns its id.
+    pub fn add_position(&mut self, new: NewPosition) -> Result<u64> {
+        if self.positions.len() >= limits::MAX_POSITIONS {
+            return Err(DocError::Invalid(format!("a job holds at most {} positions", limits::MAX_POSITIONS)));
+        }
+        let mut p = Position {
+            id: 0,
+            code: self.next_code(),
+            description: String::new(),
+            qty: new.qty,
+            series: new.series,
+            colour: new.colour,
+            colour_in: String::new(),
+            glass: new.glass,
+            times: Times::default(),
+            notes: String::new(),
+            style: Style::new(new.width, new.height),
+        };
+        validate_position(&p)?;
+        // Only a position that is kept takes an id.
+        let id = self.fresh_id();
+        p.id = id;
+        self.positions.push_back(p);
+        Ok(id)
+    }
+
+    /// Copies a position (new id and code) right after it and returns the copy's id.
+    pub fn duplicate_position(&mut self, id: u64) -> Result<u64> {
+        if self.positions.len() >= limits::MAX_POSITIONS {
+            return Err(DocError::Invalid(format!("a job holds at most {} positions", limits::MAX_POSITIONS)));
+        }
+        let i = self.index_of(id)?;
+        let mut p = self.positions.get(i).cloned().ok_or(DocError::NoPosition(id))?;
+        p.id = self.fresh_id();
+        p.code = self.next_code();
+        let new_id = p.id;
+        self.positions.insert(i + 1, p);
+        Ok(new_id)
+    }
+
+    pub fn remove_position(&mut self, id: u64) -> Result<Position> {
+        let i = self.index_of(id)?;
+        Ok(self.positions.remove(i))
+    }
+
+    /// Moves a position to index `to` (clamped to the list).
+    pub fn move_position(&mut self, id: u64, to: usize) -> Result<()> {
+        let i = self.index_of(id)?;
+        let p = self.positions.remove(i);
+        let to = to.min(self.positions.len());
+        self.positions.insert(to, p);
+        Ok(())
+    }
+
+    fn fresh_id(&mut self) -> u64 {
+        let max = self.positions.iter().map(|p| p.id).max().unwrap_or(0);
+        let id = self.next_id.max(max.saturating_add(1)).max(1);
+        self.next_id = id.saturating_add(1);
+        id
+    }
+
+    /// The first two-digit code ("01", "02", …) no position uses.
+    fn next_code(&self) -> String {
+        (1..=self.positions.len() + 1).map(|n| format!("{n:02}")).find(|c| !self.positions.iter().any(|p| &p.code == c)).unwrap_or_default()
+    }
+
+    /// Checks everything a job file or a command could have got wrong.
+    pub fn validate(&self) -> Result<()> {
+        text("job code", &self.code, true)?;
+        text("job description", &self.description, false)?;
+        text("job notes", &self.notes, false)?;
+        text("catalog id", &self.catalog, false)?;
+        for (who, c) in [("customer", &self.customer), ("site", &self.site)] {
+            for (field, v) in c.fields() {
+                text(&format!("{who} {field}"), v, false)?;
+            }
+        }
+        let pr = &self.pricing;
+        for (what, v) in [
+            ("waste %", pr.waste_pct),
+            ("general expenses %", pr.general_pct),
+            ("profit %", pr.profit_pct),
+            ("misc. expenses %", pr.misc_pct),
+            ("VAT %", pr.vat_pct),
+        ] {
+            check_range(what, v, 0.0, 1000.0)?;
+        }
+        // Commission divides by (1 − commission): 100 % or more has no price.
+        check_range("commission %", pr.commission_pct, 0.0, MAX_COMMISSION_PCT)?;
+        check_range("discount %", pr.discount_pct, 0.0, 100.0)?;
+        for (what, v) in [
+            ("cutting rate", pr.rates.cutting),
+            ("machining rate", pr.rates.machining),
+            ("assembly rate", pr.rates.assembly),
+            ("installation rate", pr.rates.installation),
+        ] {
+            check_range(what, v, 0.0, limits::MAX_PRICE)?;
+        }
+        let c = &self.cutting;
+        for (what, v) in [("kerf", c.kerf), ("head trim", c.head_trim), ("end trim", c.end_trim), ("minimum offcut", c.min_offcut)] {
+            check_range(what, v, 0.0, 10_000.0)?;
+        }
+        if self.positions.len() > limits::MAX_POSITIONS {
+            return Err(DocError::Invalid(format!("a job holds at most {} positions", limits::MAX_POSITIONS)));
+        }
+        let mut ids = std::collections::HashSet::new();
+        for p in &self.positions {
+            if !ids.insert(p.id) {
+                return Err(DocError::Invalid(format!("position id {} is used twice", p.id)));
+            }
+            validate_position(p)?;
+        }
+        Ok(())
+    }
+}
+
+/// Checks one position's fields and style.
+pub fn validate_position(p: &Position) -> Result<()> {
+    text("position code", &p.code, true)?;
+    text("position description", &p.description, false)?;
+    text("position notes", &p.notes, false)?;
+    text("series", &p.series, true)?;
+    text("colour", &p.colour, false)?;
+    text("inside colour", &p.colour_in, false)?;
+    text("glass", &p.glass, false)?;
+    if p.qty == 0 || p.qty > limits::MAX_QTY {
+        return Err(DocError::Invalid(format!("quantity must be 1 to {}", limits::MAX_QTY)));
+    }
+    for (what, v) in
+        [("cutting", p.times.cutting), ("machining", p.times.machining), ("assembly", p.times.assembly), ("installation", p.times.installation)]
+    {
+        check_range(&format!("{what} minutes"), v, 0.0, 100_000.0)?;
+    }
+    p.style.validate()
+}
+
+fn text(what: &str, s: &str, required: bool) -> Result<()> {
+    if required && s.trim().is_empty() {
+        return Err(DocError::Invalid(format!("{what} is empty")));
+    }
+    if s.len() > limits::MAX_TEXT {
+        return Err(DocError::Invalid(format!("{what} is longer than {} bytes", limits::MAX_TEXT)));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

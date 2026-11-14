@@ -1,0 +1,15 @@
+[package]
+name = "framecraft-geom"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft geometry: millimetre units and limits, elevation rectangles, member outlines with mitred or butt ends"
+
+[lints]
+workspace = true
+
+[dependencies]
+kurbo = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
