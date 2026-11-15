@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~70–135 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.8: the main window compared with the manuals' screenshots and fixed; the incumbent is not run, since its licence forbids use for developing similar software) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.8: the main window compared with the manuals' screenshots and fixed; the incumbent, installed in the dev VM, stops at its hardware-key check without a licence) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -22,8 +22,8 @@ channel. This page is the one-page summary; agents choosing work start with
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
-come from the published manuals. The incumbent is not run: its licence agreement forbids using it
-to develop or test similar software.
+come from the published manuals. The incumbent is installed in the dev VM but stops at its
+hardware-key check without a licence, so nothing of it can be observed.
 
 ## Stage
 
@@ -84,9 +84,13 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
-- **2026-11-15** · M1.8: the incumbent's installer was started in the VM, and its licence
-  agreement forbids using the program to develop or test similar software, so it was declined
-  and nothing was installed. Instead the main window was compared with the 8.0 manual's
+- **2026-11-15** · M1.8: at the owner's decision the incumbent was then installed in the VM.
+  Without a licence it stops at its first screen, a message that the hardware key is missing, and
+  exits; its offer tool exits at once too. Nothing past that can be observed, so the grades still
+  come from the manuals.
+- **2026-11-15** · M1.8: the incumbent's installer was started in the VM. Its licence agreement
+  forbids using the program to develop or test similar software, so it was declined at first and
+  nothing was installed. Instead the main window was compared with the 8.0 manual's
   screenshots. Fixed from that: the window opens maximised, the dropdown arrow and the Block and
   quality icons are drawn, long labels wrap at a wider width instead of losing a line, and ribbon
   text no longer wraps at the right edge. The remaining differences are in gap 18.

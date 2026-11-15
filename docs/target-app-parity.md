@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (the main window compared side by side with the manuals' screenshots; the incumbent is not run, since its licence forbids use for developing similar software; the alpha gate checks numbers against hand-worked values) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (the main window compared side by side with the manuals' screenshots; the incumbent stops at its hardware-key check without a licence; the alpha gate checks numbers against hand-worked values) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -25,10 +25,11 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 - **Feature breadth and depth** are graded by hand against the behaviour the English manuals
   describe. Each area below is scored on what a fabricator can do with it in FrameCraft today,
   compared with the incumbent. When unsure, the lower grade is taken.
-- **The incumbent is not run.** Its installer opens with a licence agreement that forbids using
-  the program to develop or test software with the same function. The agreement was declined
-  and nothing was installed, and the 8.0 manual says every workstation needs a hardware key
-  anyway. Behaviour comes from the manuals alone.
+- **The incumbent can't be observed.** Its installer's licence agreement restricts using the
+  program to develop or test software with the same function. At the owner's decision it was
+  installed in the dev VM anyway. Without a licence it stops at its first screen, a message that
+  the hardware key is missing, and exits; its offer tool also exits at once. Behaviour comes from
+  the manuals alone.
 - **The main window was compared side by side with the manuals' screenshots** (the 8.0 user
   manual's main window, Home ribbon and Design tab) at 1440 × 900. The Home tab has the same
   groups and items in the same order, and the window has the same four regions. The differences
@@ -120,6 +121,7 @@ What has run, and where:
 
 ## Revision history
 
-- 2026-11-15: the main window compared with the manuals' screenshots; the incumbent is not run
-  (its licence forbids it for this purpose); gap 3 reworded, alpha 70–135 h, total 360–700 h.
+- 2026-11-15: the main window compared with the manuals' screenshots; gap 3 reworded, alpha
+  70–135 h, total 360–700 h. Later the same day the incumbent was installed in the dev VM; it
+  stops at the hardware-key check without a licence, so nothing changed in the grades.
 - 2026-11-15: first assessment, after milestone 1.

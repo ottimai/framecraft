@@ -58,17 +58,6 @@ cargo xtask ci                                            # every check CI runs
 FrameCraft targets Windows, Linux and macOS. So far it has been built and run only on Windows 11.
 The core crates also build for `wasm32-unknown-unknown`, and CI checks that.
 
-## Clean room
-
-FrameCraft's behaviour comes from FP PRO's published English user manuals, including the
-screenshots printed in them. The program itself is not run: its licence agreement forbids using it
-to develop or test software with the same function. Nothing inside its installation, binaries,
-databases or network traffic is read. No
-manual text, icon, image, symbol library or supplier drawing is in this repository. The demo
-content is invented. Supplier catalogs are read as interchange data and are never committed. FP PRO
-and Emmegisoft are named here only to say what FrameCraft is compatible with. FrameCraft is not
-affiliated with or endorsed by either.
-
 ## Licence
 
 MIT OR Apache-2.0, at your option. See [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE),

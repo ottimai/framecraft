@@ -57,10 +57,10 @@ tables for profiles, glass, colours, accessories and kit rules, each cell edit a
 
 ### 3. Comparison with the manuals
 
-The incumbent is not run. Its installer's licence agreement forbids using the program to develop
-or test software with the same function, so it was declined and nothing was installed (the 8.0
-manual also says every workstation needs a hardware key). The reference is the published manuals
-and the screenshots printed in them.
+The incumbent can't be observed. It is installed in the dev VM, but without a licence it stops
+at its first screen (the hardware key is missing) and exits. Its licence agreement also restricts
+using it to develop or test similar software. The reference is the published manuals and the
+screenshots printed in them.
 
 Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
 Design tab. The Home tab has the same groups and items in the same order. The differences found
