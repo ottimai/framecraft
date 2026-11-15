@@ -41,8 +41,8 @@ Total ~307–604 h. To alpha: gaps 1, 2 and the door part of 4, ~36–68 h.
 A fabricator works from a supplier's series: profiles with prices per colour, the accessories and
 glass that go with them, and the defaults that pick a frame, sash and bead for a new style. The
 `.fpz` import reads the section drawings and the values in their attribute tags into a FrameCraft
-series, and the text tables in the archive's `Accessori/<maker>/` folder: profile prices per metre
-(`.pro`), accessories (`.fit`), glass (`.glt`, priced from `.gla`) and colours (`.clr`), each at
+series, and the text tables in the archive's `Accessori/<maker>/` folder: profile prices per metre,
+or per kg times the profile's weight (`.pro`), accessories (`.fit`), glass (`.glt`, priced from `.gla`) and colours (`.clr`), each at
 its mill-finish (`GR`) row. Most archives list prices for only some of their profiles, and a few
 keep them in a database file that is not read. The rest of each archive's files are counted
 without being used. Still missing: the series' defaults (which frame, sash and bead a new style

@@ -1,7 +1,8 @@
 //! The data tables in an archive's `Accessori/<maker>/` folder: semicolon-separated text, one row
 //! per line, read as data only.
 //!
-//! - `.pro`: profile prices: series; code; price per metre; finish; …
+//! - `.pro`: profile prices: series; code; price per metre; finish; ; price per kg; …. A row
+//!   gives one of the two prices; a price per kg becomes a price per metre by the profile's weight.
 //! - `.fit`: accessories: maker; group; code; coloured code; description; type; unit (1 a piece,
 //!   2 a metre, 3 a square metre, 4 a gasket sold by the metre); pack; finish; price; …
 //! - `.glt`: glass: group; code; description; weight (kg/m², decimal comma allowed); thickness
@@ -34,15 +35,22 @@ type Picked<T> = (bool, T);
 #[derive(Default)]
 pub(super) struct Tables {
     /// Price per metre by series and profile code.
-    prices: BTreeMap<(String, String), Picked<f64>>,
+    prices: BTreeMap<(String, String), Picked<ProfilePrice>>,
     /// Price per metre by profile code alone, for profiles listed under another series name.
-    by_code: BTreeMap<String, Picked<f64>>,
+    by_code: BTreeMap<String, Picked<ProfilePrice>>,
     accessories: BTreeMap<String, Picked<Accessory>>,
     glass: BTreeMap<String, Glass>,
     glass_prices: BTreeMap<String, Picked<f64>>,
     colours: BTreeMap<String, Colour>,
     /// Rows that didn't parse, by table.
     bad_rows: BTreeMap<&'static str, usize>,
+}
+
+/// A profile's price as a table gives it: per metre, else per kg.
+#[derive(Clone, Copy)]
+enum ProfilePrice {
+    Metre(f64),
+    Kg(f64),
 }
 
 /// What the tables added to a catalog, for the report.
@@ -95,7 +103,7 @@ impl Tables {
             let f: Vec<&str> = line.split(';').map(str::trim).collect();
             let field = |i: usize| f.get(i).copied().unwrap_or_default();
             let ok = match ext {
-                "pro" => self.profile_price(field(0), field(1), field(2), field(3)),
+                "pro" => self.profile_price(field(0), field(1), field(2), field(3), field(5)),
                 "fit" => self.accessory(field(2), field(4), field(6), field(8), field(9)),
                 "glt" => self.glass(field(1), field(2), field(3), field(4)),
                 "gla" => self.glass_price(field(0), field(2), field(3)),
@@ -115,8 +123,16 @@ impl Tables {
         }
     }
 
-    fn profile_price(&mut self, series: &str, code: &str, value: &str, finish: &str) -> bool {
-        let (Some(p), false) = (price(value), code.is_empty()) else { return false };
+    fn profile_price(&mut self, series: &str, code: &str, value: &str, finish: &str, per_kg: &str) -> bool {
+        let (Some(m), false) = (price(value), code.is_empty()) else { return false };
+        let kg = if per_kg.is_empty() { Some(0.0) } else { price(per_kg) };
+        let Some(kg) = kg else { return false };
+        let p = match (m > 0.0, kg > 0.0) {
+            (true, _) => ProfilePrice::Metre(m),
+            (false, true) => ProfilePrice::Kg(kg),
+            // Listed without a price: nothing to take.
+            (false, false) => return true,
+        };
         let mill = finish.eq_ignore_ascii_case(MILL);
         pick(&mut self.prices, (series.to_string(), code.to_string()), mill, p);
         pick(&mut self.by_code, code.to_string(), mill, p);
@@ -187,8 +203,14 @@ impl Tables {
         for s in series.iter_mut() {
             for p in &mut s.profiles {
                 let found = self.prices.get(&(s.code.clone(), p.code.clone())).or_else(|| self.by_code.get(&p.code));
-                if let Some((_, price)) = found {
-                    p.price_m = *price;
+                let price_m = match found {
+                    Some((_, ProfilePrice::Metre(m))) => *m,
+                    Some((_, ProfilePrice::Kg(kg))) => kg * p.kg_m,
+                    None => 0.0,
+                };
+                if price_m > 0.0 && price_m <= limits::MAX_PRICE {
+                    // To the cent, as a price list writes it.
+                    p.price_m = (price_m * 100.0).round() / 100.0;
                     counts.priced_profiles += 1;
                 }
             }

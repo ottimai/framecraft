@@ -206,11 +206,12 @@ fn archive_with_tables() -> Vec<u8> {
         dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70", "DENS:1.25"])),
         dxf("S70", "S70", "S200", section(78.0, 80.0, &["DESC:Anta"])),
         dxf("S70", "S70", "B24", section(20.0, 12.0, &["DESC:Fermavetro"])),
+        dxf("S70", "S70", "K9", section(40.0, 30.0, &["DESC:Priced by weight", "DENS:2.7"])),
         // F100: a coloured price first, then the mill finish, which wins. S200 is listed under
-        // another series name. B24 has no price.
+        // another series name. B24 is listed without a price; K9 is priced by the kg.
         t(
             "pro",
-            "S70;F100;14.5000;RAL 9010;;0.0000;;0.0000\nS70;F100;12.2500;GR;;0.0000;;0.0000\nOTHER;S200;9,75;GR;;0;;0\nS70;JUNK;abc;GR;;;;\nS70;NEG;-3;GR;;;;",
+            "S70;F100;14.5000;RAL 9010;;0.0000;;0.0000\nS70;F100;12.2500;GR;;0.0000;;0.0000\nOTHER;S200;9,75;GR;;0;;0\nS70;JUNK;abc;GR;;;;\nS70;NEG;-3;GR;;;;\nS70;K9;0.0000;GR;;8.5000;;0\nS70;B24;0;GR;;0;;0",
         ),
         // A screw sold by the piece in two finishes, a gasket by the metre, a linear item, a
         // square-metre item, an empty code and a price that doesn't parse.
@@ -245,7 +246,8 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
     let price = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap().price_m;
     assert_eq!(price("F100"), 12.25, "the mill-finish row wins over the coloured one before it");
     assert_eq!(price("S200"), 9.75, "a profile listed under another series name, decimal comma");
-    assert_eq!(price("B24"), 0.0);
+    assert_eq!(price("B24"), 0.0, "listed without a price");
+    assert_eq!(price("K9"), 22.95, "8.50 a kg at 2.7 kg/m, to the cent");
 
     let acc: Vec<(&str, Unit, f64)> = cat.accessories.iter().map(|a| (a.code.as_str(), a.unit, a.price)).collect();
     assert_eq!(acc, [("A1", Unit::Piece, 0.5), ("G7", Unit::Metre, 1.2), ("L2", Unit::Metre, 3.1), ("Q3", Unit::Piece, 20.0)]);
@@ -262,12 +264,12 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
     assert_eq!(colours, [("9010", "Pure white"), ("ANOD", "ANOD")], "the first row of a code stays; no name: the code");
 
     let r = &import.report;
-    assert_eq!((r.tables.priced_profiles, r.tables.accessories, r.tables.glass, r.tables.colours), (2, 4, 2, 2));
+    assert_eq!((r.tables.priced_profiles, r.tables.accessories, r.tables.glass, r.tables.colours), (3, 4, 2, 2));
     for table in ["profile prices: 2 rows", "accessories: 2 rows", "glass: 2 rows", "colours: 1 row "] {
         assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
     }
     assert_eq!(r.ignored.get(".kit"), Some(&1));
-    assert!(r.notes.iter().any(|n| n.contains("prices for 2 of 3 profiles, 4 accessories, 2 glass types and 2 colours")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("prices for 3 of 4 profiles, 4 accessories, 2 glass types and 2 colours")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
 

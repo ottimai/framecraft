@@ -83,7 +83,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 ## Progress log
 
 - **2026-11-16** · M1.l: the `.fpz` import reads the text tables in an archive's `Accessori` folder:
-  profile prices per metre, accessories (by the piece or the metre), glass with thickness, weight
+  profile prices per metre (or per kg, by the profile's weight), accessories (by the piece or the metre), glass with thickness, weight
   and price, and colours, at their mill-finish prices. The 89 public archives give 485k
   accessories, 6.9k glass types, 24.9k colours and prices for 50k of 229k profiles (most
   archives list prices for only some profiles). A changed importer re-reads files already in the
