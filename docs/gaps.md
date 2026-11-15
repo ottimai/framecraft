@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.j: price lists priced from a job's window across a grid of sizes, kept in the catalog, optionally per customer with a discount; gaps 2 and 8 updated) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.k: the Database window sorts by any column and draws a profile's section; the Database window gap closed and the rest renumbered) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -15,25 +15,24 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings and their data only, not prices, accessories, glass or defaults (**alpha blocker**) | Supplier data | 30–60 | [architecture](architecture.md#files-and-data) |
-| 2 | Database window leftovers: no section preview, no column sort | Feature | 3–6 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 3 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
-| 4 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 5 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 6 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 7 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
-| 8 | Estimate depth: the customer offer, revisions, alternatives, pricing a job from a price list | Feature | 13–25 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 9 | Printouts: 5 of about 20; no preview, printer setup or company header, and page numbers restart in each printout | Feature | 15–25 | [cli](cli.md#export) |
-| 10 | Calculation depth: optional groups, fitting parameters, per-area quantities | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 11 | Thermal: Uw only, no thermal printouts | Feature | 4–7 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 12 | CE marking: declarations of performance and labels; factory production control | Feature | 12–24 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 13 | Production: machining, CNC output, lots, carts, the schedule, an offcut store kept between jobs | Feature | 40–80 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 14 | Platforms and stability: Linux and macOS never run, one short run on Windows 11 | Stability/platforms | 6–12 | [target-app-parity](target-app-parity.md#verified-behaviour) |
-| 15 | Two languages, English and Italian: no French, German or Spanish yet | Localization | 4–8 | [architecture](architecture.md#languages) |
-| 16 | Millimetres only: no inches or feet and inches | Localization | 4–8 | [architecture](architecture.md#files-and-data) |
-| 17 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 18 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
+| 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
+| 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 4 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 5 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 6 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
+| 7 | Estimate depth: the customer offer, revisions, alternatives, pricing a job from a price list | Feature | 13–25 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 8 | Printouts: 5 of about 20; no preview, printer setup or company header, and page numbers restart in each printout | Feature | 15–25 | [cli](cli.md#export) |
+| 9 | Calculation depth: optional groups, fitting parameters, per-area quantities | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 10 | Thermal: Uw only, no thermal printouts | Feature | 4–7 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 11 | CE marking: declarations of performance and labels; factory production control | Feature | 12–24 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 12 | Production: machining, CNC output, lots, carts, the schedule, an offcut store kept between jobs | Feature | 40–80 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 13 | Platforms and stability: Linux and macOS never run, one short run on Windows 11 | Stability/platforms | 6–12 | [target-app-parity](target-app-parity.md#verified-behaviour) |
+| 14 | Two languages, English and Italian: no French, German or Spanish yet | Localization | 4–8 | [architecture](architecture.md#languages) |
+| 15 | Millimetres only: no inches or feet and inches | Localization | 4–8 | [architecture](architecture.md#files-and-data) |
+| 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~320–630 h. To alpha: gaps 1, 3 and the door part of 5, ~46–88 h.
+Total ~317–624 h. To alpha: gaps 1, 2 and the door part of 4, ~46–88 h.
 
 ## Entries
 
@@ -55,18 +54,7 @@ skipped as out of range. An imported series has no default frame, sash, mullion,
 and no prices, so it calculates only after those are set in the Database window (the series'
 `defaults` field is edited as JSON for now). Glass archives import no glass.
 
-### 2. Database window leftovers
-
-Every Database menu item opens the Database window on its table: series, profiles, fittings,
-glass, panels, colours, surface treatments, kits, estimate presets, labour, expenses, profile and
-glass thermal data and CE certificates. Records are added, edited and deleted through
-`catalog.addRecord`, `catalog.setRecord` and `catalog.deleteRecord`, with their own undo. The
-bundled demo is read-only and is duplicated first (`catalog.duplicate`). Price lists
-(`catalog.createPriceList`) price the selected window at every width and height asked for, for
-every customer or for one with their discount, and the Database window shows them as a grid.
-Missing: a drawing of the profile section next to its record, and sorting by a column.
-
-### 3. Comparison with the manuals
+### 2. Comparison with the manuals
 
 The incumbent can't be observed. It is installed in the dev VM, but without a licence it stops
 at its first screen (the hardware key is missing) and exits. Its licence agreement also restricts
@@ -75,7 +63,7 @@ screenshots printed in them.
 
 Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
 Design tab. The Home tab has the same groups and items in the same order. The differences found
-are listed under gap 18, and the defects fixed (window placement, a missing glyph, wrong and
+are listed under gap 17, and the defects fixed (window placement, a missing glyph, wrong and
 placeholder icons, cut-off labels).
 
 Next: the same side-by-side for the screens the manuals show (the style designer's sections, the
@@ -85,32 +73,32 @@ cutting list and estimate are checked against values worked out by hand; repeat 
 imported supplier series once gap 1 lands. Screenshots stay in the local notebook and are never
 committed.
 
-### 4. Non-rectangular shapes
+### 3. Non-rectangular shapes
 
 Styles are a rectangular frame. Arches (round, segmental, Gothic), raked heads, trapezoids and
 free polygons need curved and angled members in `geom`, bending allowances in `calc`, and the
 split tree working inside a shape.
 
-### 5. Sliding, folding, pivot and doors
+### 4. Sliding, folding, pivot and doors
 
 Only fixed lights and hinged sashes exist. Doors need a threshold and a bottom rail placed in the
 style, a door leaf with its own profiles and kit rules, and the door's opening symbols. Sliding,
 lift-and-slide, folding and pivot styles each need their own overlaps, tracks and hardware rules.
 
-### 6. Joints and compound members
+### 5. Joints and compound members
 
 Each member is one profile, mitred or butted. Missing: a joint choice per corner and per
 mullion end (the incumbent's multi-joints), couplings between frames, reinforcements and compound
 profiles, beads as separate cut pieces, and georgian bars.
 
-### 7. Style library and job tools
+### 6. Style library and job tools
 
 A style lives only inside its item. Missing: saving a style to a library and reusing it, templates
 and the wizard that builds a style from a few questions, storing an item into another job,
 copying between jobs, labels and the job history. FrameCraft's left panel shows open jobs where
 the incumbent shows the series' styles ([`feature-names.md`](feature-names.md)).
 
-### 8. Estimate depth
+### 7. Estimate depth
 
 The cost cascade and its printout exist. Labour rates, per-job expenses, kits, panels and
 surface treatments come from the catalog's tables, and an estimate preset fills the job's pricing
@@ -118,41 +106,41 @@ in one step (`job.applyEstimateConfig`). Price lists hold what one window style 
 per customer if wanted (`catalog.createPriceList`). Missing: pricing a job's positions from a
 price list instead of the cascade, the offer document with its texts, revisions and alternatives inside one job, and zero-cost items.
 
-### 9. Printouts
+### 8. Printouts
 
 Five printouts: style sheets, materials, cutting list, bar plan and estimate. The incumbent has
 about twenty, a print preview, printer setup and a company header. FrameCraft's page numbers
 restart in each printout; a print run should number its pages through.
 
-### 10. Calculation depth
+### 9. Calculation depth
 
 Accessories come from kit rules on opening kind and size. Missing: optional groups the user
 switches on per item, fitting parameters asked at calculation time, and quantities by area.
 
-### 11. Thermal
+### 10. Thermal
 
 Uw per item by the area method, with Uf per profile and Ug and Ψ per glass from the catalog's
 thermal tables when they are filled in. Missing: the thermal printouts.
 
-### 12. CE marking and factory production control
+### 11. CE marking and factory production control
 
 The company's CE setup (manufacturer, notified body, DoP numbering) is saved per user
 (`ce.setup`), and the catalog has a CE certificates table per series. Missing: the declarations of
 performance and labels printed from them, and the production control records the manuals
 describe.
 
-### 13. Production
+### 12. Production
 
 Production times are stored per item and not used. Missing: machining on profiles, CNC output,
 lots, carts, the schedule, and an offcut store the optimiser draws on across jobs.
 
-### 14. Platforms and stability
+### 13. Platforms and stability
 
 `cargo xtask ci` and one manual run, both on Windows 11. Linux and macOS have never run the app,
 and the wasm build is only checked to compile. A QA pass on each platform, with screenshots, is
 the next step.
 
-### 15. Localization
+### 14. Localization
 
 English and Italian: the window, the errors it shows and the printouts, with Italian number,
 money and date formats; the language is picked at start (`--lang`, `FRAMECRAFT_LANG`, the saved
@@ -160,23 +148,23 @@ choice, the OS) and switched live from View → Language. Labels are written fre
 the incumbent's translations. Next: French, German and Spanish, each a new `locales/*.toml` and a
 `Lang` variant; a translator's review of the Italian.
 
-### 16. Units
+### 15. Units
 
 Millimetres only. Inches and feet-and-inches entry and display need a unit setting per job and
 formatting in the UI and the printouts.
 
-### 17. Facade module
+### 16. Facade module
 
 Not started: facade parameters, the wizard, static checks, joints and floors.
 
-### 18. Interaction fidelity
+### 17. Interaction fidelity
 
 The canvas selects lights, and its right-click menu runs the style commands (add a mullion or
 transom, split, merge, opening, glass, sizes) through forms. Drawing mullions by dragging,
 resizing parts by their dimension lines and the incumbent's keyboard habits still need to be
 built and compared tool by tool.
 
-From the side-by-side with the manuals' screenshots (gap 3):
+From the side-by-side with the manuals' screenshots (gap 2):
 
 - The Design tab is wider than a 1440-pixel window. Its last panels sit off the right edge and
   only the thin scroll bar that shows on hover reaches them, not the wheel.
@@ -184,7 +172,7 @@ From the side-by-side with the manuals' screenshots (gap 3):
 - Its right panel is a property grid with a selector and a tree of the style's components
   (profiles, glass, panels, kit, accessories, with counts); FrameCraft has collapsible sections.
 - Its left panel browses style files by series with a preview; FrameCraft lists open jobs (the
-  style library is gap 7).
+  style library is gap 6).
 - Its status bar has cursor coordinates, a progress bar, toggles and a zoom slider.
 - An application button and a quick-access bar sit in its title bar.
 - The style tools FrameCraft lacks still show a placeholder icon.

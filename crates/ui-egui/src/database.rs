@@ -28,6 +28,9 @@ pub struct DatabaseWindow {
     pub series: Option<String>,
     /// Rows whose cells hold this text (any case) show.
     pub filter: String,
+    /// The column the rows are sorted by, and whether from the highest down; `None` keeps the
+    /// catalog's order.
+    pub sort: Option<(String, bool)>,
     /// The record in the form.
     pub editor: Option<Editor>,
     /// The id a duplicate of the catalog gets.
@@ -73,6 +76,7 @@ impl DatabaseWindow {
         if self.table != t.key {
             self.editor = None;
             self.filter.clear();
+            self.sort = None;
         }
         self.table = t.key;
         self.open = true;
@@ -95,6 +99,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "catalog": w.catalog,
         "series": w.series,
         "filter": w.filter,
+        "sort": w.sort.as_ref().map(|(c, d)| json!({"column": c, "descending": d})),
         "record": w.editor.as_ref().map(|e| e.code.clone()),
         "fields": fields,
         "error": w.error,
@@ -102,7 +107,8 @@ pub fn inspect(app: &FrameApp) -> Value {
 }
 
 /// `ui.set {database: {...}}`: open the window on a table (`table`: its key or menu command),
-/// pick the catalog, series and filter, open a record in the form (`record`: its code, or null
+/// pick the catalog, series and filter, sort the rows (`sort`: `{column, descending?}`, or null
+/// for the catalog's order), open a record in the form (`record`: its code, or null
 /// for a new one), change the form's fields (`fields`) and press a button (`press`: save,
 /// delete, close).
 pub fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
@@ -127,6 +133,19 @@ pub fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
     }
     if let Some(f) = text("filter") {
         app.database.filter = f?;
+    }
+    match obj.get("sort") {
+        None => {}
+        Some(Value::Null) => app.database.sort = None,
+        Some(Value::Object(o)) => {
+            let c = o.get("column").and_then(Value::as_str).ok_or("`sort.column` is a column name")?;
+            let desc = match o.get("descending") {
+                None => false,
+                Some(d) => d.as_bool().ok_or("`sort.descending` is true or false")?,
+            };
+            app.database.sort = Some((c.to_string(), desc));
+        }
+        Some(_) => return Err("`sort` is {column, descending?} or null".into()),
     }
     if let Some(open) = obj.get("open") {
         app.database.open = open.as_bool().ok_or("`open` is true or false")?;
@@ -376,7 +395,7 @@ pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
     let (muted, error) = (app.tokens.muted, app.tokens.error);
     egui::Window::new(tr("Database"))
         .id(egui::Id::unique("database-window"))
-        .default_size([960.0, 600.0])
+        .default_size([960.0, 700.0])
         .min_size([520.0, 320.0])
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
@@ -507,19 +526,38 @@ fn body(app: &mut FrameApp, ui: &mut egui::Ui, v: &Value, muted: egui::Color32) 
         }
     });
     let needle = app.database.filter.trim().to_lowercase();
-    let shown: Vec<usize> = (0..rows.len())
+    let mut shown: Vec<usize> = (0..rows.len())
         .filter(|i| needle.is_empty() || rows[*i].as_array().is_some_and(|r| r.iter().any(|c| cell_text(c).to_lowercase().contains(&needle))))
         .collect();
+    if let Some((c, desc)) = &app.database.sort
+        && let Some(col) = columns.iter().position(|x| x == c)
+    {
+        sort_rows(&rows, &mut shown, col, *desc);
+    }
     ui.label(RichText::new(trf("{n} of {total} records", &[("n", &shown.len()), ("total", &rows.len())])).color(muted));
     let widths: Vec<f32> = columns.iter().map(|c| if matches!(*c, "code" | "name" | "description") { 150.0 } else { 96.0 }).collect();
     let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
     let selected = app.database.editor.as_ref().and_then(|e| e.code.clone());
-    let editor_h = if app.database.editor.is_some() { 230.0 } else { 0.0 };
+    // Room under the grid for the form, and for the drawing or price grid it shows.
+    let extra = if matches!(t.key, "profiles" | "price_lists") { 140.0 } else { 0.0 };
+    let editor_h = if app.database.editor.is_some() { 230.0 + extra } else { 0.0 };
     let mut clicked = None;
     ScrollArea::horizontal().id_salt("database-grid-h").show(ui, |ui| {
         ui.horizontal(|ui| {
+            // A heading sorts by its column: up, then down. The fonts have no arrows, so the
+            // sorted column gets a triangle drawn at its left, ahead of a text that may be cut.
             for (c, w) in columns.iter().zip(&widths) {
-                ui.add_sized([*w, row_h], Label::new(RichText::new(column(c)).strong().color(muted)).truncate());
+                let order = app.database.sort.as_ref().filter(|(s, _)| s == c).map(|(_, d)| *d);
+                let pad = if order.is_some() { "    " } else { "" };
+                let head = RichText::new(format!("{pad}{}", column(c))).strong().color(muted);
+                let r = ui.add_sized([*w, row_h], Button::new(head).frame(false).truncate()).on_hover_text(tr("Sort by this column"));
+                if let Some(desc) = order {
+                    sort_arrow(ui.painter(), r.rect, desc, muted);
+                }
+                if r.clicked() {
+                    let desc = order == Some(false);
+                    app.database.sort = Some(((*c).to_string(), desc));
+                }
             }
         });
         let height = (ui.available_height() - editor_h).max(row_h * 4.0);
@@ -561,6 +599,45 @@ fn body(app: &mut FrameApp, ui: &mut egui::Ui, v: &Value, muted: egui::Color32) 
     }
 }
 
+/// A small triangle at the left of a heading: pointing up for an ascending sort, down otherwise.
+fn sort_arrow(painter: &egui::Painter, rect: egui::Rect, descending: bool, color: egui::Color32) {
+    let (x, y, h) = (rect.left() + 8.0, rect.center().y, 3.5);
+    let points = if descending {
+        vec![egui::pos2(x - h, y - h * 0.6), egui::pos2(x + h, y - h * 0.6), egui::pos2(x, y + h * 0.8)]
+    } else {
+        vec![egui::pos2(x - h, y + h * 0.6), egui::pos2(x + h, y + h * 0.6), egui::pos2(x, y - h * 0.8)]
+    };
+    painter.add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
+}
+
+/// Orders `shown` (indexes into `rows`) by column `col`: numbers by value, text by its letters
+/// whatever their case, empty cells last; rows that tie keep their order.
+pub fn sort_rows(rows: &[Value], shown: &mut [usize], col: usize, descending: bool) {
+    let key = |i: &usize| -> (u8, f64, String) {
+        let cell = rows.get(*i).and_then(|r| r.get(col));
+        let text = cell.map(cell_text).unwrap_or_default();
+        let n = match cell {
+            Some(Value::Number(n)) => n.as_f64(),
+            _ => text.trim().parse::<f64>().ok(),
+        }
+        .filter(|f| f.is_finite());
+        match n {
+            Some(f) => (0, f, String::new()),
+            None if text.trim().is_empty() => (2, 0.0, String::new()),
+            None => (1, 0.0, text.to_lowercase()),
+        }
+    };
+    shown.sort_by(|a, b| {
+        let (ka, kb) = (key(a), key(b));
+        // Empty cells stay last either way.
+        if ka.0 == 2 || kb.0 == 2 {
+            return ka.0.cmp(&kb.0);
+        }
+        let o = ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1)).then_with(|| ka.2.cmp(&kb.2));
+        if descending { o.reverse() } else { o }
+    });
+}
+
 /// The form of the record being edited, with Save, Delete and Close.
 fn edit_form(app: &mut FrameApp, ui: &mut egui::Ui, editable: bool) {
     let Some(mut ed) = app.database.editor.take() else { return };
@@ -583,6 +660,9 @@ fn edit_form(app: &mut FrameApp, ui: &mut egui::Ui, editable: bool) {
     });
     if app.database.table == "price_lists" {
         price_grid(ui, &ed);
+    }
+    if app.database.table == "profiles" {
+        section_view(ui, &ed, app.tokens.text, app.tokens.muted);
     }
     ui.horizontal(|ui| {
         if editable && ui.button(tr("Save")).clicked() {
@@ -637,6 +717,66 @@ fn edit_form(app: &mut FrameApp, ui: &mut egui::Ui, editable: bool) {
         _ => {}
     }
     app.database.editor = Some(ed);
+}
+
+/// The most points of a section drawn.
+const MAX_SECTION_POINTS: usize = 20_000;
+
+/// A profile's cross-section from its form: the polylines (mm), each of at least two points, all
+/// finite. `None` when the profile has no drawing.
+pub fn section_paths(ed: &Editor) -> Option<Vec<Vec<[f64; 2]>>> {
+    let f = ed.fields.iter().find(|f| f.name == "section")?;
+    let paths: Vec<Vec<[f64; 2]>> = serde_json::from_str(&f.value).ok()?;
+    let mut budget = MAX_SECTION_POINTS;
+    let mut out = Vec::new();
+    for p in paths {
+        let p: Vec<[f64; 2]> = p.into_iter().filter(|[x, y]| x.is_finite() && y.is_finite()).take(budget).collect();
+        budget = budget.saturating_sub(p.len());
+        if p.len() >= 2 {
+            out.push(p);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Where a section lands in a box `size` wide and high, with a margin: the scale (px per mm) and
+/// the offset of the drawing's lowest x and y. The drawing keeps its proportions and is centred.
+pub fn section_fit(paths: &[Vec<[f64; 2]>], size: [f32; 2]) -> Option<(f64, [f64; 2], [f64; 2])> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for [x, y] in paths.iter().flatten() {
+        lo = [lo[0].min(*x), lo[1].min(*y)];
+        hi = [hi[0].max(*x), hi[1].max(*y)];
+    }
+    let span = [(hi[0] - lo[0]).max(1e-6), (hi[1] - lo[1]).max(1e-6)];
+    let room = [f64::from(size[0]) - 16.0, f64::from(size[1]) - 16.0];
+    let scale = (room[0] / span[0]).min(room[1] / span[1]);
+    (scale.is_finite() && scale > 0.0).then_some((scale, lo, span))
+}
+
+/// The profile's cross-section, as drawn in its catalog, with its face and depth.
+fn section_view(ui: &mut egui::Ui, ed: &Editor, ink: egui::Color32, muted: egui::Color32) {
+    let Some(paths) = section_paths(ed) else {
+        ui.label(RichText::new(tr("No section drawing")).color(muted));
+        return;
+    };
+    let size = [240.0_f32, 130.0];
+    let Some((scale, lo, span)) = section_fit(&paths, size) else { return };
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(size[0], size[1]), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, muted.gamma_multiply(0.4)), egui::StrokeKind::Inside);
+        // x along the face to the right, y through the depth from the outside, drawn downward.
+        let pad = [(f64::from(size[0]) - span[0] * scale) / 2.0, (f64::from(size[1]) - span[1] * scale) / 2.0];
+        let at =
+            |[x, y]: [f64; 2]| egui::pos2(rect.left() + (pad[0] + (x - lo[0]) * scale) as f32, rect.top() + (pad[1] + (y - lo[1]) * scale) as f32);
+        for p in &paths {
+            painter.add(egui::Shape::line(p.iter().map(|q| at(*q)).collect(), egui::Stroke::new(1.0, ink)));
+        }
+        ui.vertical(|ui| {
+            ui.strong(tr("Section"));
+            ui.label(RichText::new(trf("{w} × {d} mm", &[("w", &fmt::num(span[0], 1)), ("d", &fmt::num(span[1], 1))])).color(muted));
+        });
+    });
 }
 
 /// A price list's widths, heights and one row of prices per height.

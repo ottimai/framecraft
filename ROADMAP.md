@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~46–88 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.j: price lists priced from a job's window across a grid of sizes, kept in the catalog, optionally per customer with a discount) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.k: the Database window sorts by any column and draws a profile's section; gaps renumbered) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -38,7 +38,7 @@ the manuals' screenshots; the other screens have not.
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 30–60 h), the comparison with the manuals (gap 3, 4–8 h) and doors (part of gap 5, 12–20 h).
+1, 30–60 h), the comparison with the manuals (gap 2, 4–8 h) and doors (part of gap 4, 12–20 h).
 
 ## By dimension
 
@@ -46,30 +46,30 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 |---|---|---|---|
 | Features (depth) | 28% | 245–475 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
 | Supplier data | 10% | 30–60 | [gaps](docs/gaps.md#1-supplier-catalogs) |
-| UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#18-interaction-fidelity) |
+| UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
-| Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#14-platforms-and-stability) |
-| Platforms | 35% | with stability | [gaps](docs/gaps.md#14-platforms-and-stability) |
-| Localization | 50% | 8–16 | [gaps](docs/gaps.md#15-localization) |
+| Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
+| Platforms | 35% | with stability | [gaps](docs/gaps.md#13-platforms-and-stability) |
+| Localization | 50% | 8–16 | [gaps](docs/gaps.md#14-localization) |
 
 ## Features
 
 | Area | Ready | Hours | Gaps |
 |---|---|---|---|
-| Catalogs and the database | 45% | 34–68 | 1, 2 |
-| Style designer | 25% | 75–140 | 4, 5, 6 |
-| Jobs | 50% | 10–20 | 7 |
-| Calculation | 45% | 15–30 | 10 |
-| Bar optimisation | 55% | part of 13 | 13 |
-| Estimate | 30% | 15–28 | 8 |
-| Printouts | 25% | 15–25 | 9 |
-| Thermal transmittance | 35% | 4–7 | 11 |
-| CE marking and quality | 10% | 12–24 | 12 |
-| Production and machining | 5% | 40–80 | 13 |
-| Facade module | 0% | 60–120 | 17 |
+| Catalogs and the database | 45% | 31–62 | 1 |
+| Style designer | 25% | 75–140 | 3, 4, 5 |
+| Jobs | 50% | 10–20 | 6 |
+| Calculation | 45% | 15–30 | 9 |
+| Bar optimisation | 55% | part of 12 | 12 |
+| Estimate | 35% | 15–28 | 7 |
+| Printouts | 25% | 15–25 | 8 |
+| Thermal transmittance | 35% | 4–7 | 10 |
+| CE marking and quality | 10% | 12–24 | 11 |
+| Production and machining | 5% | 40–80 | 12 |
+| Facade module | 0% | 60–120 | 16 |
 
-The rest of the hours are the comparison with the manuals (gap 3), platforms (14),
-localization and units (15, 16) and interaction fidelity (18).
+The rest of the hours are the comparison with the manuals (gap 2), platforms (13),
+localization and units (14, 15) and interaction fidelity (17).
 
 ## Upcoming
 
@@ -82,6 +82,9 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-15** · M1.k: the Database window sorts its rows by any column (click a heading; numbers
+  by value, empty cells last) and draws the selected profile's cross-section from its catalog,
+  with its width and depth. The Database window gap is closed.
 - **2026-11-15** · M1.j: price lists. `catalog.createPriceList` prices the selected window at each
   width and height of a grid (a list, or ranges such as `600-1800/200`) exactly as an estimate of
   that one window would, and keeps the grid in the catalog for every customer or for one, with
@@ -107,7 +110,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
   nothing was installed. Instead the main window was compared with the 8.0 manual's
   screenshots. Fixed from that: the window opens maximised, the dropdown arrow and the Block and
   quality icons are drawn, long labels wrap at a wider width instead of losing a line, and ribbon
-  text no longer wraps at the right edge. The remaining differences are in gap 18.
+  text no longer wraps at the right edge. The remaining differences are in gap 17.
 - **2026-11-15** · M1.7: README, NOTICE and the docs: architecture, control protocol, CLI,
   feature names, this roadmap, the parity assessment and the ranked gaps. The Database tab's first
   item is called Profile database, so the interface never shows the incumbent's product name; a
@@ -128,6 +131,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-15: M1.k, Database window sort and section drawing; gaps renumbered, alpha unchanged.
 - 2026-11-15: M1.j, price lists; menu breadth 40.5%, alpha unchanged.
 - 2026-11-15: M1.i, the catalog library; alpha unchanged.
 - 2026-11-15: M1.e–h, the Database window; alpha 46–88 h.

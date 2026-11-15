@@ -170,3 +170,60 @@ fn a_price_list_is_made_from_its_form_and_shown_as_a_grid() {
     frame(&mut app, &ctx);
     frame(&mut app, &ctx);
 }
+
+#[test]
+fn a_heading_sorts_its_column_numbers_by_value_and_empty_cells_last() {
+    let rows = vec![json!(["B", 10.0, "x"]), json!(["a", 9.5, ""]), json!(["C", 100.0, "y"]), json!(["10", "", "z"]), json!(["9", 2.0, "w"])];
+    let mut shown: Vec<usize> = (0..rows.len()).collect();
+    sort_rows(&rows, &mut shown, 0, false);
+    // Numbers first by value, then text whatever its case.
+    assert_eq!(shown, vec![4, 3, 1, 0, 2]);
+    sort_rows(&rows, &mut shown, 1, false);
+    assert_eq!(shown, vec![4, 1, 0, 2, 3]);
+    sort_rows(&rows, &mut shown, 1, true);
+    assert_eq!(shown, vec![2, 0, 1, 4, 3]);
+    // Through the control channel, by column name; a new table starts unsorted.
+    let mut app = app();
+    let ctx = egui::Context::default();
+    set(&mut app, &json!({"table": "glass", "sort": {"column": "code", "descending": true}})).unwrap();
+    assert_eq!(crate::control::inspect(&app)["database"]["sort"], json!({"column": "code", "descending": true}));
+    frame(&mut app, &ctx);
+    assert!(set(&mut app, &json!({"sort": 3})).is_err());
+    assert!(set(&mut app, &json!({"sort": {"column": "code", "descending": "yes"}})).is_err());
+    set(&mut app, &json!({"sort": null})).unwrap();
+    assert!(app.database.sort.is_none());
+    set(&mut app, &json!({"sort": {"column": "code"}, "table": "colours"})).unwrap();
+    set(&mut app, &json!({"table": "panels"})).unwrap();
+    assert!(app.database.sort.is_none());
+}
+
+#[test]
+fn a_profile_shows_its_section_drawing() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    set(&mut app, &json!({"table": "profiles"})).unwrap();
+    let v = view(&mut app).unwrap();
+    let rec = v["records"].as_array().unwrap().iter().find(|r| r.get("section").is_some()).unwrap().clone();
+    let code = rec["code"].as_str().unwrap().to_string();
+    set(&mut app, &json!({"record": code})).unwrap();
+    let ed = app.database.editor.clone().unwrap();
+    let paths = section_paths(&ed).unwrap();
+    let (scale, lo, span) = section_fit(&paths, [240.0, 150.0]).unwrap();
+    // It fits the box with its margin, at its own proportions.
+    assert!(span[0] * scale <= 224.0 + 1e-6 && span[1] * scale <= 134.0 + 1e-6);
+    assert!((span[0] * scale - 224.0).abs() < 1e-6 || (span[1] * scale - 134.0).abs() < 1e-6);
+    assert_eq!(lo, [0.0, 0.0]);
+    frame(&mut app, &ctx);
+    // No drawing, a broken one or junk points: nothing to draw, and no crash.
+    let mut bad = ed.clone();
+    for (value, drawn) in [("[]", false), ("not json", false), ("[[[0,0]]]", false), ("[[[0,0],[1e308,1e308]]]", true)] {
+        if let Some(f) = bad.fields.iter_mut().find(|f| f.name == "section") {
+            f.value = value.into();
+        }
+        assert_eq!(section_paths(&bad).is_some(), drawn, "{value}");
+        app.database.editor = Some(bad.clone());
+        frame(&mut app, &ctx);
+    }
+    // A single point repeated: a degenerate box still gets a finite scale.
+    assert!(section_fit(&[vec![[5.0, 5.0], [5.0, 5.0]]], [240.0, 150.0]).is_some_and(|f| f.0.is_finite()));
+}
