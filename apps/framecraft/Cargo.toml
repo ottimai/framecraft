@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 framecraft-engine = { workspace = true }
 framecraft-ui-egui = { workspace = true }
+framecraft-i18n = { workspace = true }
 egui = { workspace = true }
 # The window: wgpu on every desktop (DirectX 12 on Windows, falling back to its WARP software
 # adapter in a VM without a GPU), with screen-reader support and both Linux display servers.
@@ -23,3 +24,9 @@ log = { workspace = true }
 # The system open and save dialogs behind the window's file pickers (never the control channel's).
 rfd = { workspace = true }
 env_logger = { workspace = true }
+# The settings file (`settings.toml`), written crash-safe.
+serde = { workspace = true }
+toml = { workspace = true }
+craft-atomic = { workspace = true }
+# The system's language, for the first start.
+sys-locale = { workspace = true }

@@ -1,17 +1,19 @@
 //! Project tasks: `cargo xtask <task>`.
 //!
-//! - `ci`      fmt check, clippy -D warnings, tests, layers, assets, docs, wasm check
+//! - `ci`      fmt check, clippy -D warnings, tests, layers, assets, docs, locales, wasm check
 //! - `test`    the workspace tests (nextest when installed) and doctests
 //! - `layers`  crate dependency layering check
 //! - `assets`  every file under assets/, docs/images/ and data/ has a row in ATTRIBUTION.md
 //! - `docs`    no table row twice and no status-line item listed twice in ROADMAP.md and docs/*.md
 //!   (what a merge that keeps both sides leaves)
+//! - `locales` every literal `tr("…")` key has an Italian entry
 //! - `parity`  menu-catalog coverage → docs/parity-checklist.md
 //! - `version` print the version, or `version set X.Y.Z`
 //! - `wasm`    check the core crates and the UI for wasm32
 
 mod docs_check;
 mod layers;
+mod locales;
 
 use std::process::{Command, ExitCode, Stdio};
 
@@ -37,11 +39,12 @@ fn main() -> ExitCode {
         "layers" => layers::check(&root()),
         "assets" => assets(),
         "docs" => docs_check::check(&root()),
+        "locales" => locales::check(&root()),
         "parity" => parity(),
         "version" => version(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
         "wasm" => wasm(),
         _ => {
-            eprintln!("tasks: ci, test, layers, assets, docs, parity, version [set X.Y.Z], wasm");
+            eprintln!("tasks: ci, test, layers, assets, docs, locales, parity, version [set X.Y.Z], wasm");
             task == "help"
         }
     };
@@ -55,6 +58,7 @@ fn ci() -> bool {
         && layers::check(&root())
         && assets()
         && docs_check::check(&root())
+        && locales::check(&root())
         && wasm()
 }
 
@@ -77,7 +81,7 @@ fn wasm() -> bool {
     let mut c = cargo();
     c.args(["check", "--keep-going", "--target", "wasm32-unknown-unknown"]);
     // Crates that are not written yet are skipped, so the check covers whatever exists.
-    for p in ["geom", "doc", "catalog", "calc", "optimize", "render", "format", "pdf", "engine", "ui-egui"] {
+    for p in ["geom", "i18n", "doc", "catalog", "calc", "optimize", "render", "format", "pdf", "engine", "ui-egui"] {
         if root().join("crates").join(p).join("Cargo.toml").is_file() {
             c.args(["-p", &format!("framecraft-{p}")]);
         }

@@ -4,11 +4,14 @@ The desktop app can be driven by another program over a localhost socket: an AI 
 or a script. It is how FrameCraft's UI is checked end to end, screenshots included.
 
 ```sh
-framecraft --control 7777 [--automation-read-root DIR]… [--automation-write-root DIR]… [job.framecraft…]
+framecraft --control 7777 [--lang en|it] [--automation-read-root DIR]… [--automation-write-root DIR]… [job.framecraft…]
 ```
 
 With `--control PORT` the app listens on `127.0.0.1:PORT` only. If the port is taken it logs why
 and runs without the channel. Use a free port, one per running app.
+
+Messages, errors and JSON on the channel are English whatever the interface language, so a script
+reads the same results in an Italian window. Screenshots show the window as it is.
 
 ## Messages
 
@@ -59,12 +62,12 @@ a connection idle for longer than the default timeout. Connecting again is cheap
 | `engine.execute` | `{command, params?}` | The command's result. Runs any command exactly as the CLI does. A dialog the command would request is dropped, never opened |
 | `engine.commands` | — | Every command: id, label, params doc, undoable, menu path and shortcut |
 | `document.inspect` | — | The open jobs, the active job's data, and the selection |
-| `ui.inspect` | — | `frame`, `title`, `tab`, `bottom` (the table in front), `panels` (shown or hidden), `panelRects` (each panel's `[x0, y0, x1, y1]` in window points), `theme`, `status`, `error`, `canvas`, `form` (the open form with its fields), `confirmQuit`, `quit`, `screenshots` (pending), `tabs` |
+| `ui.inspect` | — | `frame`, `title`, `tab`, `bottom` (the table in front), `panels` (shown or hidden), `panelRects` (each panel's `[x0, y0, x1, y1]` in window points), `theme`, `language` (`en` or `it`), `status`, `error`, `canvas`, `form` (the open form with its fields), `confirmQuit`, `quit`, `screenshots` (pending), `tabs` |
 | `ui.pointer` | `{kind, x, y}` or `{kind, mm: [x, y]}`, plus `shift?`, `cmd?`, `alt?` | Queues a gesture. `kind` is `move`, `click`, `double`, `secondary`, `down` or `up`. `mm` is a point of the selected item's style in millimetres from its top-left corner, wherever the canvas draws it |
 | `ui.key` | `{key, shift?, cmd?, alt?}` | Queues a key press and release, as if typed. Shortcuts run. Key names are egui's (`N`, `F9`, `Delete`, `Escape`) |
 | `ui.input` | `{events: […]}` | Queues raw events for the next frame. Each is `{move: [x, y]}`, `{down: [x, y], button?}`, `{up: [x, y], button?}`, `{key, shift?, alt?, cmd?}`, `{text}`, `{scroll: [dx, dy]}` or `{leave: true}` |
 | `ui.menu.invoke` | `{id}` | The same as clicking the ribbon or menu item with that command id. A command that needs input opens its form (`{"form": "position.add"}`). An item with no command yet is an error |
-| `ui.set` | `{tab?, bottom?, tree?, properties?, tables?, theme?, form?, formAction?}` | Sets window state. `tab` is a ribbon tab name. `bottom` is `cuts`, `glass`, `accessories`, `bars` or `costs`. `tree`, `properties` and `tables` show or hide panels. `theme` is `light` or `dark`. `form` sets fields of the open form (`{"width": 900}`). `formAction` is `submit` or `cancel` |
+| `ui.set` | `{tab?, bottom?, tree?, properties?, tables?, theme?, language?, form?, formAction?}` | Sets window state. `tab` is a ribbon tab name. `bottom` is `cuts`, `glass`, `accessories`, `bars` or `costs`. `tree`, `properties` and `tables` show or hide panels. `theme` is `light` or `dark`. `language` is `en` or `it` and switches the interface live, like `app.setLanguage`. `form` sets fields of the open form (`{"width": 900}`). `formAction` is `submit` or `cancel` |
 | `ui.screenshot` | `{path?}` | A PNG of the window. With `path` it is written there and the reply gives `path`, `width`, `height` and `bytes`. Without, the reply carries `data` as base64 |
 | `app.quit` | `{discard?}` | Quits. With unsaved changes it asks first, unless `discard` is true |
 

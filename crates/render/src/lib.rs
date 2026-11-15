@@ -30,17 +30,10 @@ pub enum RenderError {
 }
 
 /// A length in millimetres as a dimension label: whole millimetres without decimals, otherwise one
-/// decimal ("1200", "612.5"). Not finite: "?".
+/// decimal with the interface language's decimal separator ("1200", "612.5", "612,5"). Not
+/// finite: "?".
 pub fn mm_label(v: f64) -> String {
-    if !v.is_finite() {
-        return "?".into();
-    }
-    let tenths = (v * 10.0).round();
-    if tenths.abs() >= 1e15 {
-        return "?".into();
-    }
-    let t = tenths as i64;
-    if t % 10 == 0 { format!("{}", t / 10) } else { format!("{:.1}", tenths / 10.0) }
+    framecraft_i18n::fmt::mm(v)
 }
 
 #[cfg(test)]

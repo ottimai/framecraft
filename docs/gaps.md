@@ -28,7 +28,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 12 | CE marking and factory production control | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 13 | Production: machining, CNC output, lots, carts, the schedule, an offcut store kept between jobs | Feature | 40–80 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 14 | Platforms and stability: Linux and macOS never run, one short run on Windows 11 | Stability/platforms | 6–12 | [target-app-parity](target-app-parity.md#verified-behaviour) |
-| 15 | English only | Localization | 10–20 | [architecture](architecture.md#the-ui) |
+| 15 | Two languages, English and Italian: no French, German or Spanish yet | Localization | 4–8 | [architecture](architecture.md#languages) |
 | 16 | Millimetres only: no inches or feet and inches | Localization | 4–8 | [architecture](architecture.md#files-and-data) |
 | 17 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 18 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
@@ -139,8 +139,11 @@ the next step.
 
 ### 15. Localization
 
-The `tr()` layer and `locales/en.toml` exist. The incumbent's main markets need Italian first;
-labels are written fresh, never taken from the incumbent's translations.
+English and Italian: the window, the errors it shows and the printouts, with Italian number,
+money and date formats; the language is picked at start (`--lang`, `FRAMECRAFT_LANG`, the saved
+choice, the OS) and switched live from View → Language. Labels are written fresh, never taken from
+the incumbent's translations. Next: French, German and Spanish, each a new `locales/*.toml` and a
+`Lang` variant; a translator's review of the Italian.
 
 ### 16. Units
 

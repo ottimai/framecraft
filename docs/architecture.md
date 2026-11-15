@@ -9,6 +9,7 @@ wasm, and lets the egui frontend be replaced without touching the engine.
 | Layer | Crate | What it does |
 |---|---|---|
 | L0 | `geom` | Millimetre units and the size caps in `limits`, elevation rectangles, member outlines with mitred or butt ends |
+| L0 | `i18n` | The interface languages (English, Italian): `tr`/`trf` lookups baked from `locales/*.toml` at build time, the current language (per process, or per thread with `scoped`), and number, money and date formats that follow it |
 | L1 | `doc` | The job model: a job with its customer, site and settings, and items (positions) with sizes, quantities and a style. A style is a rectangular frame whose split tree of mullions and transoms ends in openings with their infill |
 | L1 | `catalog` | Profile catalogs: series with their profiles (role, face, depth, bar length, price, weight, section), glass, colours, accessories and the kit rules that put hardware on an opening |
 | L2 | `optimize` | One-dimensional cutting stock: pieces nested into stock bars with kerf, head and end trim and a minimum offcut. It depends on nothing internal |
@@ -17,10 +18,10 @@ wasm, and lets the egui frontend be replaced without touching the engine.
 | L3 | `format` | `.framecraft` job files (a zip of `job.json` and a catalog snapshot, written atomically), catalog TOML, and the `.fpz` profile archive import with its small DXF reader |
 | L4 | `pdf` | A4 printouts written with krilla: style sheets, materials, cutting list, bar plan and estimate |
 | L5 | `engine` | Sessions of open jobs and catalogs, the undo journal, the command registry and the menu mirror of the incumbent (the parity metric), the automation file-access roots |
-| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, theme tokens, i18n, icons drawn in code, and the control channel's UI side |
-| apps | `framecraft` | The desktop shell: arguments, the window, and the localhost control server |
+| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, theme tokens, icons drawn in code, and the control channel's UI side |
+| apps | `framecraft` | The desktop shell: arguments, the saved settings (language, theme), the window, and the localhost control server |
 | apps | `framecraft-cli` | The command line: `info`, `export`, `run`, `commands` |
-| tools | `xtask` | `ci`, `layers`, `assets`, `docs`, `parity`, `wasm`, `version` |
+| tools | `xtask` | `ci`, `layers`, `assets`, `docs`, `locales`, `parity`, `wasm`, `version` |
 
 ## Everything is a command
 
@@ -57,10 +58,24 @@ The renames are logged in [`feature-names.md`](feature-names.md).
 
 The UI is thin. Panels read engine state each frame and act only through `app.run(id, params)`.
 Colours come from `theme::Tokens` (light and dark). Text goes through `tr()`, with English as the
-key and catalogs baked from `crates/ui-egui/locales/*.toml` at build time. Icons are drawn in
+key and the translations baked from `crates/i18n/locales/*.toml` at build time. Icons are drawn in
 code in `icons.rs`. The layout follows the incumbent's arrangement: ribbon on top, job tree on
 the left, the drawing in the middle, properties on the right, tables below and a status bar. A
 frame that panics is caught and becomes an error in the status bar.
+
+## Languages
+
+The interface is in English or Italian. The desktop app starts in the language `--lang` names,
+else `FRAMECRAFT_LANG`, else the one last chosen in View → Language (saved in `settings.toml` in
+the user's config folder with the theme), else the operating system's, else English. Switching is
+live (`app.setLanguage`). Menus, forms, tables, the status bar, errors shown in the window and the
+printouts follow it, and so do numbers (`1.234,56`), money (`213,93 €`) and dates (`15/11/2026`).
+Number fields accept a comma or a point as the decimal separator. What stays English: the job and
+catalog files, JSON, the CLI's output and the control channel's messages, so scripts read the same
+whatever the language. Catalog text (descriptions, colour names) shows as the supplier wrote it.
+The Italian labels are written fresh, not taken from the incumbent's translations.
+`cargo xtask locales` fails when a literal `tr("…")` key has no Italian entry, and a ui-egui test
+does the same for every label the window builds from the engine's tables.
 
 ## Files and data
 

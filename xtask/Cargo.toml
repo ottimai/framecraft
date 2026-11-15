@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 serde_json = { workspace = true }
 framecraft-engine = { workspace = true }
+framecraft-i18n = { workspace = true }

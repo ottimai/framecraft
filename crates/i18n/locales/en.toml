@@ -1,0 +1,6 @@
+# Interface text. Keys are the English text itself, so English needs no entries: a key missing
+# from a locale shows in English. A translation copies `it.toml`'s layout: a [meta] name, then
+# sections (only to organise the file; they are merged at build time) mapping each English
+# string to the translated one. `{name}` placeholders must be kept as they are.
+[meta]
+name = "English"

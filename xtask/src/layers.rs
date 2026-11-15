@@ -5,8 +5,19 @@ use std::collections::BTreeMap;
 use std::process::Command;
 
 /// (crate suffix, layer)
-const TABLE: &[(&str, u8)] =
-    &[("geom", 0), ("doc", 1), ("catalog", 1), ("calc", 2), ("optimize", 2), ("render", 3), ("format", 3), ("pdf", 4), ("engine", 5), ("ui-egui", 6)];
+const TABLE: &[(&str, u8)] = &[
+    ("geom", 0),
+    ("i18n", 0),
+    ("doc", 1),
+    ("catalog", 1),
+    ("calc", 2),
+    ("optimize", 2),
+    ("render", 3),
+    ("format", 3),
+    ("pdf", 4),
+    ("engine", 5),
+    ("ui-egui", 6),
+];
 
 /// UI crates: only L6 may use them.
 const UI: &[&str] = &["egui", "eframe", "rfd", "winit", "egui_extras", "craft-ui"];

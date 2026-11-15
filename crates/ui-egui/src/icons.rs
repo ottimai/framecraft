@@ -75,6 +75,7 @@ pub fn glyph(id: &str) -> Glyph {
         "export.pdf" => Glyph::Printer,
         "catalog.list" => Glyph::Database,
         "app.quit" => Glyph::Exit,
+        "app.setLanguage" => Glyph::Form,
         _ if id.starts_with("print.") => Glyph::Printer,
         _ if id.starts_with("calc.") => Glyph::Grid,
         _ if id.starts_with("catalog.") => Glyph::Book,

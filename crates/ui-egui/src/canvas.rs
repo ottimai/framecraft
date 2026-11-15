@@ -7,7 +7,7 @@ use framecraft_render::{Fit, MAX_SIDE, View, elevation, light_at, rasterize};
 use serde_json::json;
 
 use crate::FrameApp;
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 
 /// What the texture was drawn from: when any of it changes, the drawing is redone.
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +71,7 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     let Some(position) = selected_position(app) else {
         app.canvas = Cache::default();
         let hint = if app.session.ds().is_ok_and(|ds| ds.doc.job.positions.is_empty()) {
-            tr("This job has no items yet. Add one with Home → New door/window.")
+            tr("This job has no items yet. Add one with New door/window on the Home tab.")
         } else {
             tr("Select an item in the tree to design its style.")
         };
@@ -101,7 +101,7 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     if let Some(e) = &cache.error {
         painter.text(rect.center(), Align2::CENTER_CENTER, e.as_str(), FontId::proportional(14.0), app.tokens.error);
     }
-    let caption = format!("{}  {}  ·  {} × {} mm", position.code, position.series, position.style.width, position.style.height);
+    let caption = format!("{}  {}  ·  {} × {} mm", position.code, position.series, fmt::mm(position.style.width), fmt::mm(position.style.height));
     painter.text(rect.left_top() + vec2(8.0, 6.0), Align2::LEFT_TOP, caption, FontId::proportional(12.0), app.tokens.muted);
 
     let fit = app.canvas.fit;

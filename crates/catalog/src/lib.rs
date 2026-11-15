@@ -62,6 +62,19 @@ impl Role {
             Role::Other => "other",
         }
     }
+
+    /// The role as a person reads it, in the interface language.
+    pub fn label(self) -> &'static str {
+        framecraft_i18n::tr(match self {
+            Role::Frame => "Frame",
+            Role::Sash => "Sash",
+            Role::Mullion => "Mullion",
+            Role::Transom => "Transom",
+            Role::Bead => "Glazing bead",
+            Role::Threshold => "Threshold",
+            Role::Other => "Other",
+        })
+    }
 }
 
 /// The material of a series.
@@ -182,6 +195,14 @@ impl Unit {
     pub fn symbol(self) -> &'static str {
         match self {
             Unit::Piece => "pc",
+            Unit::Metre => "m",
+        }
+    }
+
+    /// The unit as a person reads it after a quantity, in the interface language: `pc`/`pz`, `m`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Unit::Piece => framecraft_i18n::tr("pc"),
             Unit::Metre => "m",
         }
     }

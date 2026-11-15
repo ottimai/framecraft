@@ -5,7 +5,7 @@ use egui::{RichText, ScrollArea};
 use serde_json::json;
 
 use crate::FrameApp;
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 use crate::icons::Glyph;
 use crate::ribbon::icon_button;
 
@@ -58,8 +58,13 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                 let n = job.positions.len();
                 for (i, p) in job.positions.iter().enumerate() {
                     let selected = is_active && ds.selection.position == Some(p.id);
-                    let text =
-                        format!("{}  ×{}  {} × {}", if p.code.is_empty() { "—" } else { p.code.as_str() }, p.qty, p.style.width, p.style.height);
+                    let text = format!(
+                        "{}  ×{}  {} × {}",
+                        if p.code.is_empty() { "—" } else { p.code.as_str() },
+                        p.qty,
+                        fmt::mm(p.style.width),
+                        fmt::mm(p.style.height)
+                    );
                     let r = ui.selectable_label(selected, text).on_hover_text(if p.description.is_empty() {
                         p.series.as_str()
                     } else {

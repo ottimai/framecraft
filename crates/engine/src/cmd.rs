@@ -1,5 +1,6 @@
 //! The command registry. Each area module exposes `specs()`; [`all_commands`] collects them once.
 
+pub mod app;
 pub mod calc;
 pub mod catalogs;
 pub mod edit;
@@ -69,6 +70,7 @@ fn registry() -> &'static Registry {
         list.extend(calc::specs());
         list.extend(export::specs());
         list.extend(edit::specs());
+        list.extend(app::specs());
         let mut index = HashMap::new();
         for (i, s) in list.iter().enumerate() {
             if index.insert(s.id, i).is_some() {

@@ -14,7 +14,7 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Feature breadth (does each feature exist, weighted) | **~30%** | estimated from the area table below |
 | Ready for real work | **~20%** | estimated (dimension table below) |
 | Remaining to alpha | **~70–135 h** one agent | estimated |
-| Remaining to full parity | **~360–700 h** one agent | estimated |
+| Remaining to full parity | **~350–690 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data, the database UI and doors | |
 
 ## What was measured, and how
@@ -71,9 +71,9 @@ Weighted: 3.75 + 5 + 5 + 6.75 + 4.4 + 2.5 + 2 + 1.2 + 0 + 0.2 + 0 = **30.8 of 10
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
-| Localization | 5% | 10% | English only. The `tr()` layer is in place |
+| Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 8.75 + 2 + 3 + 1.5 + 5 + 1.75 + 0.5 = **22.5, ~20%** after rounding down.
+Weighted: 8.75 + 2 + 3 + 1.5 + 5 + 1.75 + 2.5 = **24.5, ~20%** after rounding down.
 
 ## Alpha gate
 

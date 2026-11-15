@@ -1,6 +1,7 @@
 //! A4 pages: the running header and footer, flowing text and tables across page breaks.
 
 use framecraft_geom::{Point, Rect};
+use framecraft_i18n::{fmt, tr, trf};
 use framecraft_render::{Align, Color, Scene, font};
 
 use crate::PdfError;
@@ -188,7 +189,7 @@ impl Pages {
             let y = PAGE_H - MARGIN;
             s.line(Point::new(MARGIN, y - 10.0), Point::new(PAGE_W - MARGIN, y - 10.0), RULE, 0.5);
             s.text(font::fit(&self.head.job, 7.0, content_w() * 0.7), Point::new(MARGIN, y), 7.0, MUTED, Align::Start);
-            s.text(format!("Page {} / {n}", i + 1), Point::new(PAGE_W - MARGIN, y), 7.0, MUTED, Align::End);
+            s.text(trf("Page {page} / {pages}", &[("page", &(i + 1)), ("pages", &n)]), Point::new(PAGE_W - MARGIN, y), 7.0, MUTED, Align::End);
         }
         Ok(pages)
     }
@@ -250,49 +251,42 @@ impl Table {
     }
 }
 
-/// Label–value pairs in two columns at `(x, y)`, `w` wide; returns the height used.
+/// Label–value pairs in two columns at `(x, y)`, `w` wide, the labels translated; returns the
+/// height used.
 pub fn pairs(s: &mut Scene, x: f64, y: f64, w: f64, items: &[(&str, String)]) -> f64 {
     let key_w = w * 0.38;
     let mut yy = y;
     for (k, v) in items {
-        s.text(font::fit(k, 7.5, key_w - PAD), Point::new(x, yy + 9.0), 7.5, MUTED, Align::Start);
+        s.text(font::fit(tr(k), 7.5, key_w - PAD), Point::new(x, yy + 9.0), 7.5, MUTED, Align::Start);
         s.text(font::fit(v, 8.0, w - key_w), Point::new(x + key_w, yy + 9.0), 8.0, INK, Align::Start);
         yy += 13.0;
     }
     yy - y
 }
 
-/// `v` rounded to the cent with thousands separated: "12,345.60". Not finite: "–".
+/// `v` rounded to the cent with thousands separated, as the interface language writes it:
+/// "12,345.60", "12.345,60". Not finite: "–".
 pub fn money(v: f64) -> String {
-    let v = framecraft_calc::money(v);
-    if !v.is_finite() || v.abs() >= 1e15 {
-        return "–".into();
-    }
-    let cents = (v.abs() * 100.0).round() as u64;
-    let whole = (cents / 100).to_string();
-    let mut grouped = String::with_capacity(whole.len() + whole.len() / 3);
-    for (i, c) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    let sign = if v < 0.0 && cents > 0 { "-" } else { "" };
-    format!("{sign}{grouped}.{:02}", cents % 100)
+    fmt::grouped(framecraft_calc::money(v), 2)
+}
+
+/// `v` rounded to the cent, then the currency: "12,345.60 EUR", "12.345,60 €".
+pub fn amount(v: f64, currency: &str) -> String {
+    fmt::money(framecraft_calc::money(v), currency)
 }
 
 /// `v` with `places` decimals; not finite: "–".
 pub fn num(v: f64, places: usize) -> String {
-    if v.is_finite() { format!("{v:.places$}") } else { "–".into() }
+    fmt::num(v, places)
 }
 
 /// A pair of saw angles: "45° / 90°".
 pub fn angles(a: [f64; 2]) -> String {
-    format!("{}° / {}°", framecraft_render::mm_label(a[0]), framecraft_render::mm_label(a[1]))
+    format!("{}° / {}°", fmt::mm(a[0]), fmt::mm(a[1]))
 }
 
 /// A percentage of `part` in `whole`, one decimal; "–" for no whole.
 pub fn pct(part: f64, whole: f64) -> String {
     let p = part / whole * 100.0;
-    if whole > 0.0 && p.is_finite() { format!("{p:.1} %") } else { "–".into() }
+    if whole > 0.0 && p.is_finite() { fmt::pct(p, 1) } else { fmt::NONE.into() }
 }

@@ -7,6 +7,7 @@
 
 pub mod canvas;
 pub mod control;
+pub mod errors;
 pub mod forms;
 pub mod i18n;
 pub mod icons;
@@ -24,7 +25,7 @@ use framecraft_engine::file_access::{self, Roots};
 use framecraft_engine::{Session, find_command};
 use serde_json::{Value, json};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 
 /// Input batches the control channel may queue ahead of the window.
 pub const MAX_INPUT_BATCHES: usize = 1024;
@@ -193,17 +194,22 @@ impl FrameApp {
             self.request_quit(false);
             return Ok(json!({"quit": self.quit}));
         }
-        let label = find_command(id).map_or(id, |c| c.label);
-        match self.execute(id, &params) {
+        let label = find_command(id).map_or(id, |c| tr(c.label));
+        let queued = self.session.ui_requests.len();
+        let result = self.session.execute(id, &params);
+        self.session.ui_requests.truncate(queued);
+        match result {
             Ok(v) => {
-                self.ui.status = format!("{label}: {}", tr("done"));
+                self.ui.status = trf("{command}: done", &[("command", &label)]);
                 self.ui.error = None;
                 Ok(v)
             }
             Err(e) => {
+                // The window shows the error in the interface language; the caller (the control
+                // channel, a test) gets it in English, like every engine message.
                 self.ui.status.clear();
-                self.ui.error = Some(e.clone());
-                Err(e)
+                self.ui.error = Some(errors::shown(&e));
+                Err(e.to_string())
             }
         }
     }
@@ -223,7 +229,7 @@ impl FrameApp {
             return self.run(id, json!({}));
         }
         if find_command(id).is_none() {
-            return Err(format!("{id}: {}", tr("not implemented yet")));
+            return Err(format!("{id}: not implemented yet"));
         }
         if let Some(form) = forms::Form::for_command(id, &self.session) {
             self.form = Some(form);
@@ -323,7 +329,10 @@ impl FrameApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Ok(ds) = self.session.ds() {
                     let job = &ds.doc.job;
-                    ui.label(egui::RichText::new(format!("{}  ·  {}", ds.doc.catalog.name, job.status.name())).color(self.tokens.muted));
+                    ui.label(
+                        egui::RichText::new(format!("{}  ·  {}", ds.doc.catalog.name, forms::choice_label(job.status.name(), "")))
+                            .color(self.tokens.muted),
+                    );
                 }
             });
         });
@@ -401,3 +410,7 @@ pub(crate) fn frame(ctx: &egui::Context, input: egui::RawInput, run_ui: impl FnM
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "locales_tests.rs"]
+mod locales_tests;

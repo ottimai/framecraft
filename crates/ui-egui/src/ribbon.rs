@@ -222,6 +222,15 @@ fn view_toggles(app: &mut FrameApp, ui: &mut egui::Ui) {
     if ui.button(theme).clicked() {
         app.tokens = if app.tokens.dark { theme::Tokens::light() } else { theme::Tokens::dark() };
     }
+    ui.menu_button(tr("Language"), |ui| {
+        for lang in framecraft_i18n::Lang::ALL {
+            // Each language by its own name, so a reader of the other one can find theirs.
+            if ui.radio(framecraft_i18n::current() == lang, lang.name()).clicked() {
+                let _ = app.run("app.setLanguage", serde_json::json!({"lang": lang.code()}));
+                ui.close();
+            }
+        }
+    });
 }
 
 /// A small icon-only button; `true` when clicked.

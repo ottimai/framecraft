@@ -11,6 +11,7 @@ rust-version = "1.95"
 [workspace.dependencies]
 # internal
 framecraft-geom = { path = "crates/geom" }
+framecraft-i18n = { path = "crates/i18n" }
 framecraft-doc = { path = "crates/doc" }
 framecraft-catalog = { path = "crates/catalog" }
 framecraft-calc = { path = "crates/calc" }
@@ -44,6 +45,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 imbl = { version = "7", features = ["serde"] }
 # Catalogs are authored as TOML (data/catalogs/*.toml, the synthetic Demo 70 series).
 toml = "1"
+sys-locale = "0.3"
 
 # rendering / formats
 # The elevation drawing: the single source of pixels for the canvas, screenshots and PNG export.

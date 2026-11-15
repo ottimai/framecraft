@@ -661,3 +661,33 @@ fn job_data_pricing_and_status() {
     assert_eq!(info["customer"]["name"], "Synthetic Customer");
     assert_eq!(s.undo_depth(), (4, 0));
 }
+
+#[test]
+fn set_language_switches_the_interface_and_refuses_unknown_codes() {
+    let mut s = Session::new();
+    let r = s.execute("app.setLanguage", &json!({"lang": "it-IT"})).unwrap();
+    assert_eq!(r, json!({"language": "it", "name": "Italiano"}));
+    assert_eq!(framecraft_i18n::current(), framecraft_i18n::Lang::It);
+    s.execute("app.setLanguage", &json!({"lang": "en"})).unwrap();
+    assert_eq!(framecraft_i18n::current(), framecraft_i18n::Lang::En);
+    assert!(s.execute("app.setLanguage", &json!({"lang": "klingon"})).is_err());
+    assert!(s.execute("app.setLanguage", &json!({})).is_err());
+}
+
+#[test]
+fn a_printout_takes_its_own_language() {
+    let dir = std::env::temp_dir().join(format!("framecraft-lang-pdf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new();
+    s.execute("position.add", &json!({"width": 1200, "height": 1400})).unwrap();
+    let path = dir.join("j.pdf").to_string_lossy().into_owned();
+    let it = s.execute("export.pdf", &json!({"path": path, "lang": "it", "printouts": ["estimate"]})).unwrap();
+    assert_eq!(it["language"], "it");
+    let en = s.execute("print.estimate", &json!({"path": path, "lang": "en"})).unwrap();
+    assert_eq!(en["language"], "en");
+    assert_ne!(it["bytes"], en["bytes"], "the Italian estimate reads differently");
+    for junk in [json!("klingon"), json!(3)] {
+        assert!(s.execute("export.pdf", &json!({"path": path, "lang": junk})).is_err());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

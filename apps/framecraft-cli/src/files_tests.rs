@@ -184,13 +184,13 @@ fn export_writes_the_pdf_and_the_png() {
     let pdf = dir.p("job.pdf");
     let png = dir.p("w.png");
     let picture = Picture { position: None, width: Some(400), height: Some(300), scale: None, dimensions: true };
-    assert_eq!(super::export(&path, Some(&pdf), &[], Some(&png), &picture), Ok(ExitCode::SUCCESS));
+    assert_eq!(super::export(&path, Some(&pdf), &[], None, Some(&png), &picture), Ok(ExitCode::SUCCESS));
     assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
     assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
     let only = dir.p("cuts.pdf");
-    assert_eq!(super::export(&path, Some(&only), &["cutting-list".into()], None, &picture), Ok(ExitCode::SUCCESS));
+    assert_eq!(super::export(&path, Some(&only), &["cutting-list".into()], Some("it"), None, &picture), Ok(ExitCode::SUCCESS));
     assert!(std::fs::metadata(&only).unwrap().len() < std::fs::metadata(&pdf).unwrap().len());
-    assert!(matches!(super::export(&path, Some(&only), &["posters".into()], None, &picture), Err(CliError::Failed(_))));
+    assert!(matches!(super::export(&path, Some(&only), &["posters".into()], None, None, &picture), Err(CliError::Failed(_))));
 }
 
 #[test]

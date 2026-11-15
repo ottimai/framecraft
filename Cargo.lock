@@ -1352,14 +1352,19 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 name = "framecraft"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
  "eframe",
  "egui",
  "env_logger",
  "framecraft-engine",
+ "framecraft-i18n",
  "framecraft-ui-egui",
  "log",
  "rfd",
+ "serde",
  "serde_json",
+ "sys-locale",
+ "toml",
 ]
 
 [[package]]
@@ -1380,6 +1385,7 @@ name = "framecraft-catalog"
 version = "0.1.0"
 dependencies = [
  "framecraft-geom",
+ "framecraft-i18n",
  "serde",
  "thiserror 2.0.21",
  "toml",
@@ -1391,6 +1397,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "framecraft-engine",
+ "framecraft-render",
  "serde_json",
 ]
 
@@ -1418,6 +1425,7 @@ dependencies = [
  "framecraft-doc",
  "framecraft-format",
  "framecraft-geom",
+ "framecraft-i18n",
  "framecraft-pdf",
  "framecraft-render",
  "imbl",
@@ -1451,6 +1459,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "framecraft-i18n"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "toml",
+]
+
+[[package]]
 name = "framecraft-optimize"
 version = "0.1.0"
 dependencies = [
@@ -1462,10 +1478,12 @@ dependencies = [
 name = "framecraft-pdf"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "framecraft-calc",
  "framecraft-catalog",
  "framecraft-doc",
  "framecraft-geom",
+ "framecraft-i18n",
  "framecraft-optimize",
  "framecraft-render",
  "krilla",
@@ -1480,6 +1498,7 @@ dependencies = [
  "framecraft-catalog",
  "framecraft-doc",
  "framecraft-geom",
+ "framecraft-i18n",
  "thiserror 2.0.21",
  "tiny-skia",
 ]
@@ -1494,6 +1513,7 @@ dependencies = [
  "framecraft-catalog",
  "framecraft-doc",
  "framecraft-engine",
+ "framecraft-i18n",
  "framecraft-render",
  "kurbo",
  "log",
@@ -4891,6 +4911,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "framecraft-engine",
+ "framecraft-i18n",
  "serde_json",
 ]
 

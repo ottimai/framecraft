@@ -17,6 +17,7 @@ framecraft-calc = { workspace = true }
 framecraft-render = { workspace = true }
 framecraft-format = { workspace = true }
 framecraft-pdf = { workspace = true }
+framecraft-i18n = { workspace = true }
 craft-docpath = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

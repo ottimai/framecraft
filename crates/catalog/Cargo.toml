@@ -10,6 +10,7 @@ description = "FrameCraft profile catalogs: series, profiles, glass, colours, ac
 workspace = true
 
 [dependencies]
+framecraft-i18n = { workspace = true }
 framecraft-geom = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

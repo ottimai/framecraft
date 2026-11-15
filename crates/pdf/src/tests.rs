@@ -178,12 +178,18 @@ fn page_caps_are_errors() {
 }
 
 /// Writes the full printout to `FRAMECRAFT_PDF`, and each page beside it as a PNG, to look at by
-/// eye.
+/// eye; in the language `FRAMECRAFT_LANG` names, English by default.
 #[test]
 fn shot() {
     let Ok(path) = std::env::var("FRAMECRAFT_PDF") else { return };
-    let (job, catalog) = job();
-    std::fs::write(&path, print(&job, &catalog, &Printout::ALL).unwrap()).unwrap();
+    let lang = std::env::var("FRAMECRAFT_LANG").ok().and_then(|c| framecraft_i18n::Lang::from_code(&c)).unwrap_or_default();
+    framecraft_i18n::scoped(lang, || shot_to(&path));
+}
+
+fn shot_to(path: &str) {
+    let (mut job, catalog) = job();
+    job.date = chrono::NaiveDate::from_ymd_opt(2026, 11, 15);
+    std::fs::write(path, print(&job, &catalog, &Printout::ALL).unwrap()).unwrap();
     let calc = calc_job(&job, &catalog).unwrap();
     let all: Vec<Scene> = Printout::ALL.iter().flat_map(|&p| pages(&job, &catalog, &calc, p).unwrap()).collect();
     for (i, s) in all.iter().enumerate() {
@@ -192,4 +198,33 @@ fn shot() {
         bg.place(s, framecraft_geom::Vec2::ZERO);
         std::fs::write(format!("{path}.{}.png", i + 1), framecraft_render::png(&bg, 1.5).unwrap()).unwrap();
     }
+}
+
+#[test]
+fn an_italian_printout_has_no_english_left_and_writes_numbers_the_italian_way() {
+    use framecraft_i18n::{Lang, lookup, scoped};
+    let (mut job, catalog) = job();
+    job.date = chrono::NaiveDate::from_ymd_opt(2026, 11, 15);
+    job.pricing.discount_pct = 5.0;
+    let calc = calc_job(&job, &catalog).unwrap();
+    scoped(Lang::It, || {
+        let mut all = Vec::new();
+        for p in Printout::ALL {
+            let ps = pages(&job, &catalog, &calc, p).unwrap();
+            let n = ps.len();
+            let t = texts(&ps);
+            assert!(t.contains(&format!("Pagina 1 di {n}")), "{p:?} {t:?}");
+            all.extend(t);
+        }
+        // A text the Italian table translates must not be printed in English.
+        for t in &all {
+            if let Some(it) = lookup(Lang::It, t) {
+                assert_eq!(it, t, "printed in English: {t:?}");
+            }
+        }
+        assert!(all.iter().any(|t| t.contains("Commessa J1") && t.contains("15/11/2026")), "{all:?}");
+        let total = framecraft_i18n::fmt::money(framecraft_calc::money(calc.cascade.shown().total), &catalog.currency);
+        assert!(total.contains(',') && all.contains(&total), "{total} {all:?}");
+        assert!(all.iter().any(|t| t == "Totale"), "{all:?}");
+    });
 }

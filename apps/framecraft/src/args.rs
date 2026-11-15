@@ -1,4 +1,4 @@
-//! The command line: `framecraft [--control <port>] [--automation-read-root <dir>]…
+//! The command line: `framecraft [--control <port>] [--lang <code>] [--automation-read-root <dir>]…
 //! [--automation-write-root <dir>]… [job.framecraft…]`. Anything that isn't a flag is a job to
 //! open, as a path or a `file://` URL (what a Linux desktop entry passes for `%U`). Any other
 //! `--flag` is unknown and stops the app at startup: a mistyped root flag must never leave the app
@@ -9,6 +9,8 @@
 pub struct Args {
     /// `--control <port>` (or `--control=<port>`): the JSON-lines control server.
     pub control: Option<u16>,
+    /// `--lang <code>` (or `--lang=<code>`): the interface language for this run (not saved).
+    pub lang: Option<String>,
     pub files: Vec<String>,
     /// `--automation-read-root <dir>` / `--automation-write-root <dir>` (each repeatable; `=` works
     /// too): the folders the app's file access is confined to. A flag without a value gives `""`,
@@ -62,6 +64,8 @@ pub fn parse(args: &[String]) -> Args {
         };
         if let Some(roots) = roots {
             roots.push(inline.or_else(|| it.next().cloned()).unwrap_or_default());
+        } else if flag == "--lang" {
+            out.lang = inline.or_else(|| it.next().cloned());
         } else if flag == "--control" {
             out.control = inline.or_else(|| it.next().cloned()).and_then(|p| p.parse().ok());
         } else if let Some(path) = file_url_path(a) {

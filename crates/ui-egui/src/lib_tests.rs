@@ -28,8 +28,11 @@ fn run_shows_the_outcome_in_the_status_bar() {
     assert!(app.ui.status.ends_with("done"), "{}", app.ui.status);
     assert!(app.ui.error.is_none());
 
-    let e = app.run("position.add", json!({"width": "wide"})).unwrap_err();
-    assert_eq!(app.ui.error.as_deref(), Some(e.as_str()));
+    // The window names the command and the field by their labels; the caller (the control
+    // channel) gets the engine's own text.
+    let e = framecraft_i18n::scoped(framecraft_i18n::Lang::En, || app.run("position.add", json!({"width": "wide"}))).unwrap_err();
+    assert_eq!(e, "invalid parameters for `position.add`: `width` must be a number");
+    assert_eq!(app.ui.error.as_deref(), Some("New door/window: Width: must be a number"));
     assert!(app.ui.status.is_empty());
 
     // The next success clears the error.

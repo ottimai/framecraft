@@ -56,3 +56,10 @@ fn file_urls_are_paths() {
         assert_eq!(file_url_path(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn lang_takes_a_code_either_way() {
+    assert_eq!(parse(&args(&["--lang", "it", "a.framecraft"])).lang.as_deref(), Some("it"));
+    assert_eq!(parse(&args(&["--lang=en"])).lang.as_deref(), Some("en"));
+    assert_eq!(parse(&args(&["--lang"])).lang, None);
+}

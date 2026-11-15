@@ -103,10 +103,10 @@ pub fn picture_params(s: &Session, out: &str, picture: &Picture) -> CliResult<Va
     Ok(p)
 }
 
-pub fn export(file: &str, pdf: Option<&str>, printouts: &[String], png: Option<&str>, picture: &Picture) -> CliResult<ExitCode> {
+pub fn export(file: &str, pdf: Option<&str>, printouts: &[String], lang: Option<&str>, png: Option<&str>, picture: &Picture) -> CliResult<ExitCode> {
     let mut s = open(file)?;
     if let Some(out) = pdf {
-        let mut p = json!({"path": out});
+        let mut p = json!({"path": out, "lang": lang.unwrap_or("en")});
         if !printouts.is_empty()
             && let Some(o) = p.as_object_mut()
         {

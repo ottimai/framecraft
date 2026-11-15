@@ -115,3 +115,10 @@ fn help_follows_the_subcommand_even_after_an_error() {
     assert!(e.contains("--printout"), "{e}");
     assert_eq!(kind(&["--version"]), ErrorKind::DisplayVersion);
 }
+
+#[test]
+fn export_takes_a_printout_language_with_a_pdf_only() {
+    let Command::Export(a) = ok(&["export", "j.framecraft", "--pdf", "j.pdf", "--lang", "it"]) else { panic!("export") };
+    assert_eq!(a.lang.as_deref(), Some("it"));
+    assert_eq!(kind(&["export", "j.framecraft", "--png", "j.png", "--lang", "it"]), ErrorKind::MissingRequiredArgument);
+}

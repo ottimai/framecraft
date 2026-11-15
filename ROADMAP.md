@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~70–135 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.8: the main window compared with the manuals' screenshots and fixed; the incumbent, installed in the dev VM, stops at its hardware-key check without a licence) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.a: Italian interface and printouts, with Italian number, money and date formats; `--lang`, View → Language, saved per user) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -18,7 +18,7 @@ channel. This page is the one-page summary; agents choosing work start with
 | Feature breadth | **~30%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~20%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~70–135 h** one agent | estimated |
-| Remaining to full parity | **~360–700 h** one agent | estimated |
+| Remaining to full parity | **~350–690 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -51,7 +51,7 @@ doors (part of gap 5, 12–20 h).
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#14-platforms-and-stability) |
 | Platforms | 35% | with stability | [gaps](docs/gaps.md#14-platforms-and-stability) |
-| Localization | 10% | 14–28 | [gaps](docs/gaps.md#15-localization) |
+| Localization | 50% | 8–16 | [gaps](docs/gaps.md#15-localization) |
 
 ## Features
 

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use framecraft_calc::bom;
+use framecraft_i18n::Lang;
 use framecraft_pdf::Printout;
 use framecraft_render::{MAX_SIDE, View, elevation, png};
 use serde_json::{Value, json};
@@ -19,7 +20,8 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "export.pdf",
             "Print",
-            "{path (.pdf), printouts? (a list of style-sheets|materials|cutting-list|bar-plan|estimate; default: all)}",
+            "{path (.pdf), printouts? (a list of style-sheets|materials|cutting-list|bar-plan|estimate; default: all), \
+             lang? (en: English | it: Italiano)}",
             false,
             pdf
         ),
@@ -31,11 +33,11 @@ pub fn specs() -> Vec<CommandSpec> {
             false,
             picture
         ),
-        spec!("print.styleSheets", "Style drawings", "{path (.pdf)}", false, style_sheets),
-        spec!("print.materials", "BOM per item", "{path (.pdf)}", false, materials),
-        spec!("print.cuttingList", "Cutting list", "{path (.pdf)}", false, cutting_list),
-        spec!("print.barPlan", "Optimized cutting list", "{path (.pdf)}", false, bar_plan),
-        spec!("print.estimate", "Estimate", "{path (.pdf)}", false, estimate),
+        spec!("print.styleSheets", "Style drawings", "{path (.pdf), lang? (en: English | it: Italiano)}", false, style_sheets),
+        spec!("print.materials", "BOM per item", "{path (.pdf), lang? (en: English | it: Italiano)}", false, materials),
+        spec!("print.cuttingList", "Cutting list", "{path (.pdf), lang? (en: English | it: Italiano)}", false, cutting_list),
+        spec!("print.barPlan", "Optimized cutting list", "{path (.pdf), lang? (en: English | it: Italiano)}", false, bar_plan),
+        spec!("print.estimate", "Estimate", "{path (.pdf), lang? (en: English | it: Italiano)}", false, estimate),
     ]
 }
 
@@ -62,25 +64,36 @@ fn printouts(cmd: &str, p: &Value) -> Result<Vec<Printout>> {
     Ok(out)
 }
 
-/// Print `which` of the active job to `path`.
-fn print_to(s: &Session, path: PathBuf, which: &[Printout]) -> Result<Value> {
+/// The language a printout is in: `lang`, else the interface's.
+fn print_lang(cmd: &str, p: &Value) -> Result<Lang> {
+    match get(p, "lang") {
+        None | Some(Value::Null) => Ok(framecraft_i18n::current()),
+        Some(Value::String(code)) => Lang::from_code(code).ok_or_else(|| bad(cmd, "`lang` must be one of en, it")),
+        Some(_) => Err(bad(cmd, "`lang` must be one of en, it")),
+    }
+}
+
+/// Print `which` of the active job to `path`, in `lang`.
+fn print_to(s: &Session, path: PathBuf, which: &[Printout], lang: Lang) -> Result<Value> {
     let doc = s.doc()?;
-    let bytes = framecraft_pdf::print(&doc.job, &doc.catalog, which)?;
+    let bytes = framecraft_i18n::scoped(lang, || framecraft_pdf::print(&doc.job, &doc.catalog, which))?;
     file_access::write(&path, &bytes)?;
     let ids: Vec<&str> = which.iter().map(|k| k.id()).collect();
-    Ok(json!({"path": crate::session::path_text(Some(&path)), "printouts": ids, "bytes": bytes.len()}))
+    Ok(json!({"path": crate::session::path_text(Some(&path)), "printouts": ids, "language": lang.code(), "bytes": bytes.len()}))
 }
 
 fn pdf(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "export.pdf";
     let path = path_param(cmd, p)?;
     let which = printouts(cmd, p)?;
-    print_to(s, path, &which)
+    let lang = print_lang(cmd, p)?;
+    print_to(s, path, &which, lang)
 }
 
 fn one(s: &Session, cmd: &str, p: &Value, which: Printout) -> Result<Value> {
     let path = path_param(cmd, p)?;
-    print_to(s, path, &[which])
+    let lang = print_lang(cmd, p)?;
+    print_to(s, path, &[which], lang)
 }
 
 fn style_sheets(s: &mut Session, p: &Value) -> Result<Value> {

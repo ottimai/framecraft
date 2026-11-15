@@ -8,7 +8,7 @@ use framecraft_doc::{Cell, CellPath, JobKind, Opening, Position, ProfileBasis};
 use framecraft_engine::{ParamDoc, Session, find_command, needs_params, param_docs};
 use serde_json::{Map, Value};
 
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 use crate::{Dialogs, FrameApp};
 
 /// Commands that open their form although every parameter is optional: run with none, they
@@ -181,9 +181,10 @@ fn from_selection(cmd: &str, name: &str) -> bool {
     }
 }
 
-/// A number field's text as JSON: whole numbers as integers. `,` is taken as a decimal point.
+/// A number field's text as JSON: whole numbers as integers. Either `,` or `.` may be the decimal
+/// point ([`fmt::parse_num`]).
 fn number(text: &str) -> Option<Value> {
-    let n = text.replace(',', ".").trim_end_matches("mm").trim_end_matches('%').trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
+    let n = fmt::parse_num(text)?;
     if n.fract() == 0.0 && n.abs() < 9.0e15 {
         // Whole and inside the exactly representable range, so the cast is exact.
         return Some(Value::from(n as i64));
@@ -191,9 +192,10 @@ fn number(text: &str) -> Option<Value> {
     serde_json::Number::from_f64(n).map(Value::Number)
 }
 
-/// A number as a field shows it: `1200`, `0.5`.
+/// A number as a field shows it, with the interface's decimal point: `1200`, `0.5`, `0,5`.
 fn shown(v: f64) -> String {
-    format!("{v}")
+    let s = format!("{v}");
+    if framecraft_i18n::current() == framecraft_i18n::Lang::It { s.replace('.', ",") } else { s }
 }
 
 /// The selected item of the active job.
@@ -219,10 +221,10 @@ fn field(cmd: &'static str, d: &ParamDoc, s: &Session) -> Field {
 }
 
 /// How the empty choice reads: what the doc says `""` means, or "(default)".
-fn empty_label(note: &str) -> String {
+pub fn empty_label(note: &str) -> String {
     let meaning = note.split_once("\"\":").map(|(_, m)| m.split([';', ',']).next().unwrap_or_default().trim()).filter(|m| !m.is_empty());
     match meaning {
-        Some(m) => format!("({m})"),
+        Some(m) => format!("({})", tr(m)),
         None => tr("(default)").to_string(),
     }
 }
@@ -272,7 +274,7 @@ fn extensions(note: &'static str) -> Vec<&'static str> {
 }
 
 /// The values of an `a list of a|b|c; …` note.
-fn list_of(note: &'static str) -> Vec<&'static str> {
+pub fn list_of(note: &'static str) -> Vec<&'static str> {
     let list = note.strip_prefix("a list of ").unwrap_or(note);
     let list = list.split(';').next().unwrap_or_default();
     list.split('|').map(str::trim).filter(|v| !v.is_empty()).collect()
@@ -280,7 +282,7 @@ fn list_of(note: &'static str) -> Vec<&'static str> {
 
 /// The choices of a `a|b|c` note, each value with what follows its `:` (`vertical: side by side
 /// | horizontal: stacked`); `None` when the note is not such a list.
-fn choices_of(note: &'static str) -> Option<Vec<(&'static str, &'static str)>> {
+pub fn choices_of(note: &'static str) -> Option<Vec<(&'static str, &'static str)>> {
     let is_value = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_lowercase() || c == '_');
     let choices: Vec<_> = note
         .split('|')
@@ -315,14 +317,17 @@ pub fn choice_label(value: &str, desc: &str) -> String {
         "bars" => tr("Whole bars"),
         "abort" => tr("Stop at the first error"),
         "continue" => tr("Carry on after an error"),
-        _ if !desc.is_empty() => return desc.to_string(),
-        _ => return value.replace('_', " "),
+        _ if !desc.is_empty() => return tr(desc).to_string(),
+        _ => {
+            let words = value.replace('_', " ");
+            return framecraft_i18n::lookup(framecraft_i18n::current(), &words).map_or(words, str::to_string);
+        }
     };
     known.to_string()
 }
 
 /// A field's label.
-pub fn label(name: &'static str) -> &'static str {
+pub fn label(name: &str) -> &str {
     match name {
         "width" => tr("Width"),
         "height" => tr("Height"),
@@ -381,12 +386,13 @@ pub fn label(name: &'static str) -> &'static str {
         "label" => tr("Label"),
         "onError" => tr("On error"),
         "commands" => tr("Commands"),
+        "lang" => tr("Language"),
         other => other,
     }
 }
 
 /// A short unit or format to show after a number or text field (`mm`, `%`, `YYYY-MM-DD`).
-fn unit(note: &'static str) -> &'static str {
+pub fn unit(note: &'static str) -> &'static str {
     let first = note.split([';', ',']).next().unwrap_or_default().trim();
     if first.len() <= 20 && !first.contains('"') { first } else { "" }
 }
@@ -413,6 +419,7 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
         )
     };
     match cmd {
+        "app.setLanguage" => Some(framecraft_i18n::current().code().into()),
         "position.add" => match name {
             "width" => Some("1200".into()),
             "height" => Some("1400".into()),
@@ -548,7 +555,7 @@ fn part_size(p: &Position, cell: &CellPath) -> Option<f64> {
 
 /// The name a save dialog suggests: the job's code with the first extension.
 fn suggested(form: &Form, s: &Session) -> String {
-    let code = s.job().ok().map(|j| j.code.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| "job".into());
+    let code = s.job().ok().map(|j| j.code.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| tr("job").into());
     let ext = form.fields.iter().find_map(|f| match &f.kind {
         Kind::Path { extensions, .. } => extensions.first().copied(),
         _ => None,
@@ -589,11 +596,11 @@ pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
                 for f in &mut form.fields {
                     let r = ui.label(label(f.name));
                     if !f.note.is_empty() {
-                        r.on_hover_text(f.note);
+                        r.on_hover_text(tr(f.note));
                     }
                     field_ui(ui, f, dialogs, &title, &name);
                     let u = if matches!(f.kind, Kind::Number | Kind::Text) { unit(f.note) } else { "" };
-                    ui.label(RichText::new(u).color(muted));
+                    ui.label(RichText::new(tr(u)).color(muted));
                     ui.end_row();
                 }
             });

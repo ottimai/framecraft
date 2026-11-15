@@ -65,6 +65,10 @@ pub struct ExportArgs {
     /// materials, cutting-list, bar-plan, estimate. Default: all
     #[arg(long = "printout", value_name = "ID", value_delimiter = ',', requires = "pdf")]
     pub printouts: Vec<String>,
+    /// The printouts' language: en (default) or it. Labels, numbers, money and dates follow it;
+    /// catalog text prints as written
+    #[arg(long, value_name = "CODE", requires = "pdf")]
+    pub lang: Option<String>,
     /// Draw an item's elevation to this PNG
     #[arg(long, value_name = "OUT.png")]
     pub png: Option<String>,

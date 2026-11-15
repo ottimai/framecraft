@@ -79,7 +79,7 @@ fn run(cli: Cli) -> CliResult<ExitCode> {
         Command::Info(a) => confined(&a.roots, || files::info(&a.file, a.json)),
         Command::Export(a) => {
             let picture = files::Picture { position: a.position, width: a.width, height: a.height, scale: a.scale, dimensions: !a.no_dimensions };
-            confined(&a.roots, || files::export(&a.file, a.pdf.as_deref(), &a.printouts, a.png.as_deref(), &picture))
+            confined(&a.roots, || files::export(&a.file, a.pdf.as_deref(), &a.printouts, a.lang.as_deref(), a.png.as_deref(), &picture))
         }
         Command::Run(a) => confined(&a.roots, || files::run_script(&a.script, a.input.as_deref(), a.out.as_deref())),
         Command::Commands(a) => {

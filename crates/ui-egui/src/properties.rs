@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::FrameApp;
 use crate::forms::choice_label;
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 
 /// What a click in the panel asks for.
 enum Action {
@@ -58,8 +58,8 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                 row(ui, muted, tr("Type"), kind);
                 row(ui, muted, tr("Status"), choice_label(job.status.name(), ""));
                 row(ui, muted, tr("Customer"), or_dash(&job.customer.name));
-                row(ui, muted, tr("Date"), job.date.map_or_else(|| "—".to_string(), |d| d.to_string()));
-                row(ui, muted, tr("Delivery"), job.delivery.map_or_else(|| "—".to_string(), |d| d.to_string()));
+                row(ui, muted, tr("Date"), job.date.map_or_else(|| "—".to_string(), fmt::date));
+                row(ui, muted, tr("Delivery"), job.delivery.map_or_else(|| "—".to_string(), fmt::date));
                 row(ui, muted, tr("Catalog"), catalog.name.as_str());
                 row(ui, muted, tr("Items"), job.positions.len().to_string());
             });
@@ -96,15 +96,10 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                     row(ui, muted, tr("Inside colour"), colour(&p.colour_in));
                 }
                 row(ui, muted, tr("Glass"), or_dash(&p.glass));
-                row(
-                    ui,
-                    muted,
-                    tr("Size"),
-                    format!("{} × {} mm", framecraft_render::mm_label(p.style.width), framecraft_render::mm_label(p.style.height)),
-                );
+                row(ui, muted, tr("Size"), format!("{} × {} mm", fmt::mm(p.style.width), fmt::mm(p.style.height)));
                 if let Some(price) = unit_price {
-                    row(ui, muted, tr("Unit price"), format!("{price:.2} {currency}"));
-                    row(ui, muted, tr("Total"), format!("{:.2} {currency}", price * f64::from(p.qty)));
+                    row(ui, muted, tr("Unit price"), fmt::money(price, currency));
+                    row(ui, muted, tr("Total"), fmt::money(price * f64::from(p.qty), currency));
                 }
             });
             ui.horizontal_wrapped(|ui| {

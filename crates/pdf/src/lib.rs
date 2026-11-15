@@ -5,6 +5,10 @@
 //! customer's estimate. Each printout is laid out as render [`Scene`]s ([`pages`]), so the same
 //! pages can be previewed on screen; [`to_pdf`] writes scenes to a PDF with krilla, all vector.
 //! Labels are drawn with render's stroke font, so the text is not selectable in a PDF reader.
+//!
+//! Printouts are in the calling thread's interface language (`framecraft_i18n::current`): its
+//! labels, number, money and date formats. Catalog text (descriptions, colour names) prints as the
+//! supplier wrote it. Run under `framecraft_i18n::scoped` to print in another language.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod page;
@@ -71,7 +75,7 @@ impl Printout {
         Printout::ALL.into_iter().find(|p| p.id() == id.trim())
     }
 
-    /// The title on its pages.
+    /// The title on its pages, in English (the key of its translation).
     pub fn title(self) -> &'static str {
         match self {
             Printout::StyleSheets => "Style sheets",
@@ -111,6 +115,7 @@ pub fn print(job: &Job, catalog: &Catalog, printouts: &[Printout]) -> Result<Vec
         [one] => one.title(),
         _ => "Printout",
     };
+    let what = framecraft_i18n::tr(what);
     to_pdf(&all, &format!("{} – {what}", job.code))
 }
 

@@ -1,7 +1,10 @@
 //! FrameCraft desktop app.
 //!
-//! Usage: `framecraft [--control <port>] [--automation-read-root <dir>]… [--automation-write-root
-//! <dir>]… [job.framecraft…]`.
+//! Usage: `framecraft [--control <port>] [--lang <code>] [--automation-read-root <dir>]…
+//! [--automation-write-root <dir>]… [job.framecraft…]`.
+//!
+//! The interface language is `--lang` (`en`, `it`), else `FRAMECRAFT_LANG`, else the one last
+//! chosen under View → Language (`settings.toml`, [`settings`]), else the system's, else English.
 //!
 //! `--control <port>` (or `FRAMECRAFT_CONTROL_PORT`) starts a localhost JSON-lines control server:
 //! `{"id":1,"method":"engine.execute","params":{"command":"position.add","params":{"width":1200,"height":1400}}}`
@@ -18,20 +21,25 @@
 mod args;
 mod control_server;
 mod graphics;
+mod settings;
 
 #[cfg(test)]
 mod args_tests;
 #[cfg(test)]
 mod graphics_tests;
+#[cfg(test)]
+mod settings_tests;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use framecraft_engine::Session;
 use framecraft_engine::file_access::Roots;
-use framecraft_ui_egui::{Dialogs, FrameApp};
+use framecraft_i18n::{Lang, tr};
+use framecraft_ui_egui::{Dialogs, FrameApp, theme};
 use serde_json::json;
 
-const USAGE: &str = "Usage: framecraft [--control PORT] [--automation-read-root DIR]... [--automation-write-root DIR]... [JOB.framecraft]...";
+const USAGE: &str =
+    "Usage: framecraft [--control PORT] [--lang en|it] [--automation-read-root DIR]... [--automation-write-root DIR]... [JOB.framecraft]...";
 
 /// The system's open and save dialogs (the window's file pickers; the control channel never opens
 /// them).
@@ -63,6 +71,36 @@ struct App {
     app: FrameApp,
     queue: control_server::Queue,
     ctx_slot: control_server::CtxSlot,
+    prefs: Prefs,
+}
+
+/// The settings file and the language and theme it was last told about. A change made in the
+/// window (View → Language, the theme toggle, `ui.set`) is saved; what the app started with is
+/// not, so `--lang it` for one run leaves the saved choice alone.
+struct Prefs {
+    dir: Option<std::path::PathBuf>,
+    settings: settings::Settings,
+    seen: (Lang, bool),
+}
+
+impl Prefs {
+    fn note(&mut self, lang: Lang, dark: bool) {
+        if self.seen == (lang, dark) {
+            return;
+        }
+        if self.seen.0 != lang {
+            self.settings.language = Some(lang.code().to_string());
+        }
+        if self.seen.1 != dark {
+            self.settings.theme = Some(if dark { "dark" } else { "light" }.to_string());
+        }
+        self.seen = (lang, dark);
+        if let Some(dir) = &self.dir
+            && let Err(e) = self.settings.save(dir)
+        {
+            log::warn!("settings not saved: {e}");
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -77,6 +115,7 @@ impl eframe::App for App {
         }
         control_server::drain_queue(&self.queue, &mut self.app.control_queue);
         self.app.logic(ctx);
+        self.prefs.note(framecraft_i18n::current(), self.app.tokens.dark);
     }
 
     /// Pointer and key events sent over the control channel, for the frame about to start.
@@ -106,7 +145,7 @@ fn session(files: &[String]) -> (Session, Option<String>) {
         if let Err(e) = session.execute("file.open", &json!({"path": f})) {
             log::error!("{f}: {e}");
             let name = std::path::Path::new(f).file_name().map_or_else(|| f.into(), |n| n.to_string_lossy());
-            failed = Some(format!("{name}: {e}"));
+            failed = Some(format!("{name}: {}", framecraft_ui_egui::errors::shown(&e)));
         }
     }
     if session.docs.is_empty()
@@ -140,12 +179,29 @@ fn main() -> eframe::Result {
             std::process::exit(2);
         }
     };
+    let lang_env = std::env::var("FRAMECRAFT_LANG").ok().filter(|v| !v.trim().is_empty());
+    if let Some(code) = args.lang.as_deref().or(lang_env.as_deref())
+        && Lang::from_code(code).is_none()
+    {
+        let known = Lang::ALL.map(Lang::code).join(", ");
+        eprintln!("FrameCraft: unknown language {code:?} (known: {known})\n{USAGE}");
+        std::process::exit(2);
+    }
+    let dir = settings::config_dir();
+    let saved = dir.as_deref().map(settings::Settings::load).unwrap_or_default();
+    let system = sys_locale::get_locale();
+    let lang = settings::start_language(args.lang.as_deref(), lang_env.as_deref(), saved.language.as_deref(), system.as_deref());
+    framecraft_i18n::set(lang);
     let port = args.control.or_else(|| std::env::var("FRAMECRAFT_CONTROL_PORT").ok().and_then(|p| p.parse().ok()));
     let (session, failed) = session(&args.files);
     let mut app = FrameApp::new(session);
     app.dialogs = Box::new(NativeDialogs);
     app.automation_roots = roots;
     app.ui.error = failed;
+    if saved.theme.as_deref() == Some("dark") {
+        app.tokens = theme::Tokens::dark();
+    }
+    let prefs = Prefs { dir, seen: (lang, app.tokens.dark), settings: saved };
 
     let queue: control_server::Queue = Arc::new(Mutex::new(Vec::new()));
     let ctx_slot: control_server::CtxSlot = Arc::new(Mutex::new(None));
@@ -163,7 +219,7 @@ fn main() -> eframe::Result {
                 let a = state.adapter.get_info();
                 log::info!("graphics: drawing with {:?} on {} ({:?})", a.backend, a.name.trim(), a.device_type);
             }
-            Ok(Box::new(App { app, queue, ctx_slot }))
+            Ok(Box::new(App { app, queue, ctx_slot, prefs }))
         }),
     );
     if let Err(e) = &result {
@@ -174,7 +230,7 @@ fn main() -> eframe::Result {
             let _ = rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
                 .set_title("FrameCraft")
-                .set_description(format!("FrameCraft could not open its window.\n\n{e}"))
+                .set_description(format!("{}\n\n{e}", tr("FrameCraft could not open its window.")))
                 .show();
         }
     }
@@ -196,7 +252,22 @@ fn viewport() -> egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{roots, session, viewport};
+    use super::{Prefs, roots, session, settings::Settings, viewport};
+    use framecraft_i18n::Lang;
+
+    #[test]
+    fn what_the_app_started_with_is_not_saved_but_a_change_is() {
+        let dir = std::env::temp_dir().join(format!("framecraft-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut p = Prefs { dir: Some(dir.clone()), settings: Settings::default(), seen: (Lang::It, false) };
+        p.note(Lang::It, false);
+        assert!(!dir.join("settings.toml").exists(), "nothing changed");
+        p.note(Lang::En, false);
+        assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: None });
+        p.note(Lang::En, true);
+        assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: Some("dark".into()) });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_window_opens_maximised_and_restores_to_a_working_size() {

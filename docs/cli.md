@@ -5,7 +5,7 @@ app, and everything it does goes through the same engine commands.
 
 ```text
 framecraft-cli info     JOB.framecraft [--json]
-framecraft-cli export   JOB.framecraft --pdf OUT.pdf [--printout ID]…
+framecraft-cli export   JOB.framecraft --pdf OUT.pdf [--printout ID]… [--lang en|it]
 framecraft-cli export   JOB.framecraft --png OUT.png [--position ID] [--width PX] [--height PX] [--scale N] [--no-dimensions]
 framecraft-cli run      SCRIPT.json|SCRIPT.jsonl [--in JOB.framecraft] [--out JOB.framecraft]
 framecraft-cli commands [--json] [--filter TEXT]
@@ -47,6 +47,10 @@ order. It is repeatable or comma-separated:
 With no `--printout`, all five are written. The printouts are worked out from the job and
 the catalog it carries, so the job doesn't need to have been calculated first.
 
+`--lang it` prints in Italian: the labels, and numbers, money and dates written the Italian way
+(`1.234,56 €`, `15/11/2026`). The default is English. Catalog text prints as the supplier wrote it.
+What the CLI writes to the terminal stays English.
+
 `--png OUT.png` draws one item's elevation: `--position ID` picks the item (the first by default),
 `--width` and `--height` the picture size in pixels (from 16, default 800), and `--scale` a scale
 from 0.1 to 8 (`2` or `2x`). `--no-dimensions` leaves the dimension lines out. `--pdf` and `--png`
@@ -54,6 +58,7 @@ can be given together.
 
 ```sh
 framecraft-cli export job.framecraft --pdf job.pdf --printout cutting-list,bar-plan
+framecraft-cli export job.framecraft --pdf preventivo.pdf --printout estimate --lang it
 framecraft-cli export job.framecraft --png w.png --scale 2x
 ```
 

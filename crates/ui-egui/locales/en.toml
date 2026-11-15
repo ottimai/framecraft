@@ -1,7 +1,0 @@
-# Interface text. Keys are the English text itself, so English needs no entries: a key missing
-# from a locale shows in English. A translation copies this file, sets its name and maps each
-# English string under [ui] to the translated one.
-[meta]
-name = "English"
-
-[ui]

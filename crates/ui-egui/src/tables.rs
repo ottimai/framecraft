@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui::{Grid, RichText, ScrollArea};
 use framecraft_calc::{JobCalc, calc_job};
 
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 use crate::{BottomTab, FrameApp};
 
 /// The calculation of the job in front, kept until it changes.
@@ -30,11 +30,11 @@ pub fn job_calc(app: &mut FrameApp) -> Option<Result<Arc<JobCalc>, String>> {
 
 /// mm to one decimal, without a trailing `.0`.
 fn mm(v: f64) -> String {
-    framecraft_render::mm_label(v)
+    fmt::mm(v)
 }
 
 fn money(v: f64, currency: &str) -> String {
-    format!("{v:.2} {currency}")
+    fmt::money(v, currency)
 }
 
 pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
@@ -64,10 +64,11 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
         return;
     }
     if !calc.warnings.is_empty() {
-        let first = calc.warnings.first().map(String::as_str).unwrap_or_default();
-        let more = calc.warnings.len() - 1;
-        let text = if more == 0 { first.to_string() } else { format!("{first} (+{more})") };
-        ui.colored_label(app.tokens.error, text).on_hover_text(calc.warnings.join("\n"));
+        let shown: Vec<String> = calc.warnings.iter().map(|w| crate::errors::message(w)).collect();
+        let first = shown.first().cloned().unwrap_or_default();
+        let more = shown.len() - 1;
+        let text = if more == 0 { first } else { format!("{first} (+{more})") };
+        ui.colored_label(app.tokens.error, text).on_hover_text(shown.join("\n"));
     }
     let muted = app.tokens.muted;
     ScrollArea::both().id_salt("tables").auto_shrink([false, false]).show(ui, |ui| match app.ui.bottom {
@@ -79,21 +80,21 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     });
 }
 
-fn header(ui: &mut egui::Ui, cols: &[&'static str], muted: egui::Color32) {
+fn header(ui: &mut egui::Ui, cols: &[&str], muted: egui::Color32) {
     for c in cols {
-        ui.label(RichText::new(tr(c)).strong().color(muted));
+        ui.label(RichText::new(*c).strong().color(muted));
     }
     ui.end_row();
 }
 
 fn cuts(ui: &mut egui::Ui, calc: &JobCalc, muted: egui::Color32) {
     Grid::new("cuts").striped(true).num_columns(6).spacing([16.0, 4.0]).show(ui, |ui| {
-        header(ui, &["Item", "Profile", "Role", "Length (mm)", "Angles (°)", "Qty"], muted);
+        header(ui, &[tr("Item"), tr("Profile"), tr("Role"), tr("Length (mm)"), tr("Angles (°)"), tr("Qty")], muted);
         for p in &calc.positions {
             for c in &p.bom.cuts {
                 ui.label(&p.code);
                 ui.label(&c.profile);
-                ui.label(c.role.name());
+                ui.label(c.role.label());
                 ui.label(mm(c.length));
                 ui.label(format!("{} / {}", mm(c.angles[0]), mm(c.angles[1])));
                 ui.label(c.qty.to_string());
@@ -105,7 +106,7 @@ fn cuts(ui: &mut egui::Ui, calc: &JobCalc, muted: egui::Color32) {
 
 fn glass(ui: &mut egui::Ui, calc: &JobCalc, currency: &str, muted: egui::Color32) {
     Grid::new("glass").striped(true).num_columns(7).spacing([16.0, 4.0]).show(ui, |ui| {
-        header(ui, &["Item", "Glass", "Width (mm)", "Height (mm)", "Qty", "Charged (m²)", "Price"], muted);
+        header(ui, &[tr("Item"), tr("Glass"), tr("Width (mm)"), tr("Height (mm)"), tr("Qty"), tr("Charged (m²)"), tr("Price")], muted);
         for p in &calc.positions {
             for g in &p.bom.glass {
                 ui.label(&p.code);
@@ -113,7 +114,7 @@ fn glass(ui: &mut egui::Ui, calc: &JobCalc, currency: &str, muted: egui::Color32
                 ui.label(mm(g.width));
                 ui.label(mm(g.height));
                 ui.label(g.qty.to_string());
-                ui.label(format!("{:.3}", g.charged_m2));
+                ui.label(fmt::num(g.charged_m2, 3));
                 ui.label(money(g.price, currency));
                 ui.end_row();
             }
@@ -123,13 +124,13 @@ fn glass(ui: &mut egui::Ui, calc: &JobCalc, currency: &str, muted: egui::Color32
 
 fn accessories(ui: &mut egui::Ui, calc: &JobCalc, currency: &str, muted: egui::Color32) {
     Grid::new("accessories").striped(true).num_columns(5).spacing([16.0, 4.0]).show(ui, |ui| {
-        header(ui, &["Item", "Code", "Description", "Qty", "Price"], muted);
+        header(ui, &[tr("Item"), tr("Code"), tr("Description"), tr("Qty"), tr("Price")], muted);
         for p in &calc.positions {
             for a in &p.bom.accessories {
                 ui.label(&p.code);
                 ui.label(&a.code);
                 ui.label(&a.description);
-                ui.label(format!("{} {}", mm(a.qty), a.unit.symbol()));
+                ui.label(format!("{} {}", mm(a.qty), a.unit.label()));
                 ui.label(money(a.price, currency));
                 ui.end_row();
             }
@@ -139,15 +140,15 @@ fn accessories(ui: &mut egui::Ui, calc: &JobCalc, currency: &str, muted: egui::C
 
 fn bars(ui: &mut egui::Ui, calc: &JobCalc, muted: egui::Color32) {
     Grid::new("bars").striped(true).num_columns(7).spacing([16.0, 4.0]).show(ui, |ui| {
-        header(ui, &["Profile", "Colour", "Bars", "Bar (mm)", "Net (m)", "Scrap (m)", "Yield"], muted);
+        header(ui, &[tr("Profile"), tr("Colour"), tr("Bars"), tr("Bar (mm)"), tr("Net (m)"), tr("Scrap (m)"), tr("Yield")], muted);
         for g in &calc.bars {
             ui.label(&g.profile).on_hover_text(&g.description);
             ui.label(if g.colour_in.is_empty() || g.colour_in == g.colour { g.colour.clone() } else { format!("{} / {}", g.colour, g.colour_in) });
             ui.label(g.plan.bars.len().to_string());
             ui.label(mm(g.plan.stock.bar_length));
-            ui.label(format!("{:.2}", g.net / 1000.0));
-            ui.label(format!("{:.2}", g.scrap / 1000.0));
-            ui.label(format!("{:.1} %", g.plan.efficiency() * 100.0));
+            ui.label(fmt::num(g.net / 1000.0, 2));
+            ui.label(fmt::num(g.scrap / 1000.0, 2));
+            ui.label(fmt::pct(g.plan.efficiency() * 100.0, 1));
             ui.end_row();
         }
     });
@@ -191,7 +192,7 @@ fn costs(ui: &mut egui::Ui, calc: &JobCalc, currency: &str) {
                 ui.end_row();
             }
             ui.label(tr("Weight"));
-            ui.label(format!("{:.1} kg", calc.weight));
+            ui.label(format!("{} kg", fmt::num(calc.weight, 1)));
             ui.end_row();
         });
     });

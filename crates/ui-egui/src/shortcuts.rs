@@ -42,7 +42,22 @@ pub fn table() -> Vec<(&'static str, KeyboardShortcut)> {
 /// A command's shortcut as this platform writes it (`Ctrl+N`, `⌘N`), for menus and tooltips.
 pub fn text(ctx: &egui::Context, id: &str) -> Option<String> {
     let s = parse(catalog::shortcut(id)?)?;
-    Some(ctx.format_shortcut(&s))
+    Some(key_names(&ctx.format_shortcut(&s)))
+}
+
+/// A shortcut as egui writes it (`Ctrl+Shift+S`), with the key names of the interface language
+/// (Italian keyboards label Shift `Maiusc` and Delete `Canc`).
+pub fn key_names(text: &str) -> String {
+    // "Delete" is also a menu item, so the key names have keys of their own.
+    let key = |name: &'static str, en: &'static str| framecraft_i18n::lookup(framecraft_i18n::current(), name).unwrap_or(en);
+    text.split('+')
+        .map(|k| match k {
+            "Shift" => key("Shift key", "Shift"),
+            "Delete" | "Del" => key("Delete key", "Delete"),
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 /// Run the command of a shortcut pressed this frame. Keys belong to the text field being typed

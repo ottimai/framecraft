@@ -16,8 +16,8 @@
 //! - `ui.input {events: [{move|down|up: [x, y], button?} | {key, shift?, alt?, cmd?} | {text}
 //!   | {scroll: [dx, dy]} | {leave: true}]}` — raw events for the next frame, as if from the window
 //! - `ui.menu.invoke {id}` — a ribbon or menu item exactly like clicking it (a form may open)
-//! - `ui.set {tab?, bottom?, tree?, properties?, tables?, theme?, form?, formAction?}` — window
-//!   state; `form` sets fields of the open form (`{"width": 900}`), `formAction` is `submit` or
+//! - `ui.set {tab?, bottom?, tree?, properties?, tables?, theme?, language?, form?, formAction?}` —
+//!   window state (`language`: `en` or `it`, as `app.setLanguage`); `form` sets fields of the open form (`{"width": 900}`), `formAction` is `submit` or
 //!   `cancel`
 //! - `ui.screenshot {path?}` — a PNG of the window, written to `path` or returned as base64 `data`
 //! - `app.quit {discard?}` — quit (asks first about unsaved changes unless `discard`)
@@ -425,6 +425,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "bottom": app.ui.bottom.name(),
         "panels": {"tree": app.ui.show_tree, "properties": app.ui.show_properties, "tables": app.ui.show_tables},
         "theme": if app.tokens.dark { "dark" } else { "light" },
+        "language": framecraft_i18n::current().code(),
         "status": app.ui.status,
         "error": app.ui.error,
         "canvas": canvas,
@@ -466,6 +467,10 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
                     _ => return Err("`theme` is light or dark".into()),
                 };
             }
+            "language" => {
+                let code = v.as_str().ok_or("`language` is a language code (en, it)")?;
+                app.run("app.setLanguage", json!({"lang": code}))?;
+            }
             "form" => {
                 let values = v.as_object().ok_or("`form` maps field names to values")?;
                 let form = app.form.as_mut().ok_or("no form is open (ui.menu.invoke opens one)")?;
@@ -491,7 +496,7 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
                 Some("cancel") => app.form = None,
                 _ => return Err("`formAction` is submit or cancel".into()),
             },
-            _ => return Err(format!("unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, form, formAction)")),
+            _ => return Err(format!("unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, language, form, formAction)")),
         }
     }
     Ok(())

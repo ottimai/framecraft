@@ -6,10 +6,11 @@ use framecraft_calc::{BarGroup, JobCalc, PositionCalc};
 use framecraft_catalog::Catalog;
 use framecraft_doc::{Job, JobKind, Position};
 use framecraft_geom::{Point, Rect, Vec2};
+use framecraft_i18n::{fmt, message, tr, trf};
 use framecraft_optimize::Bar;
 use framecraft_render::{Align, Color, View, elevation, font, mm_label};
 
-use crate::page::{Col, Head, INK, MARGIN, MUTED, PAGE_W, Pages, Table, angles, content_w, money, num, pairs, pct};
+use crate::page::{Col, Head, INK, MARGIN, MUTED, PAGE_W, Pages, Table, amount, angles, content_w, money, num, pairs, pct};
 use crate::{PdfError, Printout};
 
 /// The header every page of `printout` for `job` carries.
@@ -18,16 +19,16 @@ pub(crate) fn head(job: &Job, printout: Printout) -> Head {
         JobKind::Estimate => "Estimate",
         JobKind::Order => "Order",
     };
-    let mut parts = vec![format!("Job {}", job.code), kind.to_string()];
+    let mut parts = vec![trf("Job {code}", &[("code", &job.code)]), tr(kind).to_string()];
     if let Some(d) = job.date {
-        parts.push(d.to_string());
+        parts.push(fmt::date(d));
     }
     let subject: Vec<&str> = [job.customer.name.as_str(), job.description.as_str()].into_iter().filter(|s| !s.trim().is_empty()).collect();
     let title = match (printout, job.kind) {
         (Printout::Estimate, JobKind::Order) => "Order confirmation",
         _ => printout.title(),
     };
-    Head { title: title.into(), job: parts.join(" · "), subject: subject.join(" · ") }
+    Head { title: tr(title).into(), job: parts.join(" · "), subject: subject.join(" · ") }
 }
 
 /// The job's positions with their calculations, matched by id.
@@ -52,16 +53,16 @@ const BLOCK_H: f64 = 300.0;
 
 /// One page (or more) per position: its drawing, facts, cuts, glass and accessories.
 pub(crate) fn style_sheets(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCalc) -> Result<(), PdfError> {
-    let cur = &catalog.currency;
+    let cur = fmt::currency(&catalog.currency);
     let mut any = false;
     for (pos, pc) in positions(job, calc) {
         any = true;
         let b = &pc.bom;
         p.new_page();
         let title = if pos.description.trim().is_empty() {
-            format!("Position {}", pos.code)
+            trf("Position {code}", &[("code", &pos.code)])
         } else {
-            format!("Position {} · {}", pos.code, pos.description)
+            trf("Position {code} · {description}", &[("code", &pos.code), ("description", &pos.description)])
         };
         p.heading(&title, BLOCK_H);
         let top = p.room(BLOCK_H);
@@ -84,11 +85,11 @@ pub(crate) fn style_sheets(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &J
         facts.extend([
             ("Glass", glass),
             ("Uw", format!("{} W/m²K", num(b.thermal.uw, 2))),
-            ("Weight", format!("{} kg each", num(b.weight / qty.max(1.0), 1))),
+            ("Weight", trf("{kg} kg each", &[("kg", &num(b.weight / qty.max(1.0), 1))])),
             // As on the estimate: before the job's discount and tax.
-            ("Price each", format!("{} {cur}", money(shown.taxable / qty.max(1.0)))),
-            ("Amount", format!("{} {cur}", money(shown.taxable))),
-            ("With tax", format!("{} {cur}", money(shown.total))),
+            ("Price each", amount(shown.taxable / qty.max(1.0), cur)),
+            ("Amount", amount(shown.taxable, cur)),
+            ("With tax", amount(shown.total, cur)),
         ]);
         let s = p.scene();
         s.place(&drawing.scene, Vec2::new(MARGIN, top));
@@ -100,31 +101,31 @@ pub(crate) fn style_sheets(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &J
         }
         p.advance(BLOCK_H + 6.0);
 
-        p.heading("Cuts", 26.0);
+        p.heading(tr("Cuts"), 26.0);
         let mut t = Table::new(vec![
-            Col::left("Profile", 1.3),
-            Col::left("Description", 2.6),
-            Col::left("Role", 1.0),
-            Col::right("Length mm", 1.0),
-            Col::right("Angles", 1.2),
-            Col::right("Qty", 0.6),
+            Col::left(tr("Profile"), 1.3),
+            Col::left(tr("Description"), 2.6),
+            Col::left(tr("Role"), 1.0),
+            Col::right(tr("Length mm"), 1.0),
+            Col::right(tr("Angles"), 1.2),
+            Col::right(tr("Qty"), 0.6),
         ]);
         for c in &b.cuts {
             let desc = catalog.series(&b.series).and_then(|s| s.profile(&c.profile)).map(|p| p.description.clone()).unwrap_or_default();
-            t.row(vec![c.profile.clone(), desc, c.role.name().into(), mm_label(c.length), angles(c.angles), c.qty.to_string()]);
+            t.row(vec![c.profile.clone(), desc, c.role.label().into(), mm_label(c.length), angles(c.angles), c.qty.to_string()]);
         }
         p.table(&t);
 
         if !b.glass.is_empty() {
-            p.heading("Glass", 26.0);
+            p.heading(tr("Glass"), 26.0);
             let mut t = Table::new(vec![
-                Col::left("Glass", 1.0),
-                Col::left("Description", 2.6),
-                Col::right("Width mm", 1.0),
-                Col::right("Height mm", 1.0),
-                Col::right("Qty", 0.6),
-                Col::right("m² charged", 1.0),
-                Col::right(&format!("Price {cur}"), 1.1),
+                Col::left(tr("Glass"), 1.0),
+                Col::left(tr("Description"), 2.6),
+                Col::right(tr("Width mm"), 1.0),
+                Col::right(tr("Height mm"), 1.0),
+                Col::right(tr("Qty"), 0.6),
+                Col::right(tr("m² charged"), 1.0),
+                Col::right(&trf("Price {currency}", &[("currency", &cur)]), 1.1),
             ]);
             for g in &b.glass {
                 t.row(vec![
@@ -140,23 +141,23 @@ pub(crate) fn style_sheets(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &J
             p.table(&t);
         }
         if !b.accessories.is_empty() {
-            p.heading("Accessories", 26.0);
+            p.heading(tr("Accessories"), 26.0);
             let mut t = Table::new(vec![
-                Col::left("Code", 1.2),
-                Col::left("Description", 3.4),
-                Col::right("Qty", 0.8),
-                Col::left("Unit", 0.5),
-                Col::right(&format!("Price {cur}"), 1.1),
+                Col::left(tr("Code"), 1.2),
+                Col::left(tr("Description"), 3.4),
+                Col::right(tr("Qty"), 0.8),
+                Col::left(tr("Unit"), 0.5),
+                Col::right(&trf("Price {currency}", &[("currency", &cur)]), 1.1),
             ]);
             for a in &b.accessories {
-                t.row(vec![a.code.clone(), a.description.clone(), num(a.qty, 2), a.unit.symbol().into(), money(a.price)]);
+                t.row(vec![a.code.clone(), a.description.clone(), num(a.qty, 2), a.unit.label().into(), money(a.price)]);
             }
             p.table(&t);
         }
         warnings(p, &b.warnings);
     }
     if !any {
-        p.line("The job has no positions.", 9.0, MUTED);
+        p.line(tr("The job has no positions."), 9.0, MUTED);
     }
     Ok(())
 }
@@ -165,9 +166,9 @@ fn warnings(p: &mut Pages, list: &[String]) {
     if list.is_empty() {
         return;
     }
-    p.heading("Warnings", 12.0);
+    p.heading(tr("Warnings"), 12.0);
     for w in list.iter().take(500) {
-        p.line(&format!("• {w}"), 7.5, INK);
+        p.line(&format!("• {}", message(w)), 7.5, INK);
     }
 }
 
@@ -193,18 +194,18 @@ struct AccessorySum {
 
 /// The job's materials (profiles as bought, glass, accessories) and how it is priced.
 pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCalc) {
-    let cur = &catalog.currency;
-    p.heading("Profiles", 26.0);
+    let cur = fmt::currency(&catalog.currency);
+    p.heading(tr("Profiles"), 26.0);
     let mut t = Table::new(vec![
-        Col::left("Profile", 1.2),
-        Col::left("Description", 2.0),
-        Col::left("Colour", 1.2),
-        Col::right("Bars", 1.1),
-        Col::right("Net m", 0.8),
-        Col::right("Bought m", 0.9),
-        Col::right("Scrap", 0.8),
+        Col::left(tr("Profile"), 1.2),
+        Col::left(tr("Description"), 2.0),
+        Col::left(tr("Colour"), 1.2),
+        Col::right(tr("Bars"), 1.1),
+        Col::right(tr("Net m"), 0.8),
+        Col::right(tr("Bought m"), 0.9),
+        Col::right(tr("Scrap"), 0.8),
         Col::right("kg", 0.7),
-        Col::right(&format!("Cost {cur}"), 1.0),
+        Col::right(&trf("Cost {currency}", &[("currency", &cur)]), 1.0),
     ]);
     let (mut net, mut gross, mut kg, mut cost) = (0.0, 0.0, 0.0, 0.0);
     for g in &calc.bars {
@@ -227,7 +228,7 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
     }
     let scrap: f64 = calc.bars.iter().map(|g| g.scrap).sum();
     t.total = Some(vec![
-        "Total".into(),
+        tr("Total").into(),
         String::new(),
         String::new(),
         String::new(),
@@ -254,21 +255,21 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         for a in &pc.bom.accessories {
             let e = accessories.entry((a.code.as_str(), a.unit.symbol())).or_default();
             e.description.clone_from(&a.description);
-            e.unit = a.unit.symbol();
+            e.unit = a.unit.label();
             e.qty += a.qty;
             e.price += a.price;
         }
     }
     if !glass.is_empty() {
-        p.heading("Glass", 26.0);
+        p.heading(tr("Glass"), 26.0);
         let mut t = Table::new(vec![
-            Col::left("Glass", 1.0),
-            Col::left("Description", 2.8),
-            Col::right("Panes", 0.7),
+            Col::left(tr("Glass"), 1.0),
+            Col::left(tr("Description"), 2.8),
+            Col::right(tr("Panes"), 0.7),
             Col::right("m²", 0.8),
-            Col::right("m² charged", 1.0),
+            Col::right(tr("m² charged"), 1.0),
             Col::right("kg", 0.8),
-            Col::right(&format!("Cost {cur}"), 1.0),
+            Col::right(&trf("Cost {currency}", &[("currency", &cur)]), 1.0),
         ]);
         for (code, g) in &glass {
             t.row(vec![
@@ -284,13 +285,13 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         p.table(&t);
     }
     if !accessories.is_empty() {
-        p.heading("Accessories", 26.0);
+        p.heading(tr("Accessories"), 26.0);
         let mut t = Table::new(vec![
-            Col::left("Code", 1.2),
-            Col::left("Description", 3.4),
-            Col::right("Qty", 0.8),
-            Col::left("Unit", 0.5),
-            Col::right(&format!("Cost {cur}"), 1.0),
+            Col::left(tr("Code"), 1.2),
+            Col::left(tr("Description"), 3.4),
+            Col::right(tr("Qty"), 0.8),
+            Col::left(tr("Unit"), 0.5),
+            Col::right(&trf("Cost {currency}", &[("currency", &cur)]), 1.0),
         ]);
         for ((code, _), a) in &accessories {
             t.row(vec![code.to_string(), a.description.clone(), num(a.qty, 2), a.unit.into(), money(a.price)]);
@@ -299,8 +300,8 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
     }
 
     let c = &calc.costs;
-    p.heading("Costs", 26.0);
-    let mut t = Table::new(vec![Col::left("", 4.0), Col::right(&format!("Amount {cur}"), 1.2)]);
+    p.heading(tr("Costs"), 26.0);
+    let mut t = Table::new(vec![Col::left("", 4.0), Col::right(&trf("Amount {currency}", &[("currency", &cur)]), 1.2)]);
     for (k, v) in [
         ("Profiles", c.profiles_raw),
         ("Surface treatment", c.profiles_treated),
@@ -310,16 +311,16 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         ("Gaskets", c.gaskets),
         ("Labour", c.labour),
     ] {
-        t.row(vec![k.into(), money(v)]);
+        t.row(vec![tr(k).into(), money(v)]);
     }
-    t.total = Some(vec!["Net cost".into(), money(c.pure())]);
+    t.total = Some(vec![tr("Net cost").into(), money(c.pure())]);
     p.table(&t);
 
     let s = calc.cascade.shown();
     let r = &job.pricing;
-    let rate = |v: f64| if v.is_finite() && v != 0.0 { format!("{} %", num(v, 1)) } else { String::new() };
-    p.heading("Price", 26.0);
-    let mut t = Table::new(vec![Col::left("", 3.2), Col::right("Rate", 0.8), Col::right(&format!("Amount {cur}"), 1.2)]);
+    let rate = |v: f64| if v.is_finite() && v != 0.0 { fmt::pct(v, 1) } else { String::new() };
+    p.heading(tr("Price"), 26.0);
+    let mut t = Table::new(vec![Col::left("", 3.2), Col::right(tr("Rate"), 0.8), Col::right(&trf("Amount {currency}", &[("currency", &cur)]), 1.2)]);
     for (k, pc, v) in [
         ("Net cost", String::new(), s.pure),
         ("Overheads", rate(r.general_pct), s.general),
@@ -333,11 +334,11 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         ("Net amount", String::new(), s.net),
         ("Tax", rate(r.vat_pct), s.vat),
     ] {
-        t.row(vec![k.into(), pc, money(v)]);
+        t.row(vec![tr(k).into(), pc, money(v)]);
     }
-    t.total = Some(vec!["Total".into(), String::new(), money(s.total)]);
+    t.total = Some(vec![tr("Total").into(), String::new(), money(s.total)]);
     p.table(&t);
-    p.line(&format!("Weight {} kg", num(calc.weight, 1)), 8.0, INK);
+    p.line(&trf("Weight {kg} kg", &[("kg", &num(calc.weight, 1))]), 8.0, INK);
     warnings(p, &calc.warnings);
 }
 
@@ -349,17 +350,17 @@ fn group_title(g: &BarGroup) -> String {
 /// Every cut of the job, by profile and colour.
 pub(crate) fn cutting_list(p: &mut Pages, job: &Job, calc: &JobCalc) {
     if calc.bars.is_empty() {
-        p.line("Nothing to cut.", 9.0, MUTED);
+        p.line(tr("Nothing to cut."), 9.0, MUTED);
     }
     for g in &calc.bars {
         p.heading(&group_title(g), 26.0);
         let mut t = Table::new(vec![
-            Col::left("Position", 0.8),
-            Col::left("Description", 2.6),
-            Col::left("Role", 1.0),
-            Col::right("Length mm", 1.0),
-            Col::right("Angles", 1.2),
-            Col::right("Qty", 0.6),
+            Col::left(tr("Position"), 0.8),
+            Col::left(tr("Description"), 2.6),
+            Col::left(tr("Role"), 1.0),
+            Col::right(tr("Length mm"), 1.0),
+            Col::right(tr("Angles"), 1.2),
+            Col::right(tr("Qty"), 0.6),
         ]);
         let (mut pieces, mut net) = (0u64, 0.0);
         for (pos, pc) in positions(job, calc) {
@@ -368,12 +369,20 @@ pub(crate) fn cutting_list(p: &mut Pages, job: &Job, calc: &JobCalc) {
                 continue;
             }
             for c in b.cuts.iter().filter(|c| c.profile == g.profile) {
-                t.row(vec![pos.code.clone(), pos.description.clone(), c.role.name().into(), mm_label(c.length), angles(c.angles), c.qty.to_string()]);
+                t.row(vec![
+                    pos.code.clone(),
+                    pos.description.clone(),
+                    c.role.label().into(),
+                    mm_label(c.length),
+                    angles(c.angles),
+                    c.qty.to_string(),
+                ]);
                 pieces = pieces.saturating_add(c.qty);
                 net += c.length * c.qty as f64;
             }
         }
-        t.total = Some(vec!["Total".into(), String::new(), String::new(), format!("{} m", num(net / 1000.0, 2)), String::new(), pieces.to_string()]);
+        t.total =
+            Some(vec![tr("Total").into(), String::new(), String::new(), format!("{} m", num(net / 1000.0, 2)), String::new(), pieces.to_string()]);
         p.table(&t);
     }
 }
@@ -386,22 +395,24 @@ const REMNANT: Color = Color::rgb(0xf3, 0xf4, 0xf5);
 /// How every bar is cut, identical bars drawn once with their count.
 pub(crate) fn bar_plan(p: &mut Pages, calc: &JobCalc) {
     if calc.bars.is_empty() {
-        p.line("Nothing to cut.", 9.0, MUTED);
+        p.line(tr("Nothing to cut."), 9.0, MUTED);
     }
     for g in &calc.bars {
         p.heading(&group_title(g), 46.0);
         let st = &g.plan.stock;
         p.line(
-            &format!(
-                "Bar {} mm · kerf {} · trims {} + {} · {} bars · net {} m · bought {} m · scrap {}",
-                mm_label(st.bar_length),
-                mm_label(st.kerf),
-                mm_label(st.head_trim),
-                mm_label(st.end_trim),
-                g.plan.bars.len(),
-                num(g.net / 1000.0, 2),
-                num(g.gross / 1000.0, 2),
-                pct(g.scrap, g.gross),
+            &trf(
+                "Bar {bar} mm · kerf {kerf} · trims {head} + {end} · {bars} bars · net {net} m · bought {bought} m · scrap {scrap}",
+                &[
+                    ("bar", &mm_label(st.bar_length)),
+                    ("kerf", &mm_label(st.kerf)),
+                    ("head", &mm_label(st.head_trim)),
+                    ("end", &mm_label(st.end_trim)),
+                    ("bars", &g.plan.bars.len()),
+                    ("net", &num(g.net / 1000.0, 2)),
+                    ("bought", &num(g.gross / 1000.0, 2)),
+                    ("scrap", &pct(g.scrap, g.gross)),
+                ],
             ),
             7.5,
             MUTED,
@@ -430,7 +441,11 @@ pub(crate) fn bar_plan(p: &mut Pages, calc: &JobCalc) {
         }
         for &(i, n) in &g.plan.unplaced {
             let (label, len) = g.pieces.get(i).map_or((String::new(), 0.0), |pc| (pc.label.clone(), pc.length));
-            p.line(&format!("Longer than a bar: position {label}, {} mm × {n}", mm_label(len)), 7.5, INK);
+            p.line(
+                &trf("Longer than a bar: position {code}, {length} mm × {n}", &[("code", &label), ("length", &mm_label(len)), ("n", &n)]),
+                7.5,
+                INK,
+            );
         }
     }
 }
@@ -466,7 +481,7 @@ fn draw_bar(p: &mut Pages, g: &BarGroup, bar: &Bar, count: usize) {
     let rem = Rect::new(x(rem_end - bar.remnant), y0, x(rem_end), y1);
     if rem.width() > 0.0 {
         s.fill_rect(rem, if bar.offcut { OFFCUT } else { REMNANT });
-        let label = if bar.offcut { format!("offcut {}", mm_label(bar.remnant)) } else { mm_label(bar.remnant) };
+        let label = if bar.offcut { trf("offcut {length}", &[("length", &mm_label(bar.remnant))]) } else { mm_label(bar.remnant) };
         // A remnant too short for its length is left unlabelled.
         if font::measure(&label, 6.5) <= rem.width() - 2.0 {
             s.text(label, Point::new(rem.center().x, y1 - 4.5), 6.5, MUTED, Align::Middle);
@@ -488,7 +503,7 @@ fn draw_bar(p: &mut Pages, g: &BarGroup, bar: &Bar, count: usize) {
 
 /// The customer's estimate: one line per position with its drawing, then the totals.
 pub(crate) fn estimate(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCalc) -> Result<(), PdfError> {
-    let cur = &catalog.currency;
+    let cur = fmt::currency(&catalog.currency);
     let c = &job.customer;
     let mut to: Vec<(&str, String)> = Vec::new();
     let city = [c.postcode.as_str(), c.city.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
@@ -501,10 +516,10 @@ pub(crate) fn estimate(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCa
     }
     let mut about: Vec<(&str, String)> = vec![("Job", job.code.clone())];
     if let Some(d) = job.date {
-        about.push(("Date", d.to_string()));
+        about.push(("Date", fmt::date(d)));
     }
     if let Some(d) = job.delivery {
-        about.push(("Delivery", d.to_string()));
+        about.push(("Delivery", fmt::date(d)));
     }
     if !job.description.trim().is_empty() {
         about.push(("Description", job.description.clone()));
@@ -546,7 +561,7 @@ pub(crate) fn estimate(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCa
             let s = p.scene();
             s.fill_rect(Rect::new(MARGIN, top, PAGE_W - MARGIN, top + 13.0), crate::page::SHADE);
             for (i, (title, _, align)) in cols.iter().enumerate() {
-                let title = if i >= 4 && !title.is_empty() { format!("{title} {cur}") } else { title.to_string() };
+                let title = if i >= 4 && !title.is_empty() { format!("{} {cur}", tr(title)) } else { tr(title).to_string() };
                 s.text(title, Point::new(cell_x(i, *align), top + 9.0), 7.0, MUTED, *align);
             }
             p.advance(13.0);
@@ -559,11 +574,11 @@ pub(crate) fn estimate(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCa
         let drawing = elevation(&pos.style, Some(b), &thumb)?;
         let series = catalog.series(&b.series).map(|s| s.name.clone()).unwrap_or_default();
         let lines = [
-            if pos.description.trim().is_empty() { "Window".to_string() } else { pos.description.clone() },
+            if pos.description.trim().is_empty() { tr("Window").to_string() } else { pos.description.clone() },
             size(b.width, b.height),
             format!("{} {series}", b.series),
-            format!("Colour {}", colours(&b.colour, &b.colour_in)),
-            format!("Glass {}", pos.glass),
+            trf("Colour {colour}", &[("colour", &colours(&b.colour, &b.colour_in))]),
+            trf("Glass {glass}", &[("glass", &pos.glass)]),
             format!("Uw {} W/m²K", num(b.thermal.uw, 2)),
         ];
         let s = p.scene();
@@ -581,16 +596,16 @@ pub(crate) fn estimate(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCa
         p.advance(ROW);
     }
     if !any {
-        p.line("The job has no positions.", 9.0, MUTED);
+        p.line(tr("The job has no positions."), 9.0, MUTED);
         return Ok(());
     }
     let s = calc.cascade.shown();
     let r = &job.pricing;
-    let rate = |label: &str, v: f64| if v.is_finite() && v != 0.0 { format!("{label} ({} %)", num(v, 1)) } else { label.to_string() };
-    let mut rows = vec![("Subtotal".to_string(), s.taxable)];
+    let rate = |label: &str, v: f64| if v.is_finite() && v != 0.0 { format!("{} ({})", tr(label), fmt::pct(v, 1)) } else { tr(label).to_string() };
+    let mut rows = vec![(tr("Subtotal").to_string(), s.taxable)];
     if s.discount != 0.0 {
         rows.push((rate("Discount", r.discount_pct), -s.discount));
-        rows.push(("Net amount".to_string(), s.net));
+        rows.push((tr("Net amount").to_string(), s.net));
     }
     rows.push((rate("Tax", r.vat_pct), s.vat));
     let top = p.room(14.0 * (rows.len() + 1) as f64 + 10.0) + 6.0;
@@ -599,12 +614,12 @@ pub(crate) fn estimate(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobCa
     let mut y = top;
     for (k, v) in &rows {
         sc.text(k.clone(), Point::new(kx, y + 10.0), 8.0, MUTED, Align::Start);
-        sc.text(format!("{} {cur}", money(*v)), Point::new(vx, y + 10.0), 8.0, INK, Align::End);
+        sc.text(amount(*v, cur), Point::new(vx, y + 10.0), 8.0, INK, Align::End);
         y += 14.0;
     }
     sc.line(Point::new(kx, y + 2.0), Point::new(PAGE_W - MARGIN, y + 2.0), INK, 0.8);
-    sc.text("Total", Point::new(kx, y + 15.0), 10.0, INK, Align::Start);
-    sc.text(format!("{} {cur}", money(s.total)), Point::new(vx, y + 15.0), 10.0, INK, Align::End);
+    sc.text(tr("Total"), Point::new(kx, y + 15.0), 10.0, INK, Align::Start);
+    sc.text(amount(s.total, cur), Point::new(vx, y + 15.0), 10.0, INK, Align::End);
     p.advance(y + 22.0 - top + 6.0);
     Ok(())
 }
