@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.l: the `.fpz` import reads the archives' price, accessory, glass and colour tables) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.m: profile prices per kg; an imported series priced end to end) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,8 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-16: M1.m, profile prices per kg from `.pro` tables; an imported series priced a window
+  in the VM once its defaults were set. Grades and hours unchanged.
 - 2026-11-16: M1.l, the `.fpz` price, accessory, glass and colour tables. Supplier data 10 → 25%, ready ~28%;
   gap 1 30–60 → 20–40 h, alpha 36–68 h, total 310–610 h.
 - 2026-11-15: M1.k, Database window column sort and profile section drawing. Grades unchanged;

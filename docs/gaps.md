@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.l: the `.fpz` import reads the archives' price, accessory, glass and colour tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.m: profile prices per kg; an imported series priced end to end) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -55,9 +55,12 @@ it depends on what the files hold.
 Imported catalogs are kept in the catalog library between sessions, and `framecraft-cli catalog
 import` fills it in bulk. Measured on 89 public supplier archives: every one imports (2,787 series,
 229,329 profiles, 1.3 GB of TOML, 93 s on a release build); a few DXF drawings per archive are
-skipped as out of range. An imported series has no default frame, sash, mullion, colour or glass,
-and no prices, so it calculates only after those are set in the Database window (the series'
-`defaults` field is edited as JSON for now). Glass archives import no glass.
+skipped as out of range. An imported series has no default frame, sash, mullion, colour or glass
+and no beads, so it calculates only after the defaults are set in the Database window (the series'
+`defaults` field is edited as JSON for now) and the job picks the edited catalog up with
+`catalog.use`. Checked in the VM on one imported aluminium series: with its defaults set, a
+1200 × 1400 mm two-light window calculated from the archive's own profile and glass prices, with
+a warning that the series has no bead for its glass, and no accessories until kits are read.
 
 ### 2. Comparison with the manuals
 

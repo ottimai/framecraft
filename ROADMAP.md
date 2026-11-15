@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~36–68 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.l: the `.fpz` import reads the archives' price, accessory, glass and colour tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.m: profile prices per kg; an imported series priced end to end) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -82,6 +82,9 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-16** · M1.m: a profile priced per kg in an archive's `.pro` table gets a price per
+  metre from its weight. In the VM, an imported supplier series with its defaults entered priced
+  a two-light window from the archive's profile and glass prices.
 - **2026-11-16** · M1.l: the `.fpz` import reads the text tables in an archive's `Accessori` folder:
   profile prices per metre (or per kg, by the profile's weight), accessories (by the piece or the metre), glass with thickness, weight
   and price, and colours, at their mill-finish prices. The 89 public archives give 485k
@@ -137,6 +140,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-16: M1.m, prices per kg; grades unchanged.
 - 2026-11-16: M1.l, `.fpz` tables; supplier data 10 → 25%, ready ~28%, gap 1 20–40 h, alpha 36–68 h.
 - 2026-11-15: M1.k, Database window sort and section drawing; gaps renumbered, alpha unchanged.
 - 2026-11-15: M1.j, price lists; menu breadth 40.5%, alpha unchanged.
