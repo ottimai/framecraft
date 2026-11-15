@@ -1,0 +1,26 @@
+FrameCraft
+Copyright (c) 2026 the FrameCraft contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE-MIT, LICENSE-APACHE).
+
+Infrastructure adapted from FigCraft
+
+The engine's command registry, sessions and undo journal, the automation file-access roots, the
+xtask checks (layers, assets, docs, parity, wasm), the control channel, the theme tokens, the
+i18n scheme and the desktop shell were adapted from FigCraft
+(https://github.com/storytold/figcraft), Copyright (c) 2026 ArtCraft Team and the FigCraft
+contributors, licensed under MIT OR Apache-2.0. FrameCraft also depends on crates from
+storytold/craft-libs and on the storytold forks of egui and winit, under the same licences.
+
+Third-party material
+
+The repository bundles no third-party fonts, icons or images. Every UI icon is drawn in code
+and is original to FrameCraft. Drawings and printouts label text with FrameCraft's own stroke font,
+which is drawn in code. The bundled Demo 70 catalog is invented. ATTRIBUTION.md lists every
+bundled asset with its author, source and licence.
+
+Rust crate dependencies keep their own licences (MIT, Apache-2.0, BSD, ISC, Zlib, OFL-1.1 for
+egui's default UI fonts and similar permissive licences). See each crate's metadata.
+
+FP PRO and Emmegisoft are trademarks of their owners. They are named only to describe what
+FrameCraft is compatible with. FrameCraft is not affiliated with or endorsed by them.

@@ -138,7 +138,7 @@ pub fn ribbon() -> &'static Ribbon {
 
 /// The tooltip for an item: its label, its shortcut and, when it does nothing yet, why.
 fn tooltip(ctx: &egui::Context, m: &MenuItem) -> String {
-    let mut s = tr(m.label).to_string();
+    let mut s = tr(m.shown()).to_string();
     if let Some(k) = shortcuts::text(ctx, m.id) {
         s.push_str(&format!("  ({k})"));
     }
@@ -273,7 +273,7 @@ fn big_button(ui: &mut egui::Ui, tokens: &theme::Tokens, m: &MenuItem) -> bool {
     let enabled = FrameApp::implemented(m.id);
     let color = if enabled { tokens.text } else { tokens.muted };
     let font = FontId::proportional(11.0);
-    let galley = ui.painter().layout(tr(m.label).to_string(), font, color, BUTTON_W - 6.0);
+    let galley = ui.painter().layout(tr(m.shown()).to_string(), font, color, BUTTON_W - 6.0);
     let w = galley.size().x.max(ICON) + 10.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w.min(BUTTON_W + 4.0), BUTTON_H), if enabled { Sense::click() } else { Sense::hover() });
     let painter = ui.painter_at(rect);
@@ -298,7 +298,7 @@ fn menu_entries(app: &mut FrameApp, ui: &mut egui::Ui, entries: &[Entry]) {
             Entry::Item(m) => {
                 last_sep = false;
                 let enabled = FrameApp::implemented(m.id);
-                let mut b = egui::Button::new(tr(m.label));
+                let mut b = egui::Button::new(tr(m.shown()));
                 if let Some(k) = shortcuts::text(ui.ctx(), m.id) {
                     b = b.shortcut_text(k);
                 }

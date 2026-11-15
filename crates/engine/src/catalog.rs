@@ -204,6 +204,18 @@ pub static MENU: &[MenuItem] = &[
     m!("Database/Catalogs", "Export catalog…", "catalog.export"),
 ];
 
+/// Where FrameCraft's interface names an item differently from the incumbent: (the mirror's
+/// label, FrameCraft's). FrameCraft never shows the incumbent's product name. Each row is logged
+/// in `docs/feature-names.md`.
+const RENAMED: [(&str, &str); 1] = [("Start FP_PRO Database", "Profile database")];
+
+impl MenuItem {
+    /// The label FrameCraft's interface shows for this item.
+    pub fn shown(&self) -> &'static str {
+        RENAMED.iter().find(|(from, _)| *from == self.label).map_or(self.label, |(_, to)| *to)
+    }
+}
+
 /// Items that are real commands (not separators).
 pub fn items() -> impl Iterator<Item = &'static MenuItem> {
     MENU.iter().filter(|m| m.label != SEP)

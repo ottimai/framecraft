@@ -1,0 +1,54 @@
+# Feature names
+
+What FrameCraft calls each feature of the incumbent, and why when the names differ. FrameCraft
+uses plain fabrication terms and never shows the incumbent's or its maker's product names in its
+interface. Short English menu labels of the incumbent are kept in the menu mirror
+(`crates/engine/src/catalog.rs`) for the parity count. Where FrameCraft shows something else,
+the mirror's `RENAMED` table maps the label to FrameCraft's name, and this log says why.
+
+## Interface renames
+
+| Incumbent | FrameCraft | Command | Why |
+|---|---|---|---|
+| Start FP_PRO Database (Home ▸ Tools) | Profile database | `catalog.list` | The label names the incumbent's product. FrameCraft's interface shows no third-party product names |
+| The Database program (a separate window) | Database (ribbon tab) | `catalog.*`, `database.*` | FrameCraft keeps the catalogs and tables a job is priced from in the main window |
+| Job / Lot control panel | Job (ribbon tab) | `job.*`, `calc.*`, `print.*` | The job's actions sit on a ribbon tab instead of a separate panel |
+| Estimate window (opened from the job) | Estimate (ribbon tab) | `calc.estimate`, `job.setPricing` | Same name, on its own tab |
+| Shortcut structure (left panel: the series' styles and blocks) | Jobs (left panel: open jobs and their items) | — | Different content, since FrameCraft has no style library yet (gap 7) |
+| Properties (right panel) | Properties | — | Same |
+| C-Lines and Archives (ribbon tabs) | Not mirrored | — | The manuals show the tabs but not what is on them. To be observed in the running app (gap 3) |
+
+## Concepts
+
+Menus and the ribbon show the mirror's label unless it is renamed above. This table is about the
+words FrameCraft uses elsewhere: in panels, printouts, code and docs.
+
+| Incumbent term | FrameCraft term | In code | Notes |
+|---|---|---|---|
+| Style (door/window design) | Style | `doc::Style` | A frame and its split tree. A style lives in a job's item; there is no style library yet (`style.saveAs`, gap 7) |
+| Job item (a style in a job, with quantity and sizes) | Item | `doc::Position`, `position.*` | The UI says *item*. Command ids keep *position*, the trade's usual word for a line of a job |
+| Job | Job | `doc::Job`, `job.*` | One `.framecraft` file |
+| Estimate (a job at the quote stage) | Job with status *estimate* | `job.setStatus` | Statuses: new, estimate, order, in production, produced |
+| Site | Site | `job.setSite` | |
+| Series | Series | `catalog::Series` | A supplier's profile system |
+| Profile | Profile | `catalog::Profile` | With a role: frame, sash, mullion, transom, bead, threshold or other |
+| Opening / light | Light | `doc::Opening` | The area a split leaves, filled with glass or a sash |
+| Mullion, transom | Mullion, transom | `style.addMullion`, `style.addTransom` | Cases of FrameCraft's general `style.split` |
+| Swing casement | Casement (side-hung), tilt-turn, hopper, awning | `style.setOpening` | One command sets any opening kind |
+| Fitting, kit | Accessory, kit rule | `catalog::Accessory`, `catalog::KitRule` | A kit rule decides which accessories an opening takes |
+| Surface treatment / colour | Colour | `catalog::Colour` | |
+| Calculate (F9) | Calculate (F9) | `calc.calculate` | Same shortcut |
+| Optimize | Optimize (the bar plan) | `calc.optimize` | |
+| Thermal transmittance (Thermal T.) | Thermal transmittance, Uw | `calc.thermal` | By the area method |
+| Sheet (style printout) | Style sheet | `print.styleSheets` | The printout id is `style-sheets` |
+| Cutting list, bar plan | Cutting list, bar plan | `print.cuttingList`, `print.barPlan` | |
+| Detailed estimate | Estimate printout | `print.estimate` | The customer offer is not built yet (gap 8) |
+| Production times | Production times | `position.setTimes` | Stored per item. Not yet scheduled |
+
+## FrameCraft's own
+
+These are not in the incumbent's menus, and `OWN` in the catalog leaves them out of the parity
+count: Save job as (`file.saveAs`), Undo, Redo and Repeat (`edit.*`), Split, Merge and Part size
+(`style.split`, `style.merge`, `style.setPartSize`), the list of open jobs (`file.list`,
+`file.activate`), the item and style details (`position.info`, `style.info`), Calculate item
+(`calc.position`) and the batch command (`command.batch`).

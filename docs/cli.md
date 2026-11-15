@@ -1,0 +1,113 @@
+# framecraft-cli
+
+FrameCraft without a window. It reads and writes the same `.framecraft` job files as the desktop
+app, and everything it does goes through the same engine commands.
+
+```text
+framecraft-cli info     JOB.framecraft [--json]
+framecraft-cli export   JOB.framecraft --pdf OUT.pdf [--printout ID]…
+framecraft-cli export   JOB.framecraft --png OUT.png [--position ID] [--width PX] [--height PX] [--scale N] [--no-dimensions]
+framecraft-cli run      SCRIPT.json|SCRIPT.jsonl [--in JOB.framecraft] [--out JOB.framecraft]
+framecraft-cli commands [--json] [--filter TEXT]
+```
+
+Every subcommand that touches files also takes `--automation-read-root DIR` and
+`--automation-write-root DIR` (see [Confinement](#confinement)).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | The operation failed: a file that can't be opened, a command that refused, a write outside the roots. The reason goes to stderr |
+| 2 | Bad arguments: an unknown or repeated flag, a value that doesn't parse, a missing required flag. Nothing was done |
+
+`--help` works on every subcommand, and `--version` prints the version.
+
+## info
+
+The job's code, customer, status and catalog, then its items with their ids, codes, series,
+sizes (`1200 × 1400 mm`) and quantities. Text from the job is escaped, so control characters
+in a name can't mess up the terminal. `--json` prints the result of `job.info` and the item list
+as JSON instead.
+
+## export
+
+`--pdf OUT.pdf` writes the job's printouts to one A4 PDF. `--printout` picks which, in that
+order. It is repeatable or comma-separated:
+
+| ID | Printout |
+|---|---|
+| `style-sheets` | Each item's drawing with its dimensions, sizes and openings |
+| `materials` | Profiles, glass and accessories with quantities, weights and costs |
+| `cutting-list` | Every piece: profile, length, angles, quantity |
+| `bar-plan` | The stock bars with the pieces nested on each, offcuts and waste |
+| `estimate` | The cost cascade up to the selling price |
+
+With no `--printout`, all five are written. The printouts are worked out from the job and
+the catalog it carries, so the job doesn't need to have been calculated first.
+
+`--png OUT.png` draws one item's elevation: `--position ID` picks the item (the first by default),
+`--width` and `--height` the picture size in pixels (from 16, default 800), and `--scale` a scale
+from 0.1 to 8 (`2` or `2x`). `--no-dimensions` leaves the dimension lines out. `--pdf` and `--png`
+can be given together.
+
+```sh
+framecraft-cli export job.framecraft --pdf job.pdf --printout cutting-list,bar-plan
+framecraft-cli export job.framecraft --png w.png --scale 2x
+```
+
+## run
+
+Runs a script of commands in a headless session, as one all-or-nothing undo step: if a step
+fails, the whole script is taken back and the job is left as it was. The script is one of:
+
+- a JSON array of steps
+- `{"commands": [steps]}`
+- one step on its own
+- JSON lines, one step per line (blank lines and `//` comments are skipped)
+
+A step is `{"command": ID, "params": {…}, "as": NAME}`, where `params` and `as` are optional. In
+a step's params, `{"$step": N}` stands for the `id` that step N returned (counting from 0), and
+`{"$ref": NAME}` for the `id` that the step named NAME returned. Either takes a `field` to pick
+another value: a key of that result or a slash path into it (`ids/0`). This works the same way as
+the engine's `command.batch`. Each step prints one JSON result line, and
+the lines are printed only once the whole script has run, so none reports work that was rolled
+back. Scripts are capped at 64 MiB. A device or a pipe is refused.
+
+`--in JOB.framecraft` opens a job first; otherwise the script starts from a new job. `--out
+JOB.framecraft` saves the result.
+
+```jsonl
+// a two-light window
+{"command": "job.setCustomer", "params": {"name": "Synthetic Customer", "city": "Testville"}}
+{"command": "position.add", "params": {"width": 1200, "height": 1400}, "as": "window"}
+{"command": "style.split", "params": {"direction": "vertical"}}
+{"command": "style.setOpening", "params": {"cell": "1", "opening": "casement_left"}}
+{"command": "calc.calculate"}
+```
+
+```sh
+framecraft-cli run window.jsonl --out window.framecraft
+```
+
+## commands
+
+Lists every command with its label, default shortcut, parameters and an `*` for the undoable ones.
+`--filter TEXT` keeps the commands whose id, label or parameters contain TEXT, ignoring case.
+`--json` prints the list as JSON, the same list as the control channel's `engine.commands`.
+
+## Confinement
+
+Without the root flags, the CLI reads and writes as the user who started it. With either flag,
+every file the subcommand touches is checked:
+
+- reads are allowed only inside a read root or a write root
+- writes are allowed only inside a write root, so a read root alone denies writing
+- network shares and device paths are refused
+
+Each root must exist, and both flags repeat.
+
+```sh
+framecraft-cli export in/job.framecraft --pdf out/job.pdf --automation-read-root in --automation-write-root out
+```

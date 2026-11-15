@@ -1,0 +1,87 @@
+# Architecture
+
+FrameCraft is a Cargo workspace of small crates in layers. A crate depends only on crates in
+lower layers. `cargo xtask layers` enforces this and fails on any edge that breaks it. It also
+fails when a crate below the UI depends on egui, eframe, rfd, winit or craft-ui, and when any crate
+depends on a networking crate. That keeps the core usable headless, from the CLI, in tests and in
+wasm, and lets the egui frontend be replaced without touching the engine.
+
+| Layer | Crate | What it does |
+|---|---|---|
+| L0 | `geom` | Millimetre units and the size caps in `limits`, elevation rectangles, member outlines with mitred or butt ends |
+| L1 | `doc` | The job model: a job with its customer, site and settings, and items (positions) with sizes, quantities and a style. A style is a rectangular frame whose split tree of mullions and transoms ends in openings with their infill |
+| L1 | `catalog` | Profile catalogs: series with their profiles (role, face, depth, bar length, price, weight, section), glass, colours, accessories and the kit rules that put hardware on an opening |
+| L2 | `optimize` | One-dimensional cutting stock: pieces nested into stock bars with kerf, head and end trim and a minimum offcut. It depends on nothing internal |
+| L2 | `calc` | The calculation: members and their cut lengths and angles, glass sizes, accessories by kit rule, weights, Uw and the cost cascade for a job. It uses `optimize` (same layer, allowed explicitly) for the bar plan |
+| L3 | `render` | Elevation drawings as a vector scene (profiles at their real faces, glass, opening symbols, dimension lines) with a built-in stroke font, rasterised on tiny-skia. Every pixel and printed line comes from here |
+| L3 | `format` | `.framecraft` job files (a zip of `job.json` and a catalog snapshot, written atomically), catalog TOML, and the `.fpz` profile archive import with its small DXF reader |
+| L4 | `pdf` | A4 printouts written with krilla: style sheets, materials, cutting list, bar plan and estimate |
+| L5 | `engine` | Sessions of open jobs and catalogs, the undo journal, the command registry and the menu mirror of the incumbent (the parity metric), the automation file-access roots |
+| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, theme tokens, i18n, icons drawn in code, and the control channel's UI side |
+| apps | `framecraft` | The desktop shell: arguments, the window, and the localhost control server |
+| apps | `framecraft-cli` | The command line: `info`, `export`, `run`, `commands` |
+| tools | `xtask` | `ci`, `layers`, `assets`, `docs`, `parity`, `wasm`, `version` |
+
+## Everything is a command
+
+User-visible behaviour is a command in `crates/engine/src/cmd/*`, declared with `spec!(id, label,
+params doc, undoable, run)`. The ribbon, menus, keyboard shortcuts, forms, the CLI's `run`, the
+control channel's `engine.execute` and the tests all dispatch the same ids through
+`Session::execute`. A command:
+
+- checks its parameters and refuses any it doesn't know (`refuse_unknown_params`)
+- checks every number it reads for finiteness and against `framecraft_geom::limits`
+- changes the session or returns an error. It never panics: `framecraft_engine::guard` catches a
+  panic, turns it into `EngineError::Internal` and rolls the job back, as a safety net
+- records an undo snapshot when it is undoable (the journal is capped)
+- can only *request* UI (`Session::request_ui`). The desktop app shows these requests. The control
+  channel and the CLI drop them, so automation never opens a dialog
+
+`edit.repeat` runs the last command again, and `command.batch` runs several as one undo step.
+
+The engine's tests sweep junk parameters (wrong types, huge, negative and non-finite numbers,
+unknown keys) over every registered command. A new command or parser is covered by extending
+that sweep.
+
+## The menu mirror and parity
+
+`crates/engine/src/catalog.rs` lists the incumbent's application menu, ribbon tabs and panels, job
+control panel and Database program, as the published manuals show them. Each item gets a stable
+FrameCraft command id. A registered command under that id makes the item live. `cargo xtask
+parity` counts the live items and writes [`parity-checklist.md`](parity-checklist.md). FrameCraft's
+own items (Save job as, Undo, Split, and others) are listed in `OWN` and left out of the count.
+Where FrameCraft names a feature differently, the item's `shown()` name is what the UI displays.
+The renames are logged in [`feature-names.md`](feature-names.md).
+
+## The UI
+
+The UI is thin. Panels read engine state each frame and act only through `app.run(id, params)`.
+Colours come from `theme::Tokens` (light and dark). Text goes through `tr()`, with English as the
+key and catalogs baked from `crates/ui-egui/locales/*.toml` at build time. Icons are drawn in
+code in `icons.rs`. The layout follows the incumbent's arrangement: ribbon on top, job tree on
+the left, the drawing in the middle, properties on the right, tables below and a status bar. A
+frame that panics is caught and becomes an error in the status bar.
+
+## Files and data
+
+- A job is one `.framecraft` file holding `job.json` (`{"format": "framecraft", "version": 1,
+  "job": …}`) and the catalog snapshot it was priced with, so it opens and calculates where that
+  catalog is not installed. Reading is strict about the job and lenient about the snapshot.
+- Catalogs are FrameCraft TOML. The bundled Demo 70 series (`data/catalogs/demo70.toml`) is
+  invented.
+- `.fpz` archives are supplier profile catalogs: zips of DXF section drawings with data in their
+  attribute tags. FrameCraft reads the drawings and those values, counts the rest, and never runs
+  anything an archive contains.
+- Every file read is capped (512 MiB per file, 256 MiB per zip member). DXF entities, segments
+  and coordinates are capped too.
+
+## Automation and confinement
+
+The CLI and the desktop app take `--automation-read-root DIR` and `--automation-write-root DIR`
+(repeatable). With neither, they act as the user who started them. With either, every file a
+command touches must be inside a read root (or a write root, for reading) and every write inside
+a write root. Network shares and device paths are refused. The engine's own `clippy.toml` bans
+`std::fs`, so engine file access goes through `automation::file_access`.
+
+The control channel is a localhost JSON-lines server. It is described in
+[`control-protocol.md`](control-protocol.md).

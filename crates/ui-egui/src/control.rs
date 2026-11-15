@@ -7,7 +7,8 @@
 //! - `engine.execute {command, params?}` — run any command, exactly as the CLI does (no dialog opens)
 //! - `engine.commands {}` — every command with its label, params doc, menu and shortcut
 //! - `document.inspect {}` — the open jobs, the active one's data and the selection
-//! - `ui.inspect {}` — the ribbon tab, panels, theme, status line, open form and canvas rectangle
+//! - `ui.inspect {}` — the ribbon tab, panels and their rectangles, theme, status line, open form
+//!   and canvas rectangle
 //! - `ui.pointer {kind: move|click|double|secondary|down|up, x, y | mm: [x, y], shift?, cmd?, alt?}`
 //!   — a pointer gesture at window points, or at millimetres of the selected item's style (from
 //!   its top left corner) as drawn on the canvas

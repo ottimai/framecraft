@@ -227,6 +227,22 @@ fn parity_does_not_fall() {
     }
 }
 
+/// FrameCraft's interface never shows the incumbent's or its maker's name: not in a command's
+/// label, its parameter help, nor a menu item's shown label.
+#[test]
+fn labels_never_name_the_incumbent() {
+    let named = |s: &str| {
+        let l = s.to_lowercase().replace(['_', '-', ' '], "");
+        l.contains("fppro") || l.contains("emmegi")
+    };
+    for spec in all_commands() {
+        assert!(!named(spec.label) && !named(spec.params), "{}: {:?}", spec.id, spec.label);
+    }
+    for m in catalog::items() {
+        assert!(!named(m.shown()), "{} shows {:?}", m.id, m.shown());
+    }
+}
+
 #[test]
 fn unknown_and_misspelt_params_are_refused() {
     let mut s = Session::new();
