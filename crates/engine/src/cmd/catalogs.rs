@@ -179,6 +179,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "priced_profiles": report.tables.priced_profiles,
         "series_with_defaults": report.tables.defaults,
         "series_with_beads": report.tables.beads,
+        "kits": catalog.kits.len(),
+        "series_with_kits": report.tables.kit_series,
         "skipped": report.skipped,
         "ignored": report.ignored,
         "notes": report.notes,

@@ -8,9 +8,9 @@
 //! few values and builds a [`Catalog`] with one [`Series`] per series folder: each profile gets its
 //! code, description, a guessed [`Role`], its face and depth (from the drawing's extent), stock
 //! bar length, weight and the section drawing itself. The text tables in `Accessori/<maker>/`
-//! add profile prices, accessories, glass and colours (see the `tables` module). The series'
-//! default profiles and the accessory kits are not read: an imported series is set up before
-//! positions are calculated in it. Everything else in the archive (node, structure and block
+//! add profile prices, accessories, glass and colours (see the `tables` module), the profile
+//! roles, series defaults and glazing beads (the `setup` module) and accessory kits (the `kits`
+//! module). Everything else in the archive (node, structure and block
 //! files, the other tables, `.ADD` files, the binary `SHAPES.DAT`) is counted in the
 //! [`ImportReport`] and left alone; nothing in an archive is ever run.
 //!
@@ -26,6 +26,8 @@ use framecraft_geom::{Joint, limits};
 
 use crate::{FormatError, dxf};
 
+#[path = "fpz_kits.rs"]
+mod kits;
 #[path = "fpz_setup.rs"]
 mod setup;
 #[path = "fpz_tables.rs"]
@@ -36,7 +38,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 5;
+pub const IMPORT_VERSION: u32 = 6;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -164,15 +166,19 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     }
     report.series = series.len();
     report.profiles = series.iter().map(|s| s.profiles.len()).sum();
-    let (accessories, glass, colours, counts) = tables.apply(&mut series, &mut report);
+    let tables::Added { accessories, glass, colours, kits, counts } = tables.apply(&mut series, &mut report);
     report.tables = counts;
     report.notes.push(format!(
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
         counts.priced_profiles, report.profiles, counts.accessories, counts.glass, counts.colours
     ));
     report.notes.push(format!(
-        "From the archive's use and glazing tables: roles for {} profiles, default profiles for {} series and glazing beads for {}. The defaults are picked, not given by the archive (the first sash and frame by code with a bead for their rebate, a priced one first; the mill-finish colour; the first priced glass a bead holds): check them. Accessory kits are not read.",
+        "From the archive's use and glazing tables: roles for {} profiles, default profiles for {} series and glazing beads for {}. The defaults are picked, not given by the archive (the first sash and frame by code with a bead for their rebate, a priced one first; the mill-finish colour; the first priced glass a bead holds): check them.",
         counts.roles, counts.defaults, counts.beads
+    ));
+    report.notes.push(format!(
+        "From the archive's kit table: {} kits from their rows of accessories by the piece; {} rows with gaskets, profiles, formulas or size conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
+        counts.kits, counts.kit_rows_left_out, counts.kit_series
     ));
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
@@ -184,7 +190,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     if id.is_empty() {
         id = "imported".into();
     }
-    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, ..Catalog::default() };
+    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, kits, ..Catalog::default() };
     catalog.validate()?;
     Ok(Import { catalog, report })
 }

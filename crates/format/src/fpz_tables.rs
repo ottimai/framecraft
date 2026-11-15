@@ -13,6 +13,7 @@
 //!   the same uses on one row: series; code; ; ; use; use; ….
 //! - `.PRT`: the profile list: series; code; description; …; the glazing rebate (mm) in the sixth
 //!   field, which keys the glazing table.
+//! - `.kit`: accessory kits, read by the `kits` module.
 //! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
 //!   `series|code`; … (one row per thickness and rebate).
 //!
@@ -24,9 +25,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{Accessory, Colour, Glass, Series, Unit};
+use framecraft_catalog::{Accessory, Colour, Glass, Kit, Series, Unit};
 use framecraft_geom::limits;
 
+use super::kits::{self, Kits};
 use super::setup::{self, Glazing, SetupCounts};
 use super::{ImportReport, clip};
 
@@ -60,6 +62,7 @@ pub(super) struct Tables {
     /// Glazing rebate (mm) by series and profile code.
     rebates: BTreeMap<(String, String), f64>,
     glazing: Glazing,
+    kits: Kits,
     /// Rows that didn't parse, by table.
     bad_rows: BTreeMap<&'static str, usize>,
 }
@@ -84,10 +87,24 @@ pub struct TableCounts {
     pub defaults: usize,
     /// Series given glazing-bead rules.
     pub beads: usize,
+    pub kits: usize,
+    /// Kit rows left out: not accessories by the piece, or with a formula or size condition.
+    pub kit_rows_left_out: usize,
+    /// Series given kit rules by their kits' names.
+    pub kit_series: usize,
+}
+
+/// What the tables add to a catalog.
+pub(super) struct Added {
+    pub accessories: Vec<Accessory>,
+    pub glass: Vec<Glass>,
+    pub colours: Vec<Colour>,
+    pub kits: Vec<Kit>,
+    pub counts: TableCounts,
 }
 
 /// A number as the tables write it: `.` or `,` as the decimal mark, finite.
-fn num(s: &str) -> Option<f64> {
+pub(super) fn num(s: &str) -> Option<f64> {
     let s = s.trim();
     if s.is_empty() {
         return None;
@@ -115,7 +132,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit")
     }
 
     /// Reads one table file.
@@ -136,6 +153,7 @@ impl Tables {
                 "pri" => self.uses(field(0), field(1), f.get(4..f.len().min(14)).unwrap_or_default()),
                 "prt" => self.rebate(field(0), field(1), field(5)),
                 "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
+                "kit" => self.kits.row(&f),
                 _ => true,
             };
             if !ok {
@@ -147,6 +165,7 @@ impl Tables {
                     "pru" | "pri" => "profile uses",
                     "prt" => "profile list",
                     "pns" => "glazing",
+                    "kit" => "kits",
                     _ => "colours",
                 };
                 *self.bad_rows.entry(table).or_default() += 1;
@@ -277,9 +296,9 @@ impl Tables {
         true
     }
 
-    /// Prices the profiles in `series` and returns the accessories, glass and colours, each
-    /// sorted by code and capped at the catalog's limit.
-    pub(super) fn apply(self, series: &mut [Series], report: &mut ImportReport) -> (Vec<Accessory>, Vec<Glass>, Vec<Colour>, TableCounts) {
+    /// Prices the profiles in `series`, sets the series up, and returns the accessories, glass,
+    /// colours and kits, each sorted by code and capped at the catalog's limit.
+    pub(super) fn apply(self, series: &mut [Series], report: &mut ImportReport) -> Added {
         let mut counts = TableCounts::default();
         for s in series.iter_mut() {
             for p in &mut s.profiles {
@@ -325,9 +344,13 @@ impl Tables {
         for (table, n) in self.bad_rows {
             report.skip(format!("{table}: {n} {} without a usable code, price or thickness", if n == 1 { "row" } else { "rows" }));
         }
+        counts.kit_rows_left_out = self.kits.left_out;
+        let kits = self.kits.build(&accessories);
+        counts.kit_series = kits::attach(series, &kits);
+        counts.kits = kits.len();
         counts.accessories = accessories.len();
         counts.glass = glass.len();
         counts.colours = colours.len();
-        (accessories, glass, colours, counts)
+        Added { accessories, glass, colours, kits, counts }
     }
 }

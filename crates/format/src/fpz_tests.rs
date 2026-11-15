@@ -233,7 +233,7 @@ fn archive_with_tables() -> Vec<u8> {
         t("gla", "Satin;;4_16_4;55.0000;;GLASSES;\nGR;;4_16_4;42.5000;;GLASSES;\nGR;;NOPE;9.0000;;GLASSES;"),
         t("clr", "9010;Pure white;1;0;0;0\nANOD;;1;1;0;0\n;Nameless;1;0;0;0\n9010;Again;1;0;0;0"),
         // A table this reader leaves alone.
-        t("kit", "ACME;KIT1;Kit;;;1;ACME;SCREWS;A1;Screw;4"),
+        t("ktl", "ACME;KIT1;Kit"),
     ])
 }
 
@@ -268,7 +268,7 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
     for table in ["profile prices: 2 rows", "accessories: 2 rows", "glass: 2 rows", "colours: 1 row "] {
         assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
     }
-    assert_eq!(r.ignored.get(".kit"), Some(&1));
+    assert_eq!(r.ignored.get(".ktl"), Some(&1));
     assert!(r.notes.iter().any(|n| n.contains("prices for 3 of 4 profiles, 4 accessories, 2 glass types and 2 colours")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
@@ -276,7 +276,7 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
 #[test]
 fn damaged_tables_never_panic() {
     let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
-    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns"] {
+    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit"] {
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
         let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
         let import = import("acme.fpz", &z).unwrap();
@@ -371,6 +371,72 @@ fn the_use_and_glazing_tables_set_a_series_up() {
         assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
     }
     assert!(r.notes.iter().any(|n| n.contains("default profiles for 1 series and glazing beads for 1")), "{:?}", r.notes);
+    cat.validate().unwrap();
+}
+
+/// A kit row: maker; kit; description; ; ; kind; maker; series; code; description; quantity;
+/// flag; measure; formula; and the condition fields, all zero unless given.
+fn kit_row(kit: &str, kind: u8, code: &str, qty: &str, formula: &str, condition: Option<(usize, &str)>) -> String {
+    let mut f: Vec<String> = vec!["0".into(); 36];
+    for (i, v) in [(0, "ACME"), (1, kit), (2, "Kit"), (3, ""), (4, ""), (6, "ACME"), (7, "S70"), (8, code), (9, "Item"), (10, qty), (13, formula)] {
+        f[i] = v.into();
+    }
+    f[5] = kind.to_string();
+    if let Some((i, v)) = condition {
+        f[i] = v.into();
+    }
+    f.join(";")
+}
+
+#[test]
+fn kits_take_their_plain_piece_rows_and_attach_by_name() {
+    use framecraft_catalog::{Applies, Qty};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let kits = [
+        // Two rows of the same screw add up; a gasket by the metre, a row with a formula and
+        // one with a size condition are left out, as is a code the catalog doesn't have.
+        kit_row("S70 1ANTA FIN", 1, "A1", "2", "", None),
+        kit_row("S70 1ANTA FIN", 1, "A1", "1", "", None),
+        kit_row("S70 1ANTA FIN", 1, "H5", "1", "", None),
+        kit_row("S70 1ANTA FIN", 4, "G7", "1", "", None),
+        kit_row("S70 1ANTA FIN", 1, "A1", "1", "2H+L", None),
+        kit_row("S70 1ANTA FIN", 1, "H5", "1", "", Some((26, "800"))),
+        kit_row("S70 1ANTA FIN", 1, "NOPE", "1", "", None),
+        // A longer name for the same window loses to the shorter one.
+        kit_row("S70 1ANTA FIN EXTRA", 1, "H5", "3", "", None),
+        kit_row("S70 1AR", 1, "H5", "1", "", None),
+        kit_row("S70 VASISTAS", 1, "A1", "4", "", None),
+        // A door, a two-sash window, another series and a gasket-only kit: no rule.
+        kit_row("S70 PORTA 1ANTA", 1, "H5", "1", "", None),
+        kit_row("S70 2ANTE", 1, "H5", "2", "", None),
+        kit_row("S700 1ANTA", 1, "H5", "1", "", None),
+        kit_row("S70 TEL01", 4, "G7", "1", "", None),
+        "ACME;;No name;;;1;ACME;S70;A1;Screw;1".to_string(),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        t(
+            "fit",
+            "ACME;SCREWS;A1;;Screw 4x20;ACC. PEZZO;1;100;GR;0.5000;;;;0;1;\n\
+             ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;",
+        ),
+        t("kit", &kits),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let kit = |code: &str| cat.kits.iter().find(|k| k.code == code);
+    let items: Vec<(&str, f64)> = kit("S70 1ANTA FIN").unwrap().items.iter().map(|i| (i.accessory.as_str(), i.qty)).collect();
+    assert_eq!(items, [("A1", 3.0), ("H5", 1.0)]);
+    assert!(kit("S70 TEL01").is_none(), "no piece rows");
+    let rules: Vec<(Applies, &str)> = cat.series("S70").unwrap().kits.iter().map(|r| (r.applies, r.accessory.as_str())).collect();
+    assert_eq!(rules, [(Applies::Casement, "S70 1ANTA FIN"), (Applies::TiltTurn, "S70 1AR"), (Applies::Hung, "S70 VASISTAS")]);
+    assert!(cat.series("S70").unwrap().kits.iter().all(|r| r.qty == Qty::Each { n: 1.0 }));
+    let r = &import.report;
+    assert_eq!((r.tables.kits, r.tables.kit_rows_left_out, r.tables.kit_series), (7, 4, 1));
+    assert!(r.skipped.iter().any(|s| s.starts_with("kits: 1 row")), "{:?}", r.skipped);
+    assert!(r.notes.iter().any(|n| n.contains("7 kits") && n.contains("in 1 series")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
 

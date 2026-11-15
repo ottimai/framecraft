@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.n: series defaults and glazing beads from `.fpz` use and glazing tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.o: accessory kits from `.fpz` kit tables) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults and glazing beads; not kits, colour prices or doors (**alpha blocker**) | Supplier data | 15–30 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads and kits; not kit gaskets, colour prices or doors (**alpha blocker**) | Supplier data | 13–27 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~302–594 h. To alpha: gaps 1, 2 and the door part of 4, ~31–58 h.
+Total ~300–591 h. To alpha: gaps 1, 2 and the door part of 4, ~29–55 h.
 
 ## Entries
 
@@ -51,7 +51,11 @@ From these each series gets a default frame, sash and mullion, bead rules by gla
 (beads kept in a common series are copied in), the mill-finish colour and a glass its beads
 hold. Archives don't name the defaults, so they are picked (the first sash and frame by code with
 beads for their rebate, a priced one first) and the import report says to check them. The rest
-of each archive's files are counted without being used. Still missing: accessory kits (`.kit`),
+of each archive's files are counted without being used. The kit table (`.kit`) gives kits of
+accessories by the piece: a kit keeps its rows with no formula or size condition, and each series
+gets a kit rule for its one-sash casement, tilt-turn and hopper window, matched by the kits' names
+(archives don't say which kit a window takes). Still missing: the kit rows left out (gaskets by the
+metre, profiles, rows by size), the hardware makers' own kit files some archives carry,
 prices per colour, door profiles in a style, and the picked defaults compared with the
 supplier's own. Next:
 learn the remaining data files' layout from public catalog downloads (supplier data, never the incumbent's program),
@@ -66,8 +70,8 @@ skipped as out of range. 2,280 of the 2,787 series get default profiles and 1,52
 the rest lack a frame or sash in the use tables or a glazing table. Checked in the VM on one
 imported aluminium series with nothing entered by hand: a new 1200 × 1400 mm two-light window
 (one fixed light, one casement) took the picked frame, sash, mullion, beads, colour and glass and
-calculated from the archive's own profile and glass prices, with no accessories until kits are
-read.
+calculated from the archive's own profile and glass prices. 42,726 kits import and 658 series get
+kit rules.
 
 ### 2. Comparison with the manuals
 

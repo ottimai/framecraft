@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~31–58 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~29–55 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.n: series defaults and glazing beads from `.fpz` use and glazing tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.o: accessory kits from `.fpz` kit tables) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -16,9 +16,9 @@ channel. This page is the one-page summary; agents choosing work start with
 |---|---|---|
 | Menu/command breadth | **40.5%** (53 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~35%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~30%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~31–58 h** one agent | estimated |
-| Remaining to full parity | **~300–595 h** one agent | estimated |
+| Ready for real work | **~31%** | estimated, same doc (dimension weights and scores) |
+| Remaining to alpha | **~29–55 h** one agent | estimated |
+| Remaining to full parity | **~298–592 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -32,20 +32,20 @@ series, design rectangular windows from fixed lights and hinged sashes, keep the
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
 series. A catalog's tables are edited in the Database window. A real supplier's series imports with
-its profile prices, accessories, glass, colours, picked defaults and glazing beads, and calculates as imported; accessory kits are not read, and doors are missing. The main window has been compared side by side with
+its profile prices, accessories, glass, colours, picked defaults, glazing beads and accessory kits, and calculates as imported; doors are missing. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 15–30 h), the comparison with the manuals (gap 2, 4–8 h) and doors (part of gap 4, 12–20 h).
+1, 13–27 h), the comparison with the manuals (gap 2, 4–8 h) and doors (part of gap 4, 12–20 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 28% | 245–475 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 35% | 15–30 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 38% | 13–27 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,13 +75,17 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: kits and colour prices from `.fpz`, and one real series checked by hand end to end: 15–30 h.
+1. Supplier catalogs: kit gaskets and hardware makers' kits, colour prices from `.fpz`, and one real series checked by hand end to end: 13–27 h.
 2. Doors: threshold, bottom rail, door leaf: 12–20 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-16** · M1.o: the `.fpz` import reads the kit table. A kit keeps its rows of accessories by
+  the piece with no formula or size condition; each series gets a kit rule for its one-sash
+  casement, tilt-turn and hopper window, matched by the kits' names. 42,726 kits from 89 public
+  archives; 658 series get kit rules. Gaskets by the metre, profiles and sized rows are left out.
 - **2026-11-16** · M1.n: the `.fpz` import reads the use, profile-list and glazing tables. Profiles
   get their role by use code; each series gets a default frame, sash and mullion, glazing beads by
   glass thickness, the mill-finish colour and a glass (picked, since archives don't name them; the
@@ -145,6 +149,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-16: M1.o, `.fpz` kits; supplier data 38%, ready ~31%, gap 1 13–27 h, alpha 29–55 h.
 - 2026-11-16: M1.n, series defaults and beads from `.fpz`; supplier data 35%, ready ~30%, gap 1 15–30 h, alpha 31–58 h.
 - 2026-11-16: M1.m, prices per kg; grades unchanged.
 - 2026-11-16: M1.l, `.fpz` tables; supplier data 10 → 25%, ready ~28%, gap 1 20–40 h, alpha 36–68 h.

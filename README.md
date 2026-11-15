@@ -16,8 +16,8 @@ it stands and [`docs/gaps.md`](docs/gaps.md) for what is missing.
 - **Catalogs.** The bundled Demo 70 casement series: profiles, glass, accessory kits, colours and
   prices, all invented. Supplier `.fpz` profile archives import profile codes, descriptions, roles,
   face and depth, bar lengths, weights and section drawings, with the archive's profile prices,
-  accessories, glass and colours, and picked default profiles and glazing beads for each series.
-  Accessory kits are not imported yet.
+  accessories, glass and colours, picked default profiles and glazing beads for each series, and
+  the archive's accessory kits, attached to a series' one-sash windows by name.
 - **Style designer.** A rectangular frame split by mullions and transoms into lights. Each light is
   fixed, a side-hung casement (left or right, inward or outward), tilt-turn, hopper or awning.
   Lights can be merged, resized and given glass. Everything has undo and redo.
