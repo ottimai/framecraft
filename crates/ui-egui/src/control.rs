@@ -431,6 +431,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "canvas": canvas,
         "panelRects": rects,
         "form": form,
+        "database": crate::database::inspect(app),
         "confirmQuit": app.ui.confirm_quit,
         "quit": app.quit,
         "screenshots": app.pending.shots.len(),
@@ -467,6 +468,7 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
                     _ => return Err("`theme` is light or dark".into()),
                 };
             }
+            "database" => crate::database::set(app, v)?,
             "language" => {
                 let code = v.as_str().ok_or("`language` is a language code (en, it)")?;
                 app.run("app.setLanguage", json!({"lang": code}))?;
@@ -496,7 +498,7 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
                 Some("cancel") => app.form = None,
                 _ => return Err("`formAction` is submit or cancel".into()),
             },
-            _ => return Err(format!("unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, language, form, formAction)")),
+            _ => return Err(format!("unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, language, form, formAction, database)")),
         }
     }
     Ok(())

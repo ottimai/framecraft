@@ -2,9 +2,9 @@
 
 > **Generated:** 2026-11-15 by `cargo xtask parity`. Do not edit by hand.
 
-FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (55 commands in the engine).
+FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (80 commands in the engine).
 
-**36 / 131 menu items (27.5%)**
+**51 / 131 menu items (38.9%)**
 
 ## Missing
 
@@ -88,20 +88,5 @@ FrameCraft commands registered for the incumbent's application menu, ribbon, job
 - `print.offer`
 - `print.pricedLists`
 - `print.detailedLists`
-- `database.profiles`
-- `database.fittings`
-- `database.glasses`
-- `database.panels`
-- `database.colours`
-- `database.treatments`
-- `database.kits`
-- `database.estimateConfigs`
-- `database.labour`
-- `database.expenses`
-- `database.profileThermal`
-- `database.glassThermal`
-- `database.ceCertificates`
-- `ce.setup`
-- `app.options`
 
 Menu coverage measures breadth only; see docs/target-app-parity.md for depth and fidelity.

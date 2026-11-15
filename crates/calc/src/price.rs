@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{Catalog, Unit};
+use framecraft_catalog::{Catalog, ExpenseBasis, Unit};
 use framecraft_doc::{Job, MAX_COMMISSION_PCT, Position, Pricing, ProfileBasis};
 use framecraft_optimize::{Piece, Plan, Stock, optimize};
 use serde::Serialize;
@@ -46,12 +46,14 @@ pub struct Costs {
     /// Accessories counted in metres.
     pub gaskets: f64,
     pub labour: f64,
+    /// The catalog's miscellaneous expenses the job is charged (transport, scaffolding).
+    pub expenses: f64,
 }
 
 impl Costs {
     /// The net ("pure") cost: everything added up.
     pub fn pure(&self) -> f64 {
-        self.profiles_raw + self.profiles_treated + self.lost_scrap + self.glass + self.fittings + self.gaskets + self.labour
+        self.profiles_raw + self.profiles_treated + self.lost_scrap + self.glass + self.fittings + self.gaskets + self.labour + self.expenses
     }
 
     pub(crate) fn add(&mut self, o: &Costs) {
@@ -62,6 +64,7 @@ impl Costs {
         self.fittings += o.fittings;
         self.gaskets += o.gaskets;
         self.labour += o.labour;
+        self.expenses += o.expenses;
     }
 }
 
@@ -208,9 +211,9 @@ pub struct JobCalc {
 
 /// The surface treatment's cost per kg: the colour, and a different inside colour on top.
 fn treatment_rate(catalog: &Catalog, colour: &str, colour_in: &str) -> Result<f64, CalcError> {
-    let mut rate = catalog.colour(colour)?.price_kg;
+    let mut rate = catalog.colour_price_kg(colour)?;
     if !colour_in.is_empty() && colour_in != colour {
-        rate += catalog.colour(colour_in)?.price_kg;
+        rate += catalog.colour_price_kg(colour_in)?;
     }
     Ok(rate)
 }
@@ -316,7 +319,15 @@ fn bar_groups(job: &Job, catalog: &Catalog, boms: &[Bom], warnings: &mut Vec<Str
 }
 
 /// Prices one built position.
-fn price_position(i: usize, position: &Position, bom: Bom, catalog: &Catalog, pricing: &Pricing, shares: &Shares) -> Result<PositionCalc, CalcError> {
+fn price_position(
+    i: usize,
+    position: &Position,
+    bom: Bom,
+    catalog: &Catalog,
+    pricing: &Pricing,
+    shares: &Shares,
+    expenses: f64,
+) -> Result<PositionCalc, CalcError> {
     let series = catalog.series(&bom.series)?;
     let rate = treatment_rate(catalog, &bom.colour, &bom.colour_in)?;
     let waste = pct(pricing.waste_pct, 1000.0);
@@ -362,9 +373,38 @@ fn price_position(i: usize, position: &Position, bom: Bom, catalog: &Catalog, pr
         installation: qty * t.installation / 60.0 * r.installation,
     };
     costs.labour = labour.total();
+    costs.expenses = expenses;
     let cascade = cascade(costs.pure(), pricing);
     let unit_price = if qty > 0.0 { cascade.total / qty } else { 0.0 };
     Ok(PositionCalc { id: position.id, code: position.code.clone(), qty: position.qty, bom, profile_costs, labour, costs, cascade, unit_price })
+}
+
+/// What each position is charged of the job's miscellaneous expenses: an expense per job is
+/// shared by the windows made, the others are counted on each position. An expense the catalog
+/// no longer has is left out with a warning.
+fn job_expenses(job: &Job, catalog: &Catalog, boms: &[Bom], warnings: &mut Vec<String>) -> Vec<f64> {
+    let mut out = vec![0.0; boms.len()];
+    let pieces: f64 = job.positions.iter().map(|p| f64::from(p.qty)).sum();
+    for code in &job.expenses {
+        let Ok(e) = catalog.expense(code) else {
+            warnings.push(format!("the expense `{code}` is not in the catalog and is not charged"));
+            continue;
+        };
+        for ((slot, p), b) in out.iter_mut().zip(job.positions.iter()).zip(boms) {
+            let qty = f64::from(p.qty);
+            let v = match e.basis {
+                ExpenseBasis::Job if pieces > 0.0 => e.amount * qty / pieces,
+                ExpenseBasis::Job => 0.0,
+                ExpenseBasis::Position => e.amount,
+                ExpenseBasis::Piece => e.amount * qty,
+                ExpenseBasis::SquareMetre => e.amount * qty * b.width * b.height / 1e6,
+            };
+            if v.is_finite() {
+                *slot += v;
+            }
+        }
+    }
+    out
 }
 
 /// Builds and prices every position of `job` from `catalog`.
@@ -381,12 +421,14 @@ pub fn calc_job(job: &Job, catalog: &Catalog) -> Result<JobCalc, CalcError> {
         boms.push(b);
     }
     let (bars, shares) = bar_groups(job, catalog, &boms, &mut warnings)?;
+    let expenses = job_expenses(job, catalog, &boms, &mut warnings);
     let mut positions = Vec::with_capacity(boms.len());
     let mut costs = Costs::default();
     let mut weight = 0.0;
     for (i, (b, p)) in boms.into_iter().zip(job.positions.iter()).enumerate() {
         weight += b.weight;
-        let pc = price_position(i, p, b, catalog, &job.pricing, &shares).map_err(|e| at(p, e))?;
+        let e = expenses.get(i).copied().unwrap_or_default();
+        let pc = price_position(i, p, b, catalog, &job.pricing, &shares, e).map_err(|e| at(p, e))?;
         costs.add(&pc.costs);
         positions.push(pc);
     }

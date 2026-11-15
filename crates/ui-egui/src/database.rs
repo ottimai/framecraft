@@ -1,0 +1,654 @@
+//! The Database window: every table of a catalog (series, profiles, fittings, glass, panels,
+//! colours, surface treatments, kits, estimate configurations, labour costs, expenses, thermal
+//! values, CE certificates) in a grid, with a form to add, change and delete a record.
+//!
+//! It is thin like the rest of the UI: what it shows comes from the `database.*` commands and
+//! every change goes through `catalog.addRecord`, `catalog.setRecord`, `catalog.deleteRecord`,
+//! `catalog.duplicate`, `catalog.undo` and `catalog.redo`, so the control channel and the CLI do
+//! the same things. The bundled demo catalog is read-only; the window offers to duplicate it.
+
+use std::sync::Arc;
+
+use egui::{Align2, Button, Label, RichText, ScrollArea, TextEdit};
+use framecraft_engine::cmd::database::{TABLES, Table, table, table_of_command};
+use serde_json::{Map, Value, json};
+
+use crate::FrameApp;
+use crate::i18n::{fmt, tr, trf};
+
+/// The window's state between frames.
+#[derive(Debug, Clone, Default)]
+pub struct DatabaseWindow {
+    pub open: bool,
+    /// The table in front, by catalog key (`glass`).
+    pub table: &'static str,
+    /// The catalog shown; `None` until the first view names it (the active job's).
+    pub catalog: Option<String>,
+    /// The series whose profiles show.
+    pub series: Option<String>,
+    /// Rows whose cells hold this text (any case) show.
+    pub filter: String,
+    /// The record in the form.
+    pub editor: Option<Editor>,
+    /// The id a duplicate of the catalog gets.
+    pub new_id: String,
+    pub error: Option<String>,
+    /// A button the control channel pressed, acted on in the next frame.
+    pub pending: Option<&'static str>,
+    view: Option<(Key, Arc<Value>)>,
+}
+
+/// What a view was made from: the catalogs (by identity), the table, the catalog and the series.
+type Key = (Vec<usize>, &'static str, Option<String>, Option<String>);
+
+/// A record being edited: its fields as text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Editor {
+    /// The record's code before the edit; `None` for a new record.
+    pub code: Option<String>,
+    pub fields: Vec<EditField>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditField {
+    pub name: String,
+    pub value: String,
+    pub kind: FieldKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldKind {
+    Text,
+    Number,
+    Switch,
+    /// A list or a table, typed as JSON.
+    Json,
+    Choice(&'static [&'static str]),
+}
+
+impl DatabaseWindow {
+    /// Open the window on the table menu command `id` opens.
+    pub fn open_on(&mut self, id: &str) -> bool {
+        let Some(t) = table_of_command(id) else { return false };
+        if self.table != t.key {
+            self.editor = None;
+            self.filter.clear();
+        }
+        self.table = t.key;
+        self.open = true;
+        self.error = None;
+        true
+    }
+
+    fn table(&self) -> &'static Table {
+        table(self.table).or_else(|| TABLES.first()).unwrap_or(&TABLES[0])
+    }
+}
+
+/// The window's state for `ui.inspect`.
+pub fn inspect(app: &FrameApp) -> Value {
+    let w = &app.database;
+    let fields: Option<Vec<Value>> = w.editor.as_ref().map(|e| e.fields.iter().map(|f| json!({"name": f.name, "value": f.value})).collect());
+    json!({
+        "open": w.open,
+        "table": w.table().key,
+        "catalog": w.catalog,
+        "series": w.series,
+        "filter": w.filter,
+        "record": w.editor.as_ref().map(|e| e.code.clone()),
+        "fields": fields,
+        "error": w.error,
+    })
+}
+
+/// `ui.set {database: {...}}`: open the window on a table (`table`: its key or menu command),
+/// pick the catalog, series and filter, open a record in the form (`record`: its code, or null
+/// for a new one), change the form's fields (`fields`) and press a button (`press`: save,
+/// delete, close).
+pub fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
+    let obj = p.as_object().ok_or("`database` is an object")?;
+    if let Some(t) = obj.get("table") {
+        let name = t.as_str().ok_or("`table` is a table key or a database command")?;
+        let command = table(name).map_or(name, |t| t.command);
+        if !app.database.open_on(command) {
+            let keys: Vec<&str> = TABLES.iter().map(|t| t.key).collect();
+            return Err(format!("no table `{name}` (one of {})", keys.join(", ")));
+        }
+    }
+    let text = |k: &str| obj.get(k).map(|v| v.as_str().map(str::to_string).ok_or_else(|| format!("`{k}` is text")));
+    if let Some(c) = text("catalog") {
+        app.database.catalog = Some(c?);
+        app.database.series = None;
+        app.database.editor = None;
+    }
+    if let Some(sr) = text("series") {
+        app.database.series = Some(sr?);
+        app.database.editor = None;
+    }
+    if let Some(f) = text("filter") {
+        app.database.filter = f?;
+    }
+    if let Some(open) = obj.get("open") {
+        app.database.open = open.as_bool().ok_or("`open` is true or false")?;
+    }
+    if let Some(r) = obj.get("record") {
+        let v = view(app)?;
+        let t = app.database.table();
+        app.database.editor = Some(match r {
+            Value::Null => editor(t, None, &t.template("")),
+            Value::String(code) => {
+                let rec = v["records"]
+                    .as_array()
+                    .and_then(|a| a.iter().find(|x| x["code"].as_str() == Some(code)))
+                    .ok_or_else(|| format!("no record `{code}` in {}", t.key))?;
+                editor(t, Some(code.clone()), rec)
+            }
+            _ => return Err("`record` is a code, or null for a new record".into()),
+        });
+    }
+    if let Some(fields) = obj.get("fields") {
+        let fields = fields.as_object().ok_or("`fields` maps field names to values")?;
+        let ed = app.database.editor.as_mut().ok_or("no record is open (set `record` first)")?;
+        for (name, value) in fields {
+            let f = ed.fields.iter_mut().find(|f| f.name == *name).ok_or_else(|| format!("the record has no field `{name}`"))?;
+            f.value = match value {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+        }
+    }
+    if let Some(press) = obj.get("press") {
+        let press = press.as_str().ok_or("`press` is save, delete or close")?;
+        app.database.pending = Some(match press {
+            "save" => "save",
+            "delete" => "delete",
+            "close" => "close",
+            _ => return Err(format!("`press` is save, delete or close, not `{press}`")),
+        });
+    }
+    Ok(())
+}
+
+/// The view of the current table, fetched again when a catalog, the table or the series changed.
+fn view(app: &mut FrameApp) -> Result<Arc<Value>, String> {
+    let w = &app.database;
+    let key: Key = (app.session.catalogs.iter().map(|c| Arc::as_ptr(c) as usize).collect(), w.table().key, w.catalog.clone(), w.series.clone());
+    if let Some((k, v)) = &w.view
+        && *k == key
+    {
+        return Ok(v.clone());
+    }
+    let mut p = Map::new();
+    if let Some(c) = &w.catalog {
+        p.insert("catalog".into(), json!(c));
+    }
+    if let Some(sr) = &w.series
+        && w.table().in_series()
+    {
+        p.insert("series".into(), json!(sr));
+    }
+    let command = w.table().command;
+    let v = match app.execute(command, &Value::Object(p)) {
+        Ok(v) => v,
+        // A catalog undone away or a series renamed: start again on the defaults.
+        Err(e) if key.2.is_some() || key.3.is_some() => {
+            app.database.catalog = None;
+            app.database.series = None;
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
+    let v = Arc::new(v);
+    let w = &mut app.database;
+    w.catalog = v["catalog"].as_str().map(str::to_string);
+    w.series = v["series"].as_str().map(str::to_string);
+    let key: Key = (key.0, key.1, w.catalog.clone(), w.series.clone());
+    w.view = Some((key, v.clone()));
+    Ok(v)
+}
+
+/// A cell's text: numbers in the interface's format.
+fn cell_text(v: &Value) -> String {
+    match v {
+        Value::Number(n) => n.as_f64().map(number).unwrap_or_default(),
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => if *b { tr("Yes") } else { tr("No") }.to_string(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// A number as short as it reads exactly, in the interface's format.
+fn number(v: f64) -> String {
+    for places in 0..=6 {
+        let t = format!("{v:.places$}");
+        if t.parse::<f64>().ok() == Some(v) {
+            return fmt::num(v, places);
+        }
+    }
+    fmt::num(v, 6)
+}
+
+/// The form for `record` of `table`: its fields in the table's column order, then the rest.
+pub fn editor(table: &Table, code: Option<String>, record: &Value) -> Editor {
+    let obj = record.as_object().cloned().unwrap_or_default();
+    let mut names: Vec<String> = table.columns.iter().map(|c| (*c).to_string()).collect();
+    for k in obj.keys() {
+        if !names.contains(k) && k != "profiles" {
+            names.push(k.clone());
+        }
+    }
+    let fields = names
+        .into_iter()
+        .map(|name| {
+            let v = obj.get(&name);
+            let choice = table.choices.iter().find(|(k, _)| *k == name).map(|(_, c)| *c);
+            let (kind, value) = match (choice, v) {
+                (Some(c), v) => (FieldKind::Choice(c), v.and_then(Value::as_str).unwrap_or_default().to_string()),
+                (None, Some(Value::Number(n))) => (FieldKind::Number, n.as_f64().map(number).unwrap_or_default()),
+                (None, Some(Value::Bool(b))) => (FieldKind::Switch, b.to_string()),
+                (None, Some(Value::Array(_) | Value::Object(_))) => (FieldKind::Json, v.map(Value::to_string).unwrap_or_default()),
+                (None, Some(Value::String(s))) => (FieldKind::Text, s.clone()),
+                (None, _) => (FieldKind::Text, String::new()),
+            };
+            EditField { name, value, kind }
+        })
+        .collect();
+    Editor { code, fields }
+}
+
+/// The record the form describes, as JSON; an error names the first field that doesn't read.
+pub fn record_of(ed: &Editor) -> Result<Map<String, Value>, String> {
+    let mut out = Map::new();
+    for f in &ed.fields {
+        let v = match f.kind {
+            FieldKind::Number => {
+                Value::from(fmt::parse_num(&f.value).ok_or_else(|| trf("`{field}` must be a number", &[("field", &column(&f.name))]))?)
+            }
+            FieldKind::Switch => Value::Bool(f.value == "true"),
+            FieldKind::Json => {
+                serde_json::from_str(&f.value).map_err(|_| trf("`{field}` is not valid: write it as JSON", &[("field", &column(&f.name))]))?
+            }
+            FieldKind::Text | FieldKind::Choice(_) => {
+                // A field the record left out (empty, so not written) stays out.
+                if f.value.is_empty() && f.name != "code" {
+                    continue;
+                }
+                Value::String(f.value.trim().to_string())
+            }
+        };
+        out.insert(f.name.clone(), v);
+    }
+    Ok(out)
+}
+
+/// A field's name as a column heading.
+pub fn column(name: &str) -> String {
+    let shown = match name {
+        "code" => tr("Code"),
+        "name" => tr("Name"),
+        "description" => tr("Description"),
+        "material" => tr("Material"),
+        "price_kg" => tr("Price/kg"),
+        "uf" => tr("Uf (W/m²K)"),
+        "ug" => tr("Ug (W/m²K)"),
+        "psi" => tr("Ψ (W/mK)"),
+        "role" => tr("Role"),
+        "face" => tr("Face (mm)"),
+        "depth" => tr("Depth (mm)"),
+        "glass_bite" => tr("Glass bite (mm)"),
+        "overlap" => tr("Overlap (mm)"),
+        "engagement" => tr("Engagement (mm)"),
+        "joint" => tr("Joint"),
+        "bar_length" => tr("Bar length (mm)"),
+        "price_m" => tr("Price/m"),
+        "kg_m" => tr("kg/m"),
+        "unit" => tr("Unit"),
+        "price" => tr("Price"),
+        "thickness" => tr("Thickness (mm)"),
+        "price_m2" => tr("Price/m²"),
+        "kg_m2" => tr("kg/m²"),
+        "min_area_m2" => tr("Minimum area (m²)"),
+        "treatment" => tr("Surface treatment"),
+        "rgb" => tr("Colour (RGB)"),
+        "items" => tr("Items"),
+        "waste_pct" => tr("Waste %"),
+        "general_pct" => tr("General expenses %"),
+        "profit_pct" => tr("Profit %"),
+        "commission_pct" => tr("Commission %"),
+        "misc_pct" => tr("Misc. %"),
+        "discount_pct" => tr("Discount %"),
+        "vat_pct" => tr("VAT %"),
+        "labour" => tr("Labour"),
+        "expenses" => tr("Expenses"),
+        "phase" => tr("Phase"),
+        "rate_h" => tr("Rate/hour"),
+        "amount" => tr("Amount"),
+        "basis" => tr("Charged per"),
+        "series" => tr("Series"),
+        "standard" => tr("Standard"),
+        "air" => tr("Air permeability"),
+        "water" => tr("Watertightness"),
+        "wind" => tr("Wind load"),
+        "acoustic_db" => tr("Sound reduction (dB)"),
+        "body" => tr("Notified body"),
+        "report" => tr("Test report"),
+        "defaults" => tr("Default profiles"),
+        "beads" => tr("Glazing beads"),
+        "kits" => tr("Kits"),
+        "sash_min" => tr("Smallest sash (mm)"),
+        "sash_max" => tr("Largest sash (mm)"),
+        "section" => tr("Section"),
+        other => return other.replace('_', " "),
+    };
+    shown.to_string()
+}
+
+/// A table's name in the interface.
+pub fn table_label(t: &Table) -> &'static str {
+    tr(t.label)
+}
+
+/// Run a catalog command from the window; its error shows in the window.
+fn act(app: &mut FrameApp, id: &str, params: Value) -> bool {
+    match app.run(id, params) {
+        Ok(_) => {
+            app.database.error = None;
+            true
+        }
+        Err(_) => {
+            app.database.error = app.ui.error.clone();
+            false
+        }
+    }
+}
+
+pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
+    if !app.database.open {
+        return;
+    }
+    let mut open = true;
+    let (muted, error) = (app.tokens.muted, app.tokens.error);
+    egui::Window::new(tr("Database"))
+        .id(egui::Id::unique("database-window"))
+        .default_size([960.0, 600.0])
+        .min_size([520.0, 320.0])
+        .pivot(Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .collapsible(false)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            let v = view(app);
+            toolbar(app, ui, v.as_ref().ok(), muted);
+            if let Some(e) = app.database.error.clone() {
+                ui.colored_label(error, e);
+            }
+            ui.separator();
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(200.0);
+                    for t in TABLES.iter() {
+                        if ui.selectable_label(app.database.table == t.key, table_label(t)).clicked() {
+                            app.database.open_on(t.command);
+                        }
+                    }
+                });
+                ui.separator();
+                ui.vertical(|ui| match &v {
+                    Ok(v) => body(app, ui, v, muted),
+                    Err(e) => {
+                        ui.colored_label(error, crate::errors::message(e));
+                    }
+                });
+            });
+        });
+    if !open {
+        app.database.open = false;
+    }
+}
+
+/// The catalog picker, and what can be done with the catalog.
+fn toolbar(app: &mut FrameApp, ui: &mut egui::Ui, v: Option<&Arc<Value>>, muted: egui::Color32) {
+    let editable = v.and_then(|v| v["editable"].as_bool()).unwrap_or(false);
+    let current = app.database.catalog.clone().unwrap_or_default();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr("Catalog"));
+        let shown = app.session.catalogs.iter().find(|c| c.id == current).map_or(current.clone(), |c| format!("{} — {}", c.id, c.name));
+        let mut pick = None;
+        craft_ui::ComboBox::from_id_salt("database-catalog").selected_text(shown).width(280.0).show_ui(ui, |ui| {
+            for c in &app.session.catalogs {
+                if ui.selectable_label(c.id == current, format!("{} — {}", c.id, c.name)).clicked() {
+                    pick = Some(c.id.clone());
+                }
+            }
+        });
+        if let Some(id) = pick {
+            app.database.catalog = Some(id);
+            app.database.series = None;
+            app.database.editor = None;
+        }
+        // The job already works from this very catalog (not an older copy of it).
+        let listed = app.session.catalogs.iter().find(|c| c.id == current).cloned();
+        let in_use = match (app.session.doc(), &listed) {
+            (Ok(d), Some(c)) => Arc::ptr_eq(&d.catalog, c),
+            _ => true,
+        };
+        if ui.add_enabled(!in_use, Button::new(tr("Use in the active job"))).clicked() {
+            act(app, "catalog.use", json!({"id": current}));
+        }
+        let (undo, redo) = (!app.session.catalog_history.undo.is_empty(), !app.session.catalog_history.redo.is_empty());
+        if ui.add_enabled(undo, Button::new(tr("Undo"))).on_hover_text(tr("Undo catalog edit")).clicked() {
+            act(app, "catalog.undo", json!({}));
+            app.database.editor = None;
+        }
+        if ui.add_enabled(redo, Button::new(tr("Redo"))).on_hover_text(tr("Redo catalog edit")).clicked() {
+            act(app, "catalog.redo", json!({}));
+            app.database.editor = None;
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        if !editable {
+            ui.label(RichText::new(tr("This catalog is read-only: duplicate it to change it.")).color(muted));
+        }
+        ui.label(tr("New catalog id"));
+        ui.add(TextEdit::singleline(&mut app.database.new_id).desired_width(140.0).id_salt("database-new-id"));
+        let new_id = app.database.new_id.trim().to_string();
+        if ui.add_enabled(!new_id.is_empty(), Button::new(tr("Duplicate catalog"))).clicked()
+            && act(app, "catalog.duplicate", json!({"id": current, "new_id": new_id}))
+        {
+            app.database.catalog = Some(new_id);
+            app.database.new_id.clear();
+            app.database.editor = None;
+        }
+    });
+}
+
+/// The table's grid and the form of the record being edited.
+fn body(app: &mut FrameApp, ui: &mut egui::Ui, v: &Value, muted: egui::Color32) {
+    let t = app.database.table();
+    let editable = v["editable"].as_bool().unwrap_or(false);
+    let columns: Vec<&str> = v["columns"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let rows = v["rows"].as_array().cloned().unwrap_or_default();
+    let records = v["records"].as_array().cloned().unwrap_or_default();
+    ui.horizontal_wrapped(|ui| {
+        ui.heading(table_label(t));
+        if t.in_series() {
+            let series: Vec<String> =
+                v["seriesList"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            let current = app.database.series.clone().unwrap_or_default();
+            ui.label(tr("Series"));
+            craft_ui::ComboBox::from_id_salt("database-series").selected_text(current.as_str()).width(160.0).show_ui(ui, |ui| {
+                for s in &series {
+                    if ui.selectable_label(*s == current, s.as_str()).clicked() {
+                        app.database.series = Some(s.clone());
+                        app.database.editor = None;
+                    }
+                }
+            });
+        }
+        ui.label(tr("Filter"));
+        ui.add(TextEdit::singleline(&mut app.database.filter).desired_width(160.0).id_salt("database-filter"));
+        if editable && ui.button(tr("Add")).clicked() {
+            app.database.editor = Some(editor(t, None, &t.template("")));
+        }
+    });
+    let needle = app.database.filter.trim().to_lowercase();
+    let shown: Vec<usize> = (0..rows.len())
+        .filter(|i| needle.is_empty() || rows[*i].as_array().is_some_and(|r| r.iter().any(|c| cell_text(c).to_lowercase().contains(&needle))))
+        .collect();
+    ui.label(RichText::new(trf("{n} of {total} records", &[("n", &shown.len()), ("total", &rows.len())])).color(muted));
+    let widths: Vec<f32> = columns.iter().map(|c| if matches!(*c, "code" | "name" | "description") { 150.0 } else { 96.0 }).collect();
+    let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+    let selected = app.database.editor.as_ref().and_then(|e| e.code.clone());
+    let editor_h = if app.database.editor.is_some() { 230.0 } else { 0.0 };
+    let mut clicked = None;
+    ScrollArea::horizontal().id_salt("database-grid-h").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (c, w) in columns.iter().zip(&widths) {
+                ui.add_sized([*w, row_h], Label::new(RichText::new(column(c)).strong().color(muted)).truncate());
+            }
+        });
+        let height = (ui.available_height() - editor_h).max(row_h * 4.0);
+        ScrollArea::vertical().id_salt("database-grid-v").max_height(height).auto_shrink([false, true]).show_rows(
+            ui,
+            row_h,
+            shown.len(),
+            |ui, range| {
+                for i in range {
+                    let Some(row) = shown.get(i).and_then(|r| rows.get(*r)).and_then(Value::as_array) else { continue };
+                    let code = row.first().map(cell_text).unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        for (j, ((c, w), name)) in row.iter().zip(&widths).zip(&columns).enumerate() {
+                            let chosen = t.choices.iter().any(|(k, _)| k == name);
+                            let text = if chosen { crate::forms::choice_label(&cell_text(c), "") } else { cell_text(c) };
+                            let r = if j == 0 {
+                                ui.add_sized([*w, row_h], Button::selectable(selected.as_deref() == Some(code.as_str()), text.as_str()).truncate())
+                            } else {
+                                ui.add_sized([*w, row_h], Label::new(text.as_str()).truncate().sense(egui::Sense::click()))
+                            };
+                            if r.clicked() {
+                                clicked = shown.get(i).copied();
+                            }
+                        }
+                    });
+                }
+            },
+        );
+    });
+    if let Some(i) = clicked
+        && let Some(rec) = records.get(i)
+    {
+        let code = rec.get("code").and_then(Value::as_str).unwrap_or_default().to_string();
+        app.database.editor = Some(editor(t, Some(code), rec));
+    }
+    if app.database.editor.is_some() {
+        ui.separator();
+        edit_form(app, ui, editable);
+    }
+}
+
+/// The form of the record being edited, with Save, Delete and Close.
+fn edit_form(app: &mut FrameApp, ui: &mut egui::Ui, editable: bool) {
+    let Some(mut ed) = app.database.editor.take() else { return };
+    let title = match &ed.code {
+        Some(c) => trf("Record {code}", &[("code", c)]),
+        None => tr("New record").to_string(),
+    };
+    ui.strong(title);
+    let mut action = app.database.pending.take();
+    ScrollArea::vertical().id_salt("database-form").max_height(170.0).show(ui, |ui| {
+        egui::Grid::new(("database-form-grid", app.database.table)).num_columns(4).spacing([12.0, 4.0]).show(ui, |ui| {
+            for (i, f) in ed.fields.iter_mut().enumerate() {
+                ui.label(column(&f.name));
+                ui.add_enabled_ui(editable, |ui| field(ui, f));
+                if i % 2 == 1 {
+                    ui.end_row();
+                }
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        if editable && ui.button(tr("Save")).clicked() {
+            action = Some("save");
+        }
+        if editable && ed.code.is_some() && ui.button(tr("Delete")).clicked() {
+            action = Some("delete");
+        }
+        if ui.button(tr("Close")).clicked() {
+            action = Some("close");
+        }
+    });
+    let t = app.database.table();
+    let mut base = Map::new();
+    base.insert("catalog".into(), json!(app.database.catalog.clone().unwrap_or_default()));
+    base.insert("table".into(), json!(t.key));
+    if t.in_series()
+        && let Some(s) = &app.database.series
+    {
+        base.insert("series".into(), json!(s));
+    }
+    match action {
+        Some("close") => return,
+        Some("delete") => {
+            let mut p = base;
+            p.insert("code".into(), json!(ed.code.clone().unwrap_or_default()));
+            if act(app, "catalog.deleteRecord", Value::Object(p)) {
+                return;
+            }
+        }
+        Some("save") => match record_of(&ed) {
+            Err(e) => app.database.error = Some(e),
+            Ok(rec) => {
+                let new_code = rec.get("code").and_then(Value::as_str).unwrap_or_default().to_string();
+                let mut p = base;
+                let id = match &ed.code {
+                    Some(code) => {
+                        p.insert("code".into(), json!(code));
+                        p.insert("fields".into(), Value::Object(rec));
+                        "catalog.setRecord"
+                    }
+                    None => {
+                        p.insert("record".into(), Value::Object(rec));
+                        "catalog.addRecord"
+                    }
+                };
+                if act(app, id, Value::Object(p)) {
+                    ed.code = Some(new_code);
+                }
+            }
+        },
+        _ => {}
+    }
+    app.database.editor = Some(ed);
+}
+
+fn field(ui: &mut egui::Ui, f: &mut EditField) {
+    const WIDTH: f32 = 220.0;
+    match f.kind {
+        FieldKind::Text | FieldKind::Number | FieldKind::Json => {
+            // Sized, not just a desired width: a grid cell would squeeze it to the last frame's.
+            let h = ui.spacing().interact_size.y;
+            ui.add_sized([WIDTH, h], TextEdit::singleline(&mut f.value).id_salt(("database-field", f.name.as_str())));
+        }
+        FieldKind::Switch => {
+            let mut on = f.value == "true";
+            if ui.checkbox(&mut on, "").changed() {
+                f.value = on.to_string();
+            }
+        }
+        FieldKind::Choice(options) => {
+            let shown = crate::forms::choice_label(&f.value, "");
+            craft_ui::ComboBox::from_id_salt(("database-choice", f.name.as_str())).selected_text(shown).width(WIDTH).show_ui(ui, |ui| {
+                for o in options {
+                    if ui.selectable_label(f.value == *o, crate::forms::choice_label(o, "")).clicked() {
+                        f.value = (*o).to_string();
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "database_tests.rs"]
+mod tests;

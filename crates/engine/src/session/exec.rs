@@ -24,6 +24,11 @@ impl Session {
         match &result {
             Ok(_) => {
                 self.after_command(spec, before);
+                // A command that changed the catalogs (an import, a record edit) is a catalog
+                // undo step, unless it was a catalog undo or redo itself.
+                if !matches!(id, "catalog.undo" | "catalog.redo") && !crate::cmd::database::same_catalogs(&catalogs, &self.catalogs) {
+                    self.catalog_history.push(catalogs);
+                }
                 if spec.history && id != "edit.repeat" {
                     self.last_command = Some((id.to_string(), params.clone()));
                 }

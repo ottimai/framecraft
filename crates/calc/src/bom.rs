@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{Applies, Catalog, Measure, Profile, Role, Unit};
+use framecraft_catalog::{Applies, Catalog, Measure, Profile, Role, Series, Unit};
 use framecraft_doc::{CellPath, Edge, Opening, Position};
 use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, joint_angle, member_outline};
 use serde::Serialize;
@@ -236,6 +236,25 @@ fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, l
 }
 
 /// Members, cuts, glass, accessories and Uw of `position` built from `catalog`.
+/// The frame transmittance Uf of a position: the series' own, unless the catalog lists a Uf for
+/// any of its profiles. Then each frame, sash and divider member counts by its visible area (face
+/// × length), at its profile's listed Uf or else the series'.
+fn frame_uf(members: &[Member], series: &Series, catalog: &Catalog) -> f64 {
+    if catalog.profile_thermal.is_empty() {
+        return series.uf;
+    }
+    let (mut area, mut sum) = (0.0, 0.0);
+    for m in members.iter().filter(|m| m.role != Role::Bead) {
+        let Ok(p) = series.profile(&m.profile) else { continue };
+        let a = p.face * m.length;
+        if a.is_finite() && a > 0.0 {
+            area += a;
+            sum += a * catalog.profile_uf(&m.profile).unwrap_or(series.uf);
+        }
+    }
+    if area > 0.0 { sum / area } else { series.uf }
+}
+
 pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     framecraft_doc::validate_position(position)?;
     let series = catalog.series(&position.series)?;
@@ -321,7 +340,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         if code.is_empty() {
             return Err(CalcError::Invalid(format!("{name} has no glass and series {} has no default glass", series.code)));
         }
-        let glass = catalog.glass(code)?;
+        let glass = catalog.infill(code)?;
         let opening = r.light.opening;
         let (sash_rect, visible, pane) = if opening.has_sash() {
             let so = grow(rect, Sides::all(sash.overlap));
@@ -391,6 +410,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         lights.push(LightCalc { path: r.path.clone(), opening, rect, sash: sash_rect, visible, glass: glass.code.clone(), pane, bead });
     }
     kit_items.insert(0, (Applies::Frame, Measures::of(outer, glass_perimeter)));
+    thermal.uf = frame_uf(&members, series, catalog);
     thermal.af = (thermal.area - thermal.ag).max(0.0);
     thermal.ug = if thermal.ag > 0.0 { ag_ug / thermal.ag } else { 0.0 };
     thermal.psi = if thermal.lg > 0.0 { lg_psi / thermal.lg } else { 0.0 };
@@ -430,7 +450,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
 
     let mut glass_lines = Vec::with_capacity(panes.len());
     for ((code, w, h), n) in panes {
-        let g = catalog.glass(&code)?;
+        let g = catalog.infill(&code)?;
         let (width, height) = (w as f64 / 10.0, h as f64 / 10.0);
         let count = n.saturating_mul(qty);
         let area = width * height / 1e6;
@@ -455,11 +475,18 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             if n <= 0.0 {
                 continue;
             }
-            let a = catalog.accessory(&rule.accessory)?;
-            if let Some(line) = accessories.iter_mut().find(|l| l.code == a.code) {
-                line.qty += n;
-            } else {
-                accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: n, price: 0.0 });
+            // A rule names an accessory, or a kit of them.
+            let items: Vec<(&str, f64)> = match catalog.kit(&rule.accessory) {
+                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.qty)).collect(),
+                Err(_) => vec![(rule.accessory.as_str(), n)],
+            };
+            for (code, n) in items.into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {
+                let a = catalog.accessory(code)?;
+                if let Some(line) = accessories.iter_mut().find(|l| l.code == a.code) {
+                    line.qty += n;
+                } else {
+                    accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: n, price: 0.0 });
+                }
             }
         }
     }

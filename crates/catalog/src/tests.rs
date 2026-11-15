@@ -78,3 +78,47 @@ fn quantity_rules() {
     assert_eq!(Qty::Steps { of: Measure::Width, steps: vec![] }.eval(m), 0.0);
     assert_eq!(Qty::Metres { of: Measure::Width, factor: 1.0 }.eval(|_| f64::NAN), 0.0);
 }
+
+#[test]
+fn the_other_tables_check_their_references() {
+    let base = demo70().unwrap();
+    assert_eq!(base.panel("P24").unwrap().thickness, 24.0);
+    assert_eq!(base.infill("P24").unwrap().ug, 0.9);
+    assert_eq!(base.kit("K-TT").unwrap().items.len(), 2);
+    assert_eq!(base.estimate_config("C-INS").unwrap().expenses, ["E-TRN", "E-DSP"]);
+    assert!(base.infill("NOPE").is_err());
+
+    let broken: [fn(&mut Catalog); 9] = [
+        |c| c.colours[0].treatment = "NOPE".into(),
+        |c| c.kits[0].items[0].accessory = "NOPE".into(),
+        |c| c.panels[0].code = "G24".into(),
+        |c| c.kits[0].code = "A-HDL".into(),
+        |c| c.estimate_configs[0].labour.push("NOPE".into()),
+        |c| c.estimate_configs[1].expenses.push("NOPE".into()),
+        |c| c.ce_certificates[0].series = "NOPE".into(),
+        |c| c.labour[0].rate_h = f64::NAN,
+        |c| c.estimate_configs[0].commission_pct = 95.0,
+    ];
+    for (i, f) in broken.iter().enumerate() {
+        let mut c = base.clone();
+        f(&mut c);
+        assert!(c.validate().is_err(), "case {i}");
+    }
+    let mut c = base.clone();
+    c.profile_thermal.push(super::ProfileThermal { code: "NOPE".into(), description: String::new(), uf: 1.0 });
+    assert!(c.validate().is_err());
+    let mut c = base.clone();
+    c.glass_thermal.push(super::GlassThermal { code: "P24".into(), description: String::new(), ug: 0.7, psi: 0.0 });
+    c.validate().unwrap();
+    assert_eq!(c.infill("P24").unwrap().ug, 0.7);
+}
+
+#[test]
+fn a_catalog_without_the_other_tables_still_loads() {
+    let text = "id = \"x\"\nname = \"X\"\n";
+    let c = Catalog::from_toml(text).unwrap();
+    assert!(c.panels.is_empty() && c.ce_certificates.is_empty());
+    assert_eq!(c.currency, "EUR");
+    // Empty tables are not written.
+    assert!(!c.to_toml().unwrap().contains("panels"));
+}

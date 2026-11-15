@@ -171,6 +171,12 @@ pub struct Session {
     pub(crate) group_depth: usize,
     /// Jobs closed inside a group, which a failed group opens again.
     pub(crate) closed_in_group: Vec<DocState>,
+    /// The catalogs as they were before each catalog edit, for `catalog.undo`.
+    pub catalog_history: crate::cmd::database::CatalogHistory,
+    /// The company's CE marking details (`ce.setup`); the desktop app saves them.
+    pub ce: crate::cmd::database::CeSetup,
+    /// The application options (`app.options`); the desktop app saves them.
+    pub options: crate::cmd::app::AppOptions,
 }
 
 impl Default for Session {
@@ -187,16 +193,7 @@ pub fn demo_catalog() -> Arc<Catalog> {
         Ok(c) => Arc::new(c),
         Err(e) => {
             log::error!("the bundled demo catalog does not load: {e}");
-            Arc::new(Catalog {
-                id: "demo".into(),
-                name: "FrameCraft demo catalog (failed to load)".into(),
-                maker: String::new(),
-                currency: "EUR".into(),
-                series: Vec::new(),
-                glass: Vec::new(),
-                colours: Vec::new(),
-                accessories: Vec::new(),
-            })
+            Arc::new(Catalog { id: "demo".into(), name: "FrameCraft demo catalog (failed to load)".into(), ..Catalog::default() })
         }
     })
     .clone()
@@ -225,6 +222,9 @@ impl Session {
             next_uid: 1,
             group_depth: 0,
             closed_in_group: Vec::new(),
+            catalog_history: Default::default(),
+            ce: Default::default(),
+            options: Default::default(),
         }
     }
 

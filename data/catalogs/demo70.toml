@@ -289,3 +289,89 @@ code = "A-GSW"
 description = "Sash weather gasket"
 unit = "metre"
 price = 1.10
+
+# The tables below are examples of the other archives; none is used by the demo series' rules or
+# colours, so they change no calculation until a job or a record names them.
+
+[[panels]]
+code = "P24"
+description = "Insulated sandwich panel, 24 mm"
+thickness = 24.0
+price_m2 = 45.00
+kg_m2 = 9.5
+ug = 0.9
+
+[[treatments]]
+code = "T-PWD"
+name = "Polyester powder coating"
+price_kg = 0.40
+
+[[treatments]]
+code = "T-ANO"
+name = "Anodising, 15 micron"
+price_kg = 0.65
+
+[[kits]]
+code = "K-TT"
+description = "Tilt-turn hardware set"
+items = [{ accessory = "A-TTG", qty = 1.0 }, { accessory = "A-HDL", qty = 1.0 }]
+
+[[labour]]
+code = "L-CUT"
+description = "Cutting, one operator"
+phase = "cutting"
+rate_h = 28.00
+
+[[labour]]
+code = "L-ASM"
+description = "Assembly, two fitters"
+phase = "assembly"
+rate_h = 52.00
+
+[[labour]]
+code = "L-INS"
+description = "Installation on site"
+phase = "installation"
+rate_h = 38.00
+
+[[expenses]]
+code = "E-TRN"
+description = "Transport to site"
+amount = 120.00
+basis = "job"
+
+[[expenses]]
+code = "E-DSP"
+description = "Removal and disposal of old windows"
+amount = 25.00
+basis = "piece"
+
+[[estimate_configs]]
+code = "C-STD"
+description = "Supply only"
+waste_pct = 10.0
+general_pct = 15.0
+profit_pct = 30.0
+vat_pct = 22.0
+labour = ["L-CUT", "L-ASM"]
+
+[[estimate_configs]]
+code = "C-INS"
+description = "Supply and installation"
+waste_pct = 10.0
+general_pct = 18.0
+profit_pct = 25.0
+vat_pct = 10.0
+labour = ["L-CUT", "L-ASM", "L-INS"]
+expenses = ["E-TRN", "E-DSP"]
+
+[[ce_certificates]]
+code = "CE-D70"
+description = "Demo 70 casement, initial type test"
+series = "D70"
+air = "4"
+water = "7A"
+wind = "C4"
+acoustic_db = 38.0
+body = "Example test laboratory"
+report = "DEMO-0001"

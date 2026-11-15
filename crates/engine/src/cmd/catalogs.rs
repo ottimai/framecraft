@@ -156,8 +156,13 @@ fn use_catalog(s: &mut Session, p: &Value) -> Result<Value> {
                 missing.push(format!("position {}: {what} `{code}`", pos.code));
             }
         }
-        if !pos.glass.is_empty() && catalog.glass(&pos.glass).is_err() {
+        if !pos.glass.is_empty() && catalog.infill(&pos.glass).is_err() {
             missing.push(format!("position {}: glass `{}`", pos.code, pos.glass));
+        }
+    }
+    for code in &s.job()?.expenses {
+        if catalog.expense(code).is_err() {
+            missing.push(format!("expense `{code}`"));
         }
     }
     if missing.len() > MAX_LISTED {

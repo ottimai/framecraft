@@ -310,6 +310,7 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         ("Fittings", c.fittings),
         ("Gaskets", c.gaskets),
         ("Labour", c.labour),
+        ("Expenses", c.expenses),
     ] {
         t.row(vec![tr(k).into(), money(v)]);
     }

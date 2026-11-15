@@ -11,7 +11,11 @@ use framecraft_geom::{Joint, check_mm, check_range, limits};
 use serde::{Deserialize, Serialize};
 
 mod demo;
+mod tables;
 pub use demo::{DEMO70_TOML, demo70};
+pub use tables::{
+    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitItem, LabourRate, Panel, Phase, ProfileThermal, Treatment,
+};
 
 /// Why a catalog cannot be used.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -176,6 +180,9 @@ pub struct Colour {
     /// The surface treatment's cost per kg of profile.
     #[serde(default)]
     pub price_kg: f64,
+    /// The [`Treatment`] the colour is made with (its price per kg adds to `price_kg`); empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub treatment: String,
 }
 
 fn default_rgb() -> [u8; 3] {
@@ -314,6 +321,7 @@ impl Qty {
 #[serde(deny_unknown_fields)]
 pub struct KitRule {
     pub applies: Applies,
+    /// An accessory's code, or a [`Kit`]'s: then every item of the kit, `qty` times.
     pub accessory: String,
     pub qty: Qty,
 }
@@ -394,6 +402,48 @@ pub struct Catalog {
     pub colours: Vec<Colour>,
     #[serde(default)]
     pub accessories: Vec<Accessory>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<Panel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub treatments: Vec<Treatment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kits: Vec<Kit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labour: Vec<LabourRate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expenses: Vec<Expense>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub estimate_configs: Vec<EstimateConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_thermal: Vec<ProfileThermal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub glass_thermal: Vec<GlassThermal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ce_certificates: Vec<CeCertificate>,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Catalog {
+            id: String::new(),
+            name: String::new(),
+            maker: String::new(),
+            currency: eur(),
+            series: Vec::new(),
+            glass: Vec::new(),
+            colours: Vec::new(),
+            accessories: Vec::new(),
+            panels: Vec::new(),
+            treatments: Vec::new(),
+            kits: Vec::new(),
+            labour: Vec::new(),
+            expenses: Vec::new(),
+            estimate_configs: Vec::new(),
+            profile_thermal: Vec::new(),
+            glass_thermal: Vec::new(),
+            ce_certificates: Vec::new(),
+        }
+    }
 }
 
 fn eur() -> String {
@@ -469,6 +519,76 @@ impl Catalog {
         self.accessories.iter().find(|a| a.code == code).ok_or_else(|| CatalogError::Missing { kind: "accessory", code: code.to_string() })
     }
 
+    pub fn panel(&self, code: &str) -> Result<&Panel, CatalogError> {
+        self.panels.iter().find(|p| p.code == code).ok_or_else(|| CatalogError::Missing { kind: "panel", code: code.to_string() })
+    }
+
+    pub fn treatment(&self, code: &str) -> Result<&Treatment, CatalogError> {
+        self.treatments.iter().find(|t| t.code == code).ok_or_else(|| CatalogError::Missing { kind: "surface treatment", code: code.to_string() })
+    }
+
+    pub fn kit(&self, code: &str) -> Result<&Kit, CatalogError> {
+        self.kits.iter().find(|k| k.code == code).ok_or_else(|| CatalogError::Missing { kind: "kit", code: code.to_string() })
+    }
+
+    pub fn labour_rate(&self, code: &str) -> Result<&LabourRate, CatalogError> {
+        self.labour.iter().find(|l| l.code == code).ok_or_else(|| CatalogError::Missing { kind: "labour cost", code: code.to_string() })
+    }
+
+    pub fn expense(&self, code: &str) -> Result<&Expense, CatalogError> {
+        self.expenses.iter().find(|e| e.code == code).ok_or_else(|| CatalogError::Missing { kind: "expense", code: code.to_string() })
+    }
+
+    pub fn estimate_config(&self, code: &str) -> Result<&EstimateConfig, CatalogError> {
+        self.estimate_configs
+            .iter()
+            .find(|e| e.code == code)
+            .ok_or_else(|| CatalogError::Missing { kind: "estimate configuration", code: code.to_string() })
+    }
+
+    /// What a light glazed with `code` takes: a glass type, else a panel as one (no edge loss, no
+    /// smallest area), with any [`GlassThermal`] row for the code in place of its own Ug and Ψg.
+    pub fn infill(&self, code: &str) -> Result<Glass, CatalogError> {
+        let mut g = match self.glass(code) {
+            Ok(g) => g.clone(),
+            Err(e) => match self.panel(code) {
+                Ok(p) => Glass {
+                    code: p.code.clone(),
+                    description: p.description.clone(),
+                    thickness: p.thickness,
+                    price_m2: p.price_m2,
+                    kg_m2: p.kg_m2,
+                    min_area_m2: 0.0,
+                    ug: p.ug,
+                    psi: 0.0,
+                },
+                Err(_) => return Err(e),
+            },
+        };
+        if let Some(t) = self.glass_thermal.iter().find(|t| t.code == code) {
+            g.ug = t.ug;
+            g.psi = t.psi;
+        }
+        Ok(g)
+    }
+
+    /// The surface treatment's cost per kg of a colour: its own price and its treatment's.
+    pub fn colour_price_kg(&self, code: &str) -> Result<f64, CatalogError> {
+        let c = self.colour(code)?;
+        let t = if c.treatment.is_empty() { 0.0 } else { self.treatment(&c.treatment)?.price_kg };
+        Ok(c.price_kg + t)
+    }
+
+    /// The frame transmittance listed for profile `code`, if any.
+    pub fn profile_uf(&self, code: &str) -> Option<f64> {
+        self.profile_thermal.iter().find(|t| t.code == code).map(|t| t.uf)
+    }
+
+    /// Whether any series has a profile `code`.
+    fn has_profile(&self, code: &str) -> bool {
+        self.series.iter().any(|s| s.profiles.iter().any(|p| p.code == code))
+    }
+
     /// Checks every number is finite and inside the limits, codes are unique and non-empty, and
     /// everything a series names exists.
     pub fn validate(&self) -> Result<(), CatalogError> {
@@ -498,14 +618,131 @@ impl Catalog {
             text("colour code", &c.code, true)?;
             text("colour name", &c.name, false)?;
             price(&format!("colour {} price", c.code), c.price_kg)?;
+            if !c.treatment.is_empty() {
+                self.treatment(&c.treatment)?;
+            }
         }
         for a in &self.accessories {
             text("accessory code", &a.code, true)?;
             text("accessory description", &a.description, false)?;
             price(&format!("accessory {} price", a.code), a.price)?;
         }
+        self.validate_tables()?;
         for s in &self.series {
             self.validate_series(s)?;
+        }
+        Ok(())
+    }
+
+    fn validate_tables(&self) -> Result<(), CatalogError> {
+        count("panels", self.panels.len())?;
+        count("surface treatments", self.treatments.len())?;
+        count("kits", self.kits.len())?;
+        count("labour costs", self.labour.len())?;
+        count("expenses", self.expenses.len())?;
+        count("estimate configurations", self.estimate_configs.len())?;
+        count("profile transmittances", self.profile_thermal.len())?;
+        count("glass transmittances", self.glass_thermal.len())?;
+        count("CE certificates", self.ce_certificates.len())?;
+        // A light names glass and panels alike.
+        unique("glass or panel", self.glass.iter().map(|g| g.code.as_str()).chain(self.panels.iter().map(|p| p.code.as_str())))?;
+        unique("surface treatment", self.treatments.iter().map(|t| t.code.as_str()))?;
+        // A kit rule names accessories and kits alike.
+        unique("accessory or kit", self.accessories.iter().map(|a| a.code.as_str()).chain(self.kits.iter().map(|k| k.code.as_str())))?;
+        unique("labour cost", self.labour.iter().map(|l| l.code.as_str()))?;
+        unique("expense", self.expenses.iter().map(|e| e.code.as_str()))?;
+        unique("estimate configuration", self.estimate_configs.iter().map(|e| e.code.as_str()))?;
+        unique("profile transmittance", self.profile_thermal.iter().map(|t| t.code.as_str()))?;
+        unique("glass transmittance", self.glass_thermal.iter().map(|t| t.code.as_str()))?;
+        unique("CE certificate", self.ce_certificates.iter().map(|c| c.code.as_str()))?;
+        for p in &self.panels {
+            text("panel code", &p.code, true)?;
+            text("panel description", &p.description, false)?;
+            check_mm(&format!("panel {} thickness", p.code), p.thickness)?;
+            price(&format!("panel {} price", p.code), p.price_m2)?;
+            price(&format!("panel {} weight", p.code), p.kg_m2)?;
+            check_range(&format!("panel {} Up", p.code), p.ug, 0.0, 100.0)?;
+        }
+        for t in &self.treatments {
+            text("surface treatment code", &t.code, true)?;
+            text("surface treatment name", &t.name, false)?;
+            price(&format!("surface treatment {} price", t.code), t.price_kg)?;
+        }
+        for k in &self.kits {
+            text("kit code", &k.code, true)?;
+            text("kit description", &k.description, false)?;
+            count("kit items", k.items.len())?;
+            for i in &k.items {
+                self.accessory(&i.accessory)?;
+                check_range(&format!("kit {} quantity", k.code), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
+            }
+        }
+        for l in &self.labour {
+            text("labour cost code", &l.code, true)?;
+            text("labour cost description", &l.description, false)?;
+            price(&format!("labour cost {} rate", l.code), l.rate_h)?;
+        }
+        for e in &self.expenses {
+            text("expense code", &e.code, true)?;
+            text("expense description", &e.description, false)?;
+            price(&format!("expense {} amount", e.code), e.amount)?;
+        }
+        for c in &self.estimate_configs {
+            text("estimate configuration code", &c.code, true)?;
+            text("estimate configuration description", &c.description, false)?;
+            let w = |what: &str| format!("estimate configuration {} {what}", c.code);
+            for (what, v, max) in [
+                ("waste", c.waste_pct, 1000.0),
+                ("overheads", c.general_pct, 1000.0),
+                ("profit", c.profit_pct, 1000.0),
+                ("commission", c.commission_pct, 90.0),
+                ("expenses", c.misc_pct, 1000.0),
+                ("discount", c.discount_pct, 100.0),
+                ("tax", c.vat_pct, 1000.0),
+            ] {
+                check_range(&w(what), v, 0.0, max)?;
+            }
+            count("labour costs", c.labour.len())?;
+            count("expenses", c.expenses.len())?;
+            for code in &c.labour {
+                self.labour_rate(code)?;
+            }
+            for code in &c.expenses {
+                self.expense(code)?;
+            }
+        }
+        for t in &self.profile_thermal {
+            text("profile transmittance description", &t.description, false)?;
+            if !self.has_profile(&t.code) {
+                return Err(CatalogError::Missing { kind: "profile", code: t.code.clone() });
+            }
+            check_range(&format!("profile {} Uf", t.code), t.uf, 0.0, 100.0)?;
+        }
+        for t in &self.glass_thermal {
+            text("glass transmittance description", &t.description, false)?;
+            if self.glass(&t.code).is_err() && self.panel(&t.code).is_err() {
+                return Err(CatalogError::Missing { kind: "glass or panel", code: t.code.clone() });
+            }
+            check_range(&format!("glass {} Ug", t.code), t.ug, 0.0, 100.0)?;
+            check_range(&format!("glass {} psi", t.code), t.psi, 0.0, 100.0)?;
+        }
+        for c in &self.ce_certificates {
+            text("CE certificate code", &c.code, true)?;
+            for (what, v) in [
+                ("description", &c.description),
+                ("standard", &c.standard),
+                ("air permeability", &c.air),
+                ("watertightness", &c.water),
+                ("wind resistance", &c.wind),
+                ("notified body", &c.body),
+                ("report", &c.report),
+            ] {
+                text(&format!("CE certificate {} {what}", c.code), v, false)?;
+            }
+            if !c.series.is_empty() {
+                self.series(&c.series)?;
+            }
+            check_range(&format!("CE certificate {} sound reduction", c.code), c.acoustic_db, 0.0, 100.0)?;
         }
         Ok(())
     }
@@ -572,7 +809,9 @@ impl Catalog {
             }
         }
         for k in &s.kits {
-            self.accessory(&k.accessory)?;
+            if self.kit(&k.accessory).is_err() {
+                self.accessory(&k.accessory)?;
+            }
             match &k.qty {
                 Qty::Each { n } => {
                     check_range("kit quantity", *n, 0.0, f64::from(limits::MAX_QTY))?;

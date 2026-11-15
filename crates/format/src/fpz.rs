@@ -148,8 +148,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     if id.is_empty() {
         id = "imported".into();
     }
-    let catalog =
-        Catalog { id, name: title, maker: brand, currency: "EUR".into(), series, glass: Vec::new(), colours: Vec::new(), accessories: Vec::new() };
+    let catalog = Catalog { id, name: title, maker: brand, series, ..Catalog::default() };
     catalog.validate()?;
     Ok(Import { catalog, report })
 }

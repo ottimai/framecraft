@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~70–135 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~46–88 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.a: Italian interface and printouts, with Italian number, money and date formats; `--lang`, View → Language, saved per user) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.e–h: the Database window edits every catalog table with undo; CE setup and app options saved per user) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -14,11 +14,11 @@ channel. This page is the one-page summary; agents choosing work start with
 
 | | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **27.5%** (36 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
-| Feature breadth | **~30%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~20%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~70–135 h** one agent | estimated |
-| Remaining to full parity | **~350–690 h** one agent | estimated |
+| Menu/command breadth | **38.9%** (51 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
+| Feature breadth | **~35%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
+| Ready for real work | **~25%** | estimated, same doc (dimension weights and scores) |
+| Remaining to alpha | **~46–88 h** one agent | estimated |
+| Remaining to full parity | **~320–630 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -31,21 +31,20 @@ hardware-key check without a licence, so nothing of it can be observed.
 series, design rectangular windows from fixed lights and hinged sashes, keep them in a job,
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
-series. A real supplier's series does not import with its prices and accessories, a series can't
-be edited in the app, and doors are missing. The main window has been compared side by side with
+series. A catalog's tables are edited in the Database window. A real supplier's series does not
+import with its prices and accessories, and doors are missing. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 30–60 h), database editing (gap 2, 25–45 h), the comparison with the manuals (gap 3, 4–8 h) and
-doors (part of gap 5, 12–20 h).
+1, 30–60 h), the comparison with the manuals (gap 3, 4–8 h) and doors (part of gap 5, 12–20 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
-| Features (depth) | 25% | 281–535 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
+| Features (depth) | 28% | 245–475 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
 | Supplier data | 10% | 30–60 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#18-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
@@ -57,15 +56,15 @@ doors (part of gap 5, 12–20 h).
 
 | Area | Ready | Hours | Gaps |
 |---|---|---|---|
-| Catalogs and the database | 25% | 55–105 | 1, 2 |
+| Catalogs and the database | 45% | 34–68 | 1, 2 |
 | Style designer | 25% | 75–140 | 4, 5, 6 |
 | Jobs | 50% | 10–20 | 7 |
 | Calculation | 45% | 15–30 | 10 |
 | Bar optimisation | 55% | part of 13 | 13 |
-| Estimate | 25% | 20–35 | 8 |
+| Estimate | 30% | 15–28 | 8 |
 | Printouts | 25% | 15–25 | 9 |
-| Thermal transmittance | 30% | 6–10 | 11 |
-| CE marking and quality | 0% | 15–30 | 12 |
+| Thermal transmittance | 35% | 4–7 | 11 |
+| CE marking and quality | 10% | 12–24 | 12 |
 | Production and machining | 5% | 40–80 | 13 |
 | Facade module | 0% | 60–120 | 17 |
 
@@ -77,13 +76,18 @@ localization and units (15, 16) and interaction fidelity (18).
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 1. Supplier catalogs: the rest of the `.fpz` data (prices, accessories, glass, defaults): 30–60 h.
-2. Database editing in the UI: 25–45 h.
-3. Doors: threshold, bottom rail, door leaf: 12–20 h.
-4. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
+2. Doors: threshold, bottom rail, door leaf: 12–20 h.
+3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-15** · M1.e–h: the Database window. Every Database menu item opens it on its table
+  (series, profiles, fittings, glass, panels, colours, surface treatments, kits, estimate presets,
+  labour, expenses, profile and glass thermal data, CE certificates); records are added, edited
+  and deleted with undo, and the read-only demo is duplicated first. Labour, expenses, kits,
+  panels and treatments feed the calculation; CE setup and the app options are saved per user.
+  Driven in Italian in the VM.
 - **2026-11-15** · M1.8: at the owner's decision the incumbent was then installed in the VM.
   Without a licence it stops at its first screen, a message that the hardware key is missing, and
   exits; its offer tool exits at once too. Nothing past that can be observed, so the grades still
@@ -114,5 +118,6 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-15: M1.e–h, the Database window; alpha 46–88 h.
 - 2026-11-15: M1.8, the side-by-side with the manuals' screenshots; alpha 70–135 h.
 - 2026-11-15: first roadmap, after milestone 1.

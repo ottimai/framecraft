@@ -96,6 +96,19 @@ JOB.framecraft` saves the result.
 framecraft-cli run window.jsonl --out window.framecraft
 ```
 
+### Editing a catalog
+
+The Database window's edits are commands too, so a script can change a catalog. The bundled demo
+is read-only: duplicate it first. Catalog edits have their own undo (`catalog.undo`), separate
+from the job's, and a script that fails is rolled back as a whole.
+
+```jsonl
+{"command": "catalog.duplicate", "params": {"new_id": "shop", "name": "Shop price list"}}
+{"command": "catalog.setRecord", "params": {"catalog": "shop", "table": "glass", "code": "G24", "fields": {"price_m2": 52.8}}}
+{"command": "catalog.addRecord", "params": {"catalog": "shop", "table": "labour", "record": {"code": "L-GLZ", "description": "Glazing", "phase": "assembly", "rate_h": 34}}}
+{"command": "catalog.use", "params": {"id": "shop"}}
+```
+
 ## commands
 
 Lists every command with its label, default shortcut, parameters and an `*` for the undoable ones.

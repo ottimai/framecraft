@@ -36,7 +36,11 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Mullion, transom | Mullion, transom | `style.addMullion`, `style.addTransom` | Cases of FrameCraft's general `style.split` |
 | Swing casement | Casement (side-hung), tilt-turn, hopper, awning | `style.setOpening` | One command sets any opening kind |
 | Fitting, kit | Accessory, kit rule | `catalog::Accessory`, `catalog::KitRule` | A kit rule decides which accessories an opening takes |
-| Surface treatment / colour | Colour | `catalog::Colour` | |
+| Colour | Colour | `catalog::Colour` | A colour may name the surface treatment it takes |
+| Surface treatment | Surface treatment | `catalog::Treatment`, `database.treatments` | Priced per kilogram or square metre |
+| Database tables (Profiles, Fittings, Glasses, Panels, Colours, Kits, Labour costs, Misc. expenses, Estimate configurations, Profile and Glass thermal transmittance, CE Certificates) | The same names, as tables of the Database window | `database.*`, `catalog.addRecord`, `catalog.setRecord`, `catalog.deleteRecord` | The Italian interface calls the window *Archivi tecnici*. Fittings are stored as `accessories`, estimate configurations as `estimate_configs` |
+| Estimate configuration | Estimate preset | `job.applyEstimateConfig` | Copies scrap, overheads, margin, commission, discount, VAT, labour and expenses into the job's pricing |
+| CE marking setup | CE setup | `ce.setup` | Saved per user, not in the catalog |
 | Calculate (F9) | Calculate (F9) | `calc.calculate` | Same shortcut |
 | Optimize | Optimize (the bar plan) | `calc.optimize` | |
 | Thermal transmittance (Thermal T.) | Thermal transmittance, Uw | `calc.thermal` | By the area method |
@@ -51,4 +55,4 @@ These are not in the incumbent's menus, and `OWN` in the catalog leaves them out
 count: Save job as (`file.saveAs`), Undo, Redo and Repeat (`edit.*`), Split, Merge and Part size
 (`style.split`, `style.merge`, `style.setPartSize`), the list of open jobs (`file.list`,
 `file.activate`), the item and style details (`position.info`, `style.info`), Calculate item
-(`calc.position`) and the batch command (`command.batch`).
+(`calc.position`), the batch command (`command.batch`), and the Database window's own actions: duplicate a catalog and undo or redo a catalog edit (`catalog.duplicate`, `catalog.undo`, `catalog.redo`).

@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (gap 3 is now the comparison with the manuals' screenshots and examples, since the incumbent's licence rules out running it; the main-window findings added to gap 18) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.e–h: the Database window edits every catalog table with undo, so gap 2 shrinks to its leftovers; labour, expenses, thermal and CE tables noted in gaps 8, 11 and 12) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -15,17 +15,17 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings and their data only, not prices, accessories, glass or defaults (**alpha blocker**) | Supplier data | 30–60 | [architecture](architecture.md#files-and-data) |
-| 2 | No database editing in the UI: series, profiles, glass, accessories, kit rules and prices are edited as TOML (**alpha blocker**) | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 2 | Database window leftovers: no section preview, no column sort, no price lists by customer | Feature | 4–8 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 3 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 4 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 7 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
-| 8 | Estimate depth: price lists, the customer offer, revisions, alternatives, labour and expense tables | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 8 | Estimate depth: price lists, the customer offer, revisions, alternatives | Feature | 15–28 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 9 | Printouts: 5 of about 20; no preview, printer setup or company header, and page numbers restart in each printout | Feature | 15–25 | [cli](cli.md#export) |
 | 10 | Calculation depth: optional groups, fitting parameters, per-area quantities | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 11 | Thermal: Uw only, no thermal printouts or thermal data in the catalog | Feature | 6–10 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 12 | CE marking and factory production control | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 11 | Thermal: Uw only, no thermal printouts | Feature | 4–7 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 12 | CE marking: declarations of performance and labels; factory production control | Feature | 12–24 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 13 | Production: machining, CNC output, lots, carts, the schedule, an offcut store kept between jobs | Feature | 40–80 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 14 | Platforms and stability: Linux and macOS never run, one short run on Windows 11 | Stability/platforms | 6–12 | [target-app-parity](target-app-parity.md#verified-behaviour) |
 | 15 | Two languages, English and Italian: no French, German or Spanish yet | Localization | 4–8 | [architecture](architecture.md#languages) |
@@ -33,7 +33,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 17 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 18 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~360–700 h. To alpha: gaps 1, 2, 3 and the door part of 5, ~70–135 h.
+Total ~320–630 h. To alpha: gaps 1, 3 and the door part of 5, ~46–88 h.
 
 ## Entries
 
@@ -48,12 +48,15 @@ write each finding down in our own words, test with synthetic archives only, and
 maps onto `catalog::Series`. The importer keeps running nothing an archive contains. Wide range:
 it depends on what the files hold.
 
-### 2. Database editing in the UI
+### 2. Database window leftovers
 
-The Database tab lists catalogs and imports them. Editing a series means editing its TOML. Needed:
-tables for profiles, glass, colours, accessories and kit rules, each cell edit a command
-(`database.*`) with undo, and the incumbent's Database menu items made live (1 of 16 today, see
-[`parity-checklist.md`](parity-checklist.md)).
+Every Database menu item opens the Database window on its table: series, profiles, fittings,
+glass, panels, colours, surface treatments, kits, estimate presets, labour, expenses, profile and
+glass thermal data and CE certificates. Records are added, edited and deleted through
+`catalog.addRecord`, `catalog.setRecord` and `catalog.deleteRecord`, with their own undo. The
+bundled demo is read-only and is duplicated first (`catalog.duplicate`). Missing: a drawing of
+the profile section next to its record, sorting by a column, and the price lists by customer that
+the incumbent keeps under Home (`catalog.priceLists`, `catalog.createPriceList`).
 
 ### 3. Comparison with the manuals
 
@@ -101,9 +104,10 @@ the incumbent shows the series' styles ([`feature-names.md`](feature-names.md)).
 
 ### 8. Estimate depth
 
-The cost cascade and its printout exist. Missing: price lists by customer, the offer document
-with its texts, revisions and alternatives inside one job, zero-cost items, and labour and
-expense tables that feed the cascade.
+The cost cascade and its printout exist. Labour rates, per-job expenses, kits, panels and
+surface treatments come from the catalog's tables, and an estimate preset fills the job's pricing
+in one step (`job.applyEstimateConfig`). Missing: price lists by customer, the offer document with
+its texts, revisions and alternatives inside one job, and zero-cost items.
 
 ### 9. Printouts
 
@@ -118,13 +122,15 @@ switches on per item, fitting parameters asked at calculation time, and quantiti
 
 ### 11. Thermal
 
-Uw per item by the area method. Missing: the thermal printouts and per-profile thermal data in
-the catalog instead of series-wide values.
+Uw per item by the area method, with Uf per profile and Ug and Ψ per glass from the catalog's
+thermal tables when they are filled in. Missing: the thermal printouts.
 
 ### 12. CE marking and factory production control
 
-Nothing yet: CE setup per series, declarations of performance, labels, and the production control
-records the manuals describe.
+The company's CE setup (manufacturer, notified body, DoP numbering) is saved per user
+(`ce.setup`), and the catalog has a CE certificates table per series. Missing: the declarations of
+performance and labels printed from them, and the production control records the manuals
+describe.
 
 ### 13. Production
 

@@ -92,6 +92,15 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
             _ => f.p("out.pdf"),
         }),
         "id" if cmd.starts_with("catalog.") => json!("demo"),
+        // An editable copy the sweep's session makes (`uses_copy`).
+        "catalog" => json!("mine"),
+        "table" => json!("panels"),
+        "code" if cmd.starts_with("job.") => json!("C-STD"),
+        "code" => json!("P24"),
+        "record" => json!({"code": "P30", "thickness": 30}),
+        "fields" => json!({"price_m2": 50}),
+        "new_id" => json!("mine2"),
+        "codes" => json!(["E-TRN"]),
         "id" => json!(pos),
         "uid" => json!(1),
         "width" => json!(1200),
@@ -105,6 +114,11 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "commands" => json!([]),
         _ => return None,
     })
+}
+
+/// Whether the sweep gives command `cmd` an editable copy of the demo catalog, `mine`.
+fn uses_copy(cmd: &str) -> bool {
+    ["catalog.", "database.", "app.options"].iter().any(|p| cmd.starts_with(p))
 }
 
 /// No command panics on junk parameters, and one that fails leaves the jobs as they were.
@@ -179,6 +193,9 @@ fn every_command_survives_junk_params() {
             f.run(|| {
                 let pos = window(&mut s);
                 ex(&mut s, "style.addMullion", json!({"id": pos}));
+                if uses_copy(spec.id) {
+                    ex(&mut s, "catalog.duplicate", json!({"new_id": "mine"}));
+                }
                 if spec.id.starts_with("file.") {
                     ex(&mut s, "file.saveAs", json!({"path": f.p("job.framecraft")}));
                 }

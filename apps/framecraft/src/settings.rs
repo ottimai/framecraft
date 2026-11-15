@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use framecraft_engine::cmd::database::CeSetup;
 use framecraft_i18n::Lang;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +21,12 @@ pub struct Settings {
     /// `light` or `dark`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// The catalog new jobs start on (Options).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
+    /// The company's CE-marking details (CE setup).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ce: Option<CeSetup>,
 }
 
 /// The folder FrameCraft keeps its settings in, if the environment names one.

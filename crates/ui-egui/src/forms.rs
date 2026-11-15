@@ -24,6 +24,9 @@ pub const FORM_FIRST: &[&str] = &[
     "position.setTimes",
     "style.resize",
     "style.split",
+    "job.setExpenses",
+    "ce.setup",
+    "app.options",
 ];
 
 /// Parameter names whose value is a number.
@@ -54,6 +57,7 @@ pub const NUMBERS: &[&str] = &[
     "machiningRate",
     "assemblyRate",
     "installationRate",
+    "next_dop",
 ];
 
 /// Parameter names whose value is a yes or no.
@@ -245,7 +249,12 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
         ),
         "catalog" => Kind::Choice(catalogs(s)),
         "id" if cmd != "catalog.import" => Kind::Choice(catalogs(s)),
-        "commands" => Kind::Json,
+        "commands" | "record" | "fields" => Kind::Json,
+        "code" if cmd == "job.applyEstimateConfig" => Kind::Choice(
+            catalog
+                .map(|c| c.estimate_configs.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.description))).collect())
+                .unwrap_or_default(),
+        ),
         n if NUMBERS.contains(&n) => Kind::Number,
         n if SWITCHES.contains(&n) => Kind::Switch,
         _ => match choices_of(d.note) {
@@ -386,7 +395,17 @@ pub fn label(name: &str) -> &str {
         "label" => tr("Label"),
         "onError" => tr("On error"),
         "commands" => tr("Commands"),
-        "lang" => tr("Language"),
+        "lang" | "language" => tr("Language"),
+        "table" => tr("Table"),
+        "record" => tr("Record"),
+        "fields" => tr("Fields to change"),
+        "new_id" => tr("New catalog id"),
+        "codes" => tr("Expenses"),
+        "manufacturer" => tr("Manufacturer"),
+        "notified_body" => tr("Notified body"),
+        "dop_prefix" => tr("DoP number prefix"),
+        "next_dop" => tr("Next DoP number"),
+        "theme" => tr("Theme"),
         other => other,
     }
 }
@@ -420,6 +439,21 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
     };
     match cmd {
         "app.setLanguage" => Some(framecraft_i18n::current().code().into()),
+        "app.options" => match name {
+            "language" => Some(framecraft_i18n::current().code().into()),
+            "theme" => Some(s.options.theme.clone().unwrap_or_else(|| "light".into())),
+            "catalog" => s.options.catalog.clone().or_else(|| s.doc().ok().map(|d| d.catalog.id.clone())),
+            _ => None,
+        },
+        "ce.setup" => Some(match name {
+            "manufacturer" => s.ce.manufacturer.clone(),
+            "address" => s.ce.address.clone(),
+            "notified_body" => s.ce.notified_body.clone(),
+            "dop_prefix" => s.ce.dop_prefix.clone(),
+            "next_dop" => s.ce.next_dop.to_string(),
+            _ => return None,
+        }),
+        "job.setExpenses" if name == "codes" => job.map(|j| j.expenses.join(", ")),
         "position.add" => match name {
             "width" => Some("1200".into()),
             "height" => Some("1400".into()),

@@ -27,7 +27,10 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.new";
     let catalog = match opt_string(cmd, p, "catalog")? {
         Some(id) => s.catalog(&id)?,
-        None => s.doc().map(|d| d.catalog.clone()).unwrap_or_else(|_| s.catalogs.first().cloned().unwrap_or_else(crate::demo_catalog)),
+        None => match s.options.catalog.as_deref().and_then(|id| s.catalog(id).ok()) {
+            Some(c) => c,
+            None => s.doc().map(|d| d.catalog.clone()).unwrap_or_else(|_| s.catalogs.first().cloned().unwrap_or_else(crate::demo_catalog)),
+        },
     };
     let code = opt_string(cmd, p, "code")?.map(|c| c.trim().to_string()).unwrap_or_else(|| s.next_job_code());
     let job = Job::new(code, catalog.id.clone());

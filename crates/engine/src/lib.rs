@@ -27,4 +27,6 @@ pub use error::{EngineError, Result, bad};
 pub use session::{Doc, DocState, History, HistoryEntry, MAX_CATALOGS, MAX_DOCS, Selection, Session, UNDO_LIMIT, UiRequest, demo_catalog};
 
 #[cfg(test)]
+mod database_tests;
+#[cfg(test)]
 mod tests;

@@ -408,3 +408,85 @@ fn results_serialize() {
     assert_eq!(json["positions"][0]["bom"]["lights"][0]["path"], "0");
     assert_eq!(json["positions"][0]["bom"]["members"][0]["side"], "top");
 }
+
+#[test]
+fn a_colours_surface_treatment_adds_its_price() {
+    let mut c = cat();
+    c.colours.iter_mut().find(|c| c.code == "RAL9010").unwrap().treatment = "T-PWD".into();
+    c.validate().unwrap();
+    let calc = calc_job(&two_light_job(1), &c).unwrap();
+    assert_close(calc.positions[0].costs.profiles_treated, 17.33964 * (0.95 + 0.40));
+}
+
+#[test]
+fn a_panel_fills_a_light_like_glass() {
+    let mut job = two_light_job(1);
+    let id = job.positions.front().unwrap().id;
+    job.update_position(id, |pos| {
+        pos.glass = "P24".into();
+        Ok(())
+    })
+    .unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    assert_eq!(b.glass.len(), 2);
+    assert!(b.glass.iter().all(|g| g.code == "P24"));
+    assert_close(b.glass[0].price, 0.434 * 1.224 * 45.0);
+    assert_close(b.thermal.ug, 0.9);
+}
+
+#[test]
+fn a_kit_rule_adds_every_item_of_the_kit() {
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    c.validate().unwrap();
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    let acc = |code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    // The hinge rule's three steps now add three kits: a gear set and a handle each.
+    assert_close(acc("A-HNG"), 0.0);
+    assert_close(acc("A-TTG"), 3.0);
+    assert_close(acc("A-HDL"), 4.0);
+}
+
+#[test]
+fn listed_transmittances_override_the_series_and_glass() {
+    let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
+    let mut c = cat();
+    c.profile_thermal.push(framecraft_catalog::ProfileThermal { code: "D70-100".into(), description: String::new(), uf: 2.0 });
+    c.glass_thermal.push(framecraft_catalog::GlassThermal { code: "G24".into(), description: String::new(), ug: 0.9, psi: 0.03 });
+    c.validate().unwrap();
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    let t = &b.thermal;
+    // The frame is the largest part of the visible profile, so Uf falls well toward 2.0.
+    assert!(t.uf > 2.0 && t.uf < 2.8, "{}", t.uf);
+    assert_close(t.ug, 0.9);
+    assert_close(t.psi, 0.03);
+    assert!(t.uw < base.thermal.uw);
+    assert_close(t.uw, uw(t.ag, t.ug, t.af, t.uf, t.lg, t.psi));
+
+    // Every profile listed at the series' Uf: the same Uf.
+    let mut same = cat();
+    for p in &same.series[0].profiles.clone() {
+        same.profile_thermal.push(framecraft_catalog::ProfileThermal { code: p.code.clone(), description: String::new(), uf: 2.8 });
+    }
+    let b = bom(two_light_job(1).positions.front().unwrap(), &same).unwrap();
+    assert!(close(b.thermal.uf, 2.8, 1e-9));
+}
+
+#[test]
+fn job_expenses_are_shared_or_counted_per_window() {
+    let mut job = two_light_job(1);
+    job.add_position(window(1000.0, 1000.0, 3)).unwrap();
+    job.expenses = vec!["E-TRN".into(), "E-DSP".into()];
+    let calc = calc_job(&job, &cat()).unwrap();
+    assert!(calc.warnings.is_empty(), "{:?}", calc.warnings);
+    // 120 for the job over 4 windows; 25 per window.
+    assert_close(calc.positions[0].costs.expenses, 30.0 + 25.0);
+    assert_close(calc.positions[1].costs.expenses, 90.0 + 75.0);
+    assert_close(calc.costs.expenses, 220.0);
+
+    job.expenses = vec!["GONE".into()];
+    let calc = calc_job(&job, &cat()).unwrap();
+    assert_eq!(calc.costs.expenses, 0.0);
+    assert_eq!(calc.warnings.len(), 1);
+}

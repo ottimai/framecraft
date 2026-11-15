@@ -7,6 +7,7 @@
 
 pub mod canvas;
 pub mod control;
+pub mod database;
 pub mod errors;
 pub mod forms;
 pub mod i18n;
@@ -145,6 +146,8 @@ pub struct FrameApp {
     pub ui: UiState,
     /// The parameter form in front, if a command is waiting for its parameters.
     pub form: Option<forms::Form>,
+    /// The Database window (catalog tables).
+    pub database: database::DatabaseWindow,
     canvas: canvas::Cache,
     tables: tables::Cache,
     /// Control-channel requests waiting for the next frame.
@@ -176,6 +179,7 @@ impl FrameApp {
             automation_roots: None,
             ui: UiState::default(),
             form: None,
+            database: database::DatabaseWindow::default(),
             canvas: canvas::Cache::default(),
             tables: tables::Cache::default(),
             control_queue: VecDeque::new(),
@@ -202,6 +206,9 @@ impl FrameApp {
             Ok(v) => {
                 self.ui.status = trf("{command}: done", &[("command", &label)]);
                 self.ui.error = None;
+                if id == "app.options" {
+                    self.apply_options();
+                }
                 Ok(v)
             }
             Err(e) => {
@@ -231,11 +238,23 @@ impl FrameApp {
         if find_command(id).is_none() {
             return Err(format!("{id}: not implemented yet"));
         }
+        if self.database.open_on(id) {
+            return Ok(json!({"window": "database", "table": self.database.table}));
+        }
         if let Some(form) = forms::Form::for_command(id, &self.session) {
             self.form = Some(form);
             return Ok(json!({"form": id}));
         }
         self.run(id, json!({}))
+    }
+
+    /// Take on the theme `app.options` saved in the session.
+    pub fn apply_options(&mut self) {
+        match self.session.options.theme.as_deref() {
+            Some("dark") if !self.tokens.dark => self.tokens = theme::Tokens::dark(),
+            Some("light") if self.tokens.dark => self.tokens = theme::Tokens::light(),
+            _ => {}
+        }
     }
 
     /// Whether menu item `id` does anything yet.
@@ -303,6 +322,7 @@ impl FrameApp {
         }
         self.ui.panel_rects = rects;
         egui::CentralPanel::default().show(ui, |ui| canvas::show(self, ui));
+        database::show(self, &ctx);
         forms::show(self, &ctx);
         self.quit_dialog(&ctx);
         control::drain(self, &ctx);

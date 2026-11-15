@@ -33,6 +33,7 @@ mod settings_tests;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use framecraft_engine::Session;
+use framecraft_engine::cmd::database::CeSetup;
 use framecraft_engine::file_access::Roots;
 use framecraft_i18n::{Lang, tr};
 use framecraft_ui_egui::{Dialogs, FrameApp, theme};
@@ -80,21 +81,44 @@ struct App {
 struct Prefs {
     dir: Option<std::path::PathBuf>,
     settings: settings::Settings,
-    seen: (Lang, bool),
+    seen: Seen,
+}
+
+/// What the settings file was last told about.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Seen {
+    lang: Lang,
+    dark: bool,
+    /// The catalog new jobs start on (`app.options`).
+    catalog: Option<String>,
+    /// The CE-marking details (`ce.setup`).
+    ce: CeSetup,
+}
+
+impl Seen {
+    fn of(app: &FrameApp) -> Seen {
+        Seen { lang: framecraft_i18n::current(), dark: app.tokens.dark, catalog: app.session.options.catalog.clone(), ce: app.session.ce.clone() }
+    }
 }
 
 impl Prefs {
-    fn note(&mut self, lang: Lang, dark: bool) {
-        if self.seen == (lang, dark) {
+    fn note(&mut self, now: Seen) {
+        if self.seen == now {
             return;
         }
-        if self.seen.0 != lang {
-            self.settings.language = Some(lang.code().to_string());
+        if self.seen.lang != now.lang {
+            self.settings.language = Some(now.lang.code().to_string());
         }
-        if self.seen.1 != dark {
-            self.settings.theme = Some(if dark { "dark" } else { "light" }.to_string());
+        if self.seen.dark != now.dark {
+            self.settings.theme = Some(if now.dark { "dark" } else { "light" }.to_string());
         }
-        self.seen = (lang, dark);
+        if self.seen.catalog != now.catalog {
+            self.settings.catalog = now.catalog.clone();
+        }
+        if self.seen.ce != now.ce {
+            self.settings.ce = Some(now.ce.clone()).filter(|c| *c != CeSetup::default());
+        }
+        self.seen = now;
         if let Some(dir) = &self.dir
             && let Err(e) = self.settings.save(dir)
         {
@@ -115,7 +139,7 @@ impl eframe::App for App {
         }
         control_server::drain_queue(&self.queue, &mut self.app.control_queue);
         self.app.logic(ctx);
-        self.prefs.note(framecraft_i18n::current(), self.app.tokens.dark);
+        self.prefs.note(Seen::of(&self.app));
     }
 
     /// Pointer and key events sent over the control channel, for the frame about to start.
@@ -201,7 +225,9 @@ fn main() -> eframe::Result {
     if saved.theme.as_deref() == Some("dark") {
         app.tokens = theme::Tokens::dark();
     }
-    let prefs = Prefs { dir, seen: (lang, app.tokens.dark), settings: saved };
+    app.session.options.catalog = saved.catalog.clone();
+    app.session.ce = saved.ce.clone().unwrap_or_default();
+    let prefs = Prefs { dir, seen: Seen::of(&app), settings: saved };
 
     let queue: control_server::Queue = Arc::new(Mutex::new(Vec::new()));
     let ctx_slot: control_server::CtxSlot = Arc::new(Mutex::new(None));
@@ -252,20 +278,28 @@ fn viewport() -> egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{Prefs, roots, session, settings::Settings, viewport};
+    use super::{CeSetup, Prefs, Seen, roots, session, settings::Settings, viewport};
     use framecraft_i18n::Lang;
 
     #[test]
     fn what_the_app_started_with_is_not_saved_but_a_change_is() {
         let dir = std::env::temp_dir().join(format!("framecraft-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut p = Prefs { dir: Some(dir.clone()), settings: Settings::default(), seen: (Lang::It, false) };
-        p.note(Lang::It, false);
+        let it = Seen { lang: Lang::It, ..Seen::default() };
+        let mut p = Prefs { dir: Some(dir.clone()), settings: Settings::default(), seen: it.clone() };
+        p.note(it);
         assert!(!dir.join("settings.toml").exists(), "nothing changed");
-        p.note(Lang::En, false);
-        assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: None });
-        p.note(Lang::En, true);
-        assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: Some("dark".into()) });
+        p.note(Seen { lang: Lang::En, ..Seen::default() });
+        assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), ..Settings::default() });
+        p.note(Seen { lang: Lang::En, dark: true, ..Seen::default() });
+        assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: Some("dark".into()), ..Settings::default() });
+        let ce = CeSetup { manufacturer: "Serramenti Rossi".into(), next_dop: 7, ..CeSetup::default() };
+        p.note(Seen { lang: Lang::En, dark: true, catalog: Some("mine".into()), ce: ce.clone() });
+        let s = Settings::load(&dir);
+        assert_eq!((s.catalog.as_deref(), s.ce), (Some("mine"), Some(ce)));
+        p.note(Seen { lang: Lang::En, dark: true, ..Seen::default() });
+        let s = Settings::load(&dir);
+        assert_eq!((s.catalog, s.ce), (None, None), "cleared");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -167,6 +167,7 @@ fn costs(ui: &mut egui::Ui, calc: &JobCalc, currency: &str) {
                 (tr("Fittings"), c.fittings),
                 (tr("Gaskets"), c.gaskets),
                 (tr("Labour"), c.labour),
+                (tr("Expenses"), c.expenses),
                 (tr("Net cost"), c.pure()),
             ] {
                 ui.label(label);

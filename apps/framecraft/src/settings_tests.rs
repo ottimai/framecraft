@@ -23,7 +23,8 @@ fn settings_round_trip_and_a_bad_file_gives_the_defaults() {
     let dir = std::env::temp_dir().join(format!("framecraft-settings-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(Settings::load(&dir), Settings::default(), "no folder yet");
-    let s = Settings { language: Some("it".into()), theme: Some("dark".into()) };
+    let ce = framecraft_engine::cmd::database::CeSetup { dop_prefix: "DoP-".into(), next_dop: 12, ..Default::default() };
+    let s = Settings { language: Some("it".into()), theme: Some("dark".into()), catalog: Some("mine".into()), ce: Some(ce) };
     s.save(&dir).unwrap();
     assert_eq!(Settings::load(&dir), s);
     std::fs::write(dir.join("settings.toml"), "language = 3\n").unwrap();

@@ -131,6 +131,9 @@ impl Default for Rates {
     }
 }
 
+/// The most miscellaneous expenses one job is charged.
+pub const MAX_EXPENSES: usize = 100;
+
 /// The highest sales commission a job takes (%).
 pub const MAX_COMMISSION_PCT: f64 = 90.0;
 
@@ -253,6 +256,9 @@ pub struct Job {
     pub pricing: Pricing,
     #[serde(default)]
     pub cutting: Cutting,
+    /// The catalog's miscellaneous expenses (codes) the job is charged, once each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expenses: Vec<String>,
     #[serde(default)]
     pub positions: imbl::Vector<Position>,
     /// The id the next new position gets.
@@ -286,6 +292,7 @@ impl Job {
             catalog: catalog.into(),
             pricing: Pricing::default(),
             cutting: Cutting::default(),
+            expenses: Vec::new(),
             positions: imbl::Vector::new(),
             next_id: 1,
         }
@@ -383,6 +390,12 @@ impl Job {
         text("job description", &self.description, false)?;
         text("job notes", &self.notes, false)?;
         text("catalog id", &self.catalog, false)?;
+        if self.expenses.len() > MAX_EXPENSES {
+            return Err(DocError::Invalid(format!("a job is charged at most {MAX_EXPENSES} expenses")));
+        }
+        for e in &self.expenses {
+            text("expense", e, true)?;
+        }
         for (who, c) in [("customer", &self.customer), ("site", &self.site)] {
             for (field, v) in c.fields() {
                 text(&format!("{who} {field}"), v, false)?;

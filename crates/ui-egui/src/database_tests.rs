@@ -1,0 +1,145 @@
+use egui::RawInput;
+use framecraft_engine::Session;
+use framecraft_engine::cmd::database::TABLES;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::FrameApp;
+
+fn frame(app: &mut FrameApp, ctx: &egui::Context) {
+    let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))), ..RawInput::default() };
+    crate::frame(ctx, input, |ui| app.ui(ui));
+}
+
+fn app() -> FrameApp {
+    let mut app = FrameApp::new(Session::new());
+    app.run("position.add", json!({"width": 1200, "height": 1400})).unwrap();
+    app
+}
+
+#[test]
+fn every_table_opens_from_its_menu_item_and_draws() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    for t in TABLES.iter() {
+        let r = app.invoke(t.command).unwrap();
+        assert_eq!(r["window"], "database", "{}", t.command);
+        assert!(app.database.open);
+        assert_eq!(app.database.table, t.key);
+        frame(&mut app, &ctx);
+        frame(&mut app, &ctx);
+        assert!(app.ui.error.is_none(), "{}: {:?}", t.key, app.ui.error);
+        assert!(app.database.error.is_none(), "{}: {:?}", t.key, app.database.error);
+        assert!(app.database.catalog.is_some(), "{}", t.key);
+        if t.in_series() {
+            assert!(app.database.series.is_some(), "{}", t.key);
+        }
+        // Every record opens in the form and reads back as the same record.
+        let v = view(&mut app).unwrap();
+        for rec in v["records"].as_array().unwrap() {
+            let code = rec["code"].as_str().map(str::to_string);
+            let ed = editor(t, code, rec);
+            let back = record_of(&ed).unwrap();
+            for (k, val) in back {
+                assert_eq!(rec.get(&k), Some(&val), "{}.{k}", t.key);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_demo_is_read_only_and_a_copy_can_be_edited_through_the_window() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    app.invoke("database.glasses").unwrap();
+    frame(&mut app, &ctx);
+    let v = view(&mut app).unwrap();
+    assert_eq!(v["editable"], false);
+
+    // Duplicate, then change the first glass's price through the form.
+    let demo = app.database.catalog.clone().unwrap();
+    assert!(act(&mut app, "catalog.duplicate", json!({"id": demo, "new_id": "mine"})));
+    app.database.catalog = Some("mine".into());
+    let v = view(&mut app).unwrap();
+    assert_eq!(v["editable"], true);
+    let t = app.database.table();
+    let rec = v["records"][0].clone();
+    let code = rec["code"].as_str().unwrap().to_string();
+    let mut ed = editor(t, Some(code.clone()), &rec);
+    let price = ed.fields.iter_mut().find(|f| f.name == "price_m2").unwrap();
+    price.value = "123,5".into();
+    let fields = record_of(&ed).unwrap();
+    assert_eq!(fields["price_m2"], json!(123.5));
+    assert!(act(&mut app, "catalog.setRecord", json!({"catalog": "mine", "table": "glass", "code": code, "fields": fields})));
+    let v = view(&mut app).unwrap();
+    assert_eq!(v["records"][0]["price_m2"], json!(123.5));
+    frame(&mut app, &ctx);
+
+    // A bad number names the field and nothing is sent.
+    let mut ed = editor(t, Some(code), &v["records"][0]);
+    ed.fields.iter_mut().find(|f| f.name == "thickness").unwrap().value = "thick".into();
+    assert!(record_of(&ed).is_err());
+
+    // Undo brings the old price back; the window follows.
+    assert!(act(&mut app, "catalog.undo", json!({})));
+    let v = view(&mut app).unwrap();
+    assert_ne!(v["records"][0]["price_m2"], json!(123.5));
+
+    // A failed edit shows in the window.
+    assert!(!act(&mut app, "catalog.addRecord", json!({"catalog": "mine", "table": "glass", "record": {"code": rec["code"]}})));
+    assert!(app.database.error.is_some());
+}
+
+#[test]
+fn numbers_show_short_and_fields_keep_the_table_order() {
+    assert_eq!(framecraft_i18n::scoped(framecraft_i18n::Lang::It, || number(0.4)), "0,4");
+    assert_eq!(framecraft_i18n::scoped(framecraft_i18n::Lang::En, || number(28.0)), "28");
+    let t = framecraft_engine::cmd::database::table("panels").unwrap();
+    let ed = editor(t, None, &t.template(""));
+    let names: Vec<&str> = ed.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(&names[..t.columns.len()], t.columns);
+    assert_eq!(cell_text(&Value::Null), "");
+}
+
+#[test]
+fn a_catalog_undone_away_does_not_stick() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    app.invoke("database.panels").unwrap();
+    assert!(act(&mut app, "catalog.duplicate", json!({"new_id": "gone"})));
+    app.database.catalog = Some("gone".into());
+    frame(&mut app, &ctx);
+    assert!(act(&mut app, "catalog.undo", json!({})));
+    assert!(view(&mut app).is_err());
+    // The next frame falls back to the active job's catalog.
+    frame(&mut app, &ctx);
+    assert!(view(&mut app).is_ok());
+}
+
+#[test]
+fn the_control_channel_drives_the_window() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    assert!(set(&mut app, &json!({"table": "nope"})).unwrap_err().contains("no table `nope`"));
+    set(&mut app, &json!({"table": "database.expenses"})).unwrap();
+    assert_eq!(app.database.table, "expenses");
+    frame(&mut app, &ctx);
+    app.run("catalog.duplicate", json!({"new_id": "mine"})).unwrap();
+    set(&mut app, &json!({"catalog": "mine", "record": "E-TRN", "fields": {"amount": "150,5"}, "press": "save"})).unwrap();
+    frame(&mut app, &ctx);
+    let v = view(&mut app).unwrap();
+    let rec = v["records"].as_array().unwrap().iter().find(|r| r["code"] == "E-TRN").unwrap().clone();
+    assert_eq!(rec["amount"], json!(150.5));
+    let shown = crate::control::inspect(&app);
+    assert_eq!(shown["database"]["record"], "E-TRN");
+    assert_eq!(shown["database"]["catalog"], "mine");
+    // A new record, then delete it.
+    set(&mut app, &json!({"record": null, "fields": {"code": "E-NEW", "amount": "5"}, "press": "save"})).unwrap();
+    frame(&mut app, &ctx);
+    assert!(app.database.error.is_none(), "{:?}", app.database.error);
+    set(&mut app, &json!({"record": "E-NEW", "press": "delete"})).unwrap();
+    frame(&mut app, &ctx);
+    assert!(app.database.editor.is_none());
+    assert!(set(&mut app, &json!({"record": "E-NEW"})).is_err());
+    assert!(set(&mut app, &json!({"fields": {"zzz": 1}})).is_err());
+}

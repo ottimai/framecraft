@@ -146,6 +146,8 @@ pub static MENU: &[MenuItem] = &[
     m!("Job", "Production times…", "position.setTimes"),
     m!("Job", "Style details", "style.info"),
     m!("Job", "Calculate item", "calc.position"),
+    m!("Job", "Apply estimate configuration", "job.applyEstimateConfig"),
+    m!("Job", "Misc. expenses", "job.setExpenses"),
     // The bar optimizer panel.
     m!("Job/Optimizer", "Bar search", "calc.barSearch"),
     m!("Job/Optimizer", "Configuration", "job.setCutting"),
@@ -183,6 +185,8 @@ pub static MENU: &[MenuItem] = &[
     m!("Estimate/Print", "Priced lists", "print.pricedLists"),
     m!("Estimate/Print", "Detailed lists", "print.detailedLists"),
     // The Database program.
+    // FrameCraft's own (in `OWN`): the series a catalog's profiles belong to.
+    m!("Database/Archives", "Series", "database.series"),
     m!("Database/Archives", "Profiles", "database.profiles"),
     m!("Database/Archives", "Fittings", "database.fittings"),
     m!("Database/Archives", "Glasses", "database.glasses"),
@@ -204,6 +208,12 @@ pub static MENU: &[MenuItem] = &[
     m!("Database/Catalogs", "Import catalog…", "catalog.import"),
     m!("Database/Catalogs", "Use catalog", "catalog.use"),
     m!("Database/Catalogs", "Export catalog…", "catalog.export"),
+    m!("Database/Catalogs", "Duplicate catalog", "catalog.duplicate"),
+    m!("Database/Catalogs", "Add record", "catalog.addRecord"),
+    m!("Database/Catalogs", "Edit record", "catalog.setRecord"),
+    m!("Database/Catalogs", "Delete record", "catalog.deleteRecord"),
+    m!("Database/Catalogs", "Undo catalog edit", "catalog.undo"),
+    m!("Database/Catalogs", "Redo catalog edit", "catalog.redo"),
 ];
 
 /// Where FrameCraft's interface names an item differently from the incumbent: (the mirror's
@@ -224,7 +234,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 20] = [
+const OWN: [&str; 29] = [
     "file.saveAs",
     "app.setLanguage",
     "edit.undo",
@@ -245,6 +255,15 @@ const OWN: [&str; 20] = [
     "catalog.import",
     "catalog.use",
     "catalog.export",
+    "database.series",
+    "catalog.duplicate",
+    "catalog.undo",
+    "catalog.redo",
+    "catalog.addRecord",
+    "catalog.setRecord",
+    "catalog.deleteRecord",
+    "job.applyEstimateConfig",
+    "job.setExpenses",
 ];
 
 /// Whether `id` is one of FrameCraft's own items, which [`parity`] leaves out.
