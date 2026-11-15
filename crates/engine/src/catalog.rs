@@ -8,6 +8,7 @@
 //! are the short English names the published manuals show; what FrameCraft calls each feature is
 //! logged in `docs/feature-names.md`.
 
+#[derive(Debug)]
 pub struct MenuItem {
     pub menu: &'static str,
     pub label: &'static str,

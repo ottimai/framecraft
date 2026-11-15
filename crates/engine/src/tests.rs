@@ -238,6 +238,27 @@ fn unknown_and_misspelt_params_are_refused() {
     assert!(!needs_params("calc.calculate") && !needs_params("style.merge"));
 }
 
+/// The forms' view of a params doc: one entry per item, named as the registry names it, with the
+/// `?` and the bracketed note.
+#[test]
+fn param_docs_follow_the_params_doc() {
+    for spec in all_commands() {
+        let docs = param_docs(spec.id).unwrap_or_else(|| panic!("{}", spec.id));
+        let names = param_names(spec.id).unwrap_or_default();
+        for d in &docs {
+            assert!(names.contains(&d.name), "{}: {} is not a parameter", spec.id, d.name);
+        }
+        assert_eq!(docs.iter().any(|d| !d.optional), needs_params(spec.id), "{}", spec.id);
+    }
+    let add = param_docs("position.add").unwrap();
+    assert_eq!(add[0], ParamDoc { name: "width", optional: false, note: "mm" });
+    assert_eq!(add[2], ParamDoc { name: "qty", optional: true, note: "" });
+    let split = param_docs("style.split").unwrap();
+    assert_eq!(split[2].note, "vertical: side by side, with mullions | horizontal: stacked, with transoms");
+    assert_eq!(param_docs("job.setStatus").unwrap()[0].note, "new|estimate|order|in_production|produced");
+    assert!(param_docs("position.nope").is_none());
+}
+
 #[test]
 fn add_undo_redo() {
     let mut s = Session::new();

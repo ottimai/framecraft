@@ -135,9 +135,9 @@ fn walk(dir: &std::path::Path, f: &mut dyn FnMut(&std::path::Path)) {
 
 /// Menu-catalog coverage → docs/parity-checklist.md.
 fn parity() -> bool {
-    // Ids the UI layer implements rather than the engine (dialogs, window state). None yet: the
-    // UI lands in M1.6.
-    let ui: [&str; 0] = [];
+    // Ids the UI layer implements rather than the engine (`framecraft_ui_egui::UI_COMMANDS`;
+    // xtask doesn't depend on the UI crate, so the list is repeated here).
+    let ui = ["app.quit"];
     let (done, total, missing) = framecraft_engine::catalog::parity(&ui);
     let pct = done as f64 * 100.0 / total.max(1) as f64;
     // The generation date: the date of the last commit (no clock dependency in xtask).

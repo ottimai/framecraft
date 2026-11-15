@@ -1,0 +1,688 @@
+//! Parameter forms. A menu command that needs input opens a small window whose fields come from
+//! the command's parameter doc ([`framecraft_engine::param_docs`]), filled in from the job and the
+//! selection. OK runs the command through [`FrameApp::run`] with the required fields and the
+//! optional ones the user changed; an error stays in the form so the input can be fixed.
+
+use egui::{Align2, Grid, Key, RichText, TextEdit, Vec2};
+use framecraft_doc::{Cell, CellPath, JobKind, Opening, Position, ProfileBasis};
+use framecraft_engine::{ParamDoc, Session, find_command, needs_params, param_docs};
+use serde_json::{Map, Value};
+
+use crate::i18n::tr;
+use crate::{Dialogs, FrameApp};
+
+/// Commands that open their form although every parameter is optional: run with none, they
+/// would change nothing.
+pub const FORM_FIRST: &[&str] = &[
+    "file.new",
+    "job.set",
+    "job.setCustomer",
+    "job.setSite",
+    "job.setPricing",
+    "job.setCutting",
+    "position.set",
+    "position.setTimes",
+    "style.resize",
+    "style.split",
+];
+
+/// Parameter names whose value is a number.
+pub const NUMBERS: &[&str] = &[
+    "width",
+    "height",
+    "qty",
+    "parts",
+    "size",
+    "to",
+    "scale",
+    "kerf",
+    "headTrim",
+    "endTrim",
+    "minOffcut",
+    "cutting",
+    "machining",
+    "assembly",
+    "installation",
+    "waste",
+    "general",
+    "profit",
+    "commission",
+    "misc",
+    "discount",
+    "vat",
+    "cuttingRate",
+    "machiningRate",
+    "assemblyRate",
+    "installationRate",
+];
+
+/// Parameter names whose value is a yes or no.
+pub const SWITCHES: &[&str] = &["discard", "dimensions"];
+
+/// What a field asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    Text,
+    Number,
+    /// Yes or no; the field's value is `true` or `false`.
+    Switch,
+    /// One of these `(value, label)` pairs.
+    Choice(Vec<(String, String)>),
+    /// Some of these values; the field's value is a comma list of the ones ticked.
+    Set(Vec<&'static str>),
+    /// A file to write (`save`) or read, with the extensions its picker offers.
+    Path {
+        save: bool,
+        extensions: Vec<&'static str>,
+    },
+    /// Anything else: JSON when it parses, else the text itself.
+    Json,
+}
+
+/// One input of a form.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    pub name: &'static str,
+    pub optional: bool,
+    /// The command doc's note on the parameter (units, choices, defaults).
+    pub note: &'static str,
+    pub kind: Kind,
+    /// What the field shows: the text for most kinds, `true`/`false` for a switch, a comma list
+    /// for a set.
+    pub value: String,
+    /// The value it opened with: an optional field still at it is left to the command.
+    pub initial: String,
+}
+
+/// The form in front: a command waiting for its parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    pub id: &'static str,
+    pub title: String,
+    pub fields: Vec<Field>,
+    /// Why the last OK did not go through.
+    pub error: Option<String>,
+    /// The item the command acts on (its `id`), fixed when the form opened.
+    pub target: Option<u64>,
+    /// The cell it acts on (its `cell`), fixed when the form opened.
+    pub cell: Option<String>,
+}
+
+impl Form {
+    /// The form for command `id`, filled in from the session; `None` when the command runs
+    /// without one (it needs no parameters, or every one it takes comes from the selection).
+    pub fn for_command(id: &str, session: &Session) -> Option<Form> {
+        let spec = find_command(id)?;
+        let docs = param_docs(spec.id)?;
+        let dirty_close = spec.id == "file.close" && session.ds().is_ok_and(|d| d.dirty());
+        if !(needs_params(spec.id) || FORM_FIRST.contains(&spec.id) || dirty_close) {
+            return None;
+        }
+        let fields: Vec<Field> = docs.iter().filter(|d| !from_selection(spec.id, d.name)).map(|d| field(spec.id, d, session)).collect();
+        if fields.is_empty() {
+            return None;
+        }
+        let takes = |name: &str| docs.iter().any(|d| d.name == name && from_selection(spec.id, name));
+        let selection = session.selection();
+        Some(Form {
+            id: spec.id,
+            title: tr(spec.label).to_string(),
+            fields,
+            error: None,
+            target: if takes("id") { selection.position } else { None },
+            cell: (takes("cell") && selection.position.is_some()).then(|| selection.cell.to_string()),
+        })
+    }
+
+    /// The field named `name`.
+    pub fn field_mut(&mut self, name: &str) -> Option<&mut Field> {
+        self.fields.iter_mut().find(|f| f.name == name)
+    }
+
+    /// The command's parameters: the target, the required fields and the optional fields that
+    /// changed. An error names the field to fix.
+    pub fn params(&self) -> Result<Value, String> {
+        let mut m = Map::new();
+        if let Some(id) = self.target {
+            m.insert("id".into(), Value::from(id));
+        }
+        if let Some(cell) = &self.cell {
+            m.insert("cell".into(), Value::from(cell.as_str()));
+        }
+        for f in &self.fields {
+            if f.optional && f.value == f.initial {
+                continue;
+            }
+            let text = f.value.trim();
+            let missing = || format!("{}: {}", label(f.name), tr("this is required"));
+            let value = match &f.kind {
+                Kind::Number if text.is_empty() && f.optional => continue,
+                Kind::Number if text.is_empty() => return Err(missing()),
+                Kind::Number => number(text).ok_or_else(|| format!("{}: {}", label(f.name), tr("enter a number")))?,
+                Kind::Path { .. } if text.is_empty() && !f.optional => return Err(missing()),
+                Kind::Switch => Value::Bool(text == "true"),
+                Kind::Set(_) => Value::Array(text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(Value::from).collect()),
+                Kind::Json => serde_json::from_str(text).unwrap_or_else(|_| Value::from(text)),
+                Kind::Text | Kind::Choice(_) | Kind::Path { .. } => Value::from(text),
+            };
+            m.insert(f.name.into(), value);
+        }
+        Ok(Value::Object(m))
+    }
+}
+
+/// Whether parameter `name` of command `cmd` comes from the selection rather than a field: the
+/// item (`id`, except a catalog's id), the cell and the job (`uid`).
+fn from_selection(cmd: &str, name: &str) -> bool {
+    match name {
+        "id" => !cmd.starts_with("catalog."),
+        "cell" | "uid" => true,
+        _ => false,
+    }
+}
+
+/// A number field's text as JSON: whole numbers as integers. `,` is taken as a decimal point.
+fn number(text: &str) -> Option<Value> {
+    let n = text.replace(',', ".").trim_end_matches("mm").trim_end_matches('%').trim().parse::<f64>().ok().filter(|n| n.is_finite())?;
+    if n.fract() == 0.0 && n.abs() < 9.0e15 {
+        // Whole and inside the exactly representable range, so the cast is exact.
+        return Some(Value::from(n as i64));
+    }
+    serde_json::Number::from_f64(n).map(Value::Number)
+}
+
+/// A number as a field shows it: `1200`, `0.5`.
+fn shown(v: f64) -> String {
+    format!("{v}")
+}
+
+/// The selected item of the active job.
+fn selected(s: &Session) -> Option<&Position> {
+    let id = s.ds().ok()?.selection.position?;
+    s.job().ok()?.positions.iter().find(|p| p.id == id)
+}
+
+fn field(cmd: &'static str, d: &ParamDoc, s: &Session) -> Field {
+    let initial = initial(cmd, d.name, s).unwrap_or_default();
+    let mut kind = kind(cmd, d, s);
+    if let Kind::Choice(options) = &mut kind {
+        // A choice whose doc gives `""` a meaning, or an optional one that starts empty, offers it.
+        if d.note.contains("\"\"") || (d.optional && initial.is_empty()) {
+            options.insert(0, (String::new(), empty_label(d.note)));
+        }
+        if !options.iter().any(|(v, _)| *v == initial) {
+            options.push((initial.clone(), initial.clone()));
+        }
+    }
+    let value = initial.clone();
+    Field { name: d.name, optional: d.optional, note: d.note, kind, value, initial }
+}
+
+/// How the empty choice reads: what the doc says `""` means, or "(default)".
+fn empty_label(note: &str) -> String {
+    let meaning = note.split_once("\"\":").map(|(_, m)| m.split([';', ',']).next().unwrap_or_default().trim()).filter(|m| !m.is_empty());
+    match meaning {
+        Some(m) => format!("({m})"),
+        None => tr("(default)").to_string(),
+    }
+}
+
+fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
+    let catalog = s.doc().ok().map(|d| d.catalog.clone());
+    match d.name {
+        "path" => Kind::Path { save: !matches!(cmd, "file.open" | "catalog.import"), extensions: extensions(d.note) },
+        "printouts" => Kind::Set(list_of(d.note)),
+        "series" => {
+            Kind::Choice(catalog.map(|c| c.series.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.name))).collect()).unwrap_or_default())
+        }
+        "colour" | "colourIn" => Kind::Choice(
+            catalog.map(|c| c.colours.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.name))).collect()).unwrap_or_default(),
+        ),
+        "glass" => Kind::Choice(
+            catalog.map(|c| c.glass.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.description))).collect()).unwrap_or_default(),
+        ),
+        "catalog" => Kind::Choice(catalogs(s)),
+        "id" if cmd != "catalog.import" => Kind::Choice(catalogs(s)),
+        "commands" => Kind::Json,
+        n if NUMBERS.contains(&n) => Kind::Number,
+        n if SWITCHES.contains(&n) => Kind::Switch,
+        _ => match choices_of(d.note) {
+            Some(c) => Kind::Choice(c.into_iter().map(|(v, desc)| (v.to_string(), choice_label(v, desc))).collect()),
+            None => Kind::Text,
+        },
+    }
+}
+
+/// The loaded catalogs as choices.
+fn catalogs(s: &Session) -> Vec<(String, String)> {
+    s.catalogs.iter().map(|c| (c.id.clone(), format!("{} — {}", c.id, c.name))).collect()
+}
+
+/// The extensions a path note names (`a .fpz archive or a .toml` → `fpz`, `toml`).
+fn extensions(note: &'static str) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for word in note.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ')' | '(')) {
+        if let Some(ext) = word.strip_prefix('.').filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            && !out.contains(&ext)
+        {
+            out.push(ext);
+        }
+    }
+    out
+}
+
+/// The values of an `a list of a|b|c; …` note.
+fn list_of(note: &'static str) -> Vec<&'static str> {
+    let list = note.strip_prefix("a list of ").unwrap_or(note);
+    let list = list.split(';').next().unwrap_or_default();
+    list.split('|').map(str::trim).filter(|v| !v.is_empty()).collect()
+}
+
+/// The choices of a `a|b|c` note, each value with what follows its `:` (`vertical: side by side
+/// | horizontal: stacked`); `None` when the note is not such a list.
+fn choices_of(note: &'static str) -> Option<Vec<(&'static str, &'static str)>> {
+    let is_value = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    let choices: Vec<_> = note
+        .split('|')
+        .map(|part| match part.split_once(':') {
+            Some((v, desc)) => (v.trim(), desc.trim()),
+            None => (part.trim(), ""),
+        })
+        .collect();
+    (choices.len() >= 2 && choices.iter().all(|(v, _)| is_value(v))).then_some(choices)
+}
+
+/// How choice `value` reads in a form or the properties panel.
+pub fn choice_label(value: &str, desc: &str) -> String {
+    let known = match value {
+        "fixed" => tr("Fixed"),
+        "casement_left" => tr("Casement, hinged left"),
+        "casement_right" => tr("Casement, hinged right"),
+        "casement_left_out" => tr("Outward casement, hinged left"),
+        "casement_right_out" => tr("Outward casement, hinged right"),
+        "tilt_turn_left" => tr("Tilt and turn, hinged left"),
+        "tilt_turn_right" => tr("Tilt and turn, hinged right"),
+        "hopper" => tr("Hopper (hinged at the bottom)"),
+        "awning" => tr("Awning (hinged at the top)"),
+        "vertical" => tr("Side by side (mullions)"),
+        "horizontal" => tr("Stacked (transoms)"),
+        "new" => tr("New"),
+        "estimate" => tr("Estimate"),
+        "order" => tr("Order"),
+        "in_production" => tr("In production"),
+        "produced" => tr("Produced"),
+        "pieces" => tr("Cut pieces plus waste"),
+        "bars" => tr("Whole bars"),
+        "abort" => tr("Stop at the first error"),
+        "continue" => tr("Carry on after an error"),
+        _ if !desc.is_empty() => return desc.to_string(),
+        _ => return value.replace('_', " "),
+    };
+    known.to_string()
+}
+
+/// A field's label.
+pub fn label(name: &'static str) -> &'static str {
+    match name {
+        "width" => tr("Width"),
+        "height" => tr("Height"),
+        "qty" => tr("Quantity"),
+        "series" => tr("Series"),
+        "colour" => tr("Colour"),
+        "colourIn" => tr("Inside colour"),
+        "glass" => tr("Glass"),
+        "description" => tr("Description"),
+        "code" => tr("Code"),
+        "notes" => tr("Notes"),
+        "to" => tr("New place (from 0)"),
+        "cutting" => tr("Cutting"),
+        "machining" => tr("Machining"),
+        "assembly" => tr("Assembly"),
+        "installation" => tr("Installation"),
+        "direction" => tr("Direction"),
+        "parts" => tr("Parts"),
+        "opening" => tr("Opening"),
+        "size" => tr("Size"),
+        "path" => tr("File"),
+        "printouts" => tr("Printouts"),
+        "scale" => tr("Scale"),
+        "dimensions" => tr("Dimension lines"),
+        "id" => tr("Catalog"),
+        "discard" => tr("Discard unsaved changes"),
+        "kind" => tr("Type"),
+        "date" => tr("Date"),
+        "delivery" => tr("Delivery"),
+        "name" => tr("Name"),
+        "address" => tr("Address"),
+        "city" => tr("City"),
+        "postcode" => tr("Postcode"),
+        "country" => tr("Country"),
+        "phone" => tr("Phone"),
+        "email" => tr("Email"),
+        "reference" => tr("Reference"),
+        "waste" => tr("Waste"),
+        "general" => tr("General expenses"),
+        "profit" => tr("Profit"),
+        "commission" => tr("Commission"),
+        "misc" => tr("Misc. expenses"),
+        "discount" => tr("Discount"),
+        "vat" => tr("VAT"),
+        "basis" => tr("Profile cost from"),
+        "cuttingRate" => tr("Cutting rate"),
+        "machiningRate" => tr("Machining rate"),
+        "assemblyRate" => tr("Assembly rate"),
+        "installationRate" => tr("Installation rate"),
+        "kerf" => tr("Saw kerf"),
+        "headTrim" => tr("Head trim"),
+        "endTrim" => tr("End trim"),
+        "minOffcut" => tr("Shortest offcut kept"),
+        "status" => tr("Status"),
+        "catalog" => tr("Catalog"),
+        "label" => tr("Label"),
+        "onError" => tr("On error"),
+        "commands" => tr("Commands"),
+        other => other,
+    }
+}
+
+/// A short unit or format to show after a number or text field (`mm`, `%`, `YYYY-MM-DD`).
+fn unit(note: &'static str) -> &'static str {
+    let first = note.split([';', ',']).next().unwrap_or_default().trim();
+    if first.len() <= 20 && !first.contains('"') { first } else { "" }
+}
+
+/// What field `name` of command `cmd` opens with, from the job and the selection.
+fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
+    let job = s.job().ok();
+    let pos = selected(s);
+    let cell = s.ds().ok().map(|d| d.selection.cell.clone()).unwrap_or_else(CellPath::root);
+    let contact = |c: &framecraft_doc::Contact| -> Option<String> {
+        Some(
+            match name {
+                "name" => &c.name,
+                "address" => &c.address,
+                "city" => &c.city,
+                "postcode" => &c.postcode,
+                "country" => &c.country,
+                "phone" => &c.phone,
+                "email" => &c.email,
+                "reference" => &c.reference,
+                _ => return None,
+            }
+            .clone(),
+        )
+    };
+    match cmd {
+        "position.add" => match name {
+            "width" => Some("1200".into()),
+            "height" => Some("1400".into()),
+            _ => None,
+        },
+        "position.set" => {
+            let p = pos?;
+            Some(match name {
+                "code" => p.code.clone(),
+                "description" => p.description.clone(),
+                "qty" => p.qty.to_string(),
+                "series" => p.series.clone(),
+                "colour" => p.colour.clone(),
+                "colourIn" => p.colour_in.clone(),
+                "glass" => p.glass.clone(),
+                "notes" => p.notes.clone(),
+                _ => return None,
+            })
+        }
+        "position.setTimes" => {
+            let t = pos?.times;
+            Some(shown(match name {
+                "cutting" => t.cutting,
+                "machining" => t.machining,
+                "assembly" => t.assembly,
+                "installation" => t.installation,
+                _ => return None,
+            }))
+        }
+        "position.move" if name == "to" => {
+            let p = pos?;
+            job?.positions.iter().position(|q| q.id == p.id).map(|i| i.to_string())
+        }
+        "style.resize" | "style.reset" => {
+            let st = &pos?.style;
+            Some(shown(match name {
+                "width" => st.width,
+                "height" => st.height,
+                _ => return None,
+            }))
+        }
+        "style.setOpening" if name == "opening" => pos?.style.light(&cell).ok().map(|l| l.opening.name()).or_else(|| Some(Opening::Fixed.name())),
+        "style.setGlass" if name == "glass" => Some(pos.and_then(|p| p.style.light(&cell).ok()).map(|l| l.glass.clone()).unwrap_or_default()),
+        "style.setPartSize" if name == "size" => Some(shown(part_size(pos?, &cell).unwrap_or(0.0))),
+        "style.split" => match name {
+            "direction" => Some("vertical".into()),
+            "parts" => Some("2".into()),
+            _ => None,
+        },
+        "job.set" => {
+            let j = job?;
+            Some(match name {
+                "code" => j.code.clone(),
+                "description" => j.description.clone(),
+                "notes" => j.notes.clone(),
+                "kind" => match j.kind {
+                    JobKind::Estimate => "estimate".into(),
+                    JobKind::Order => "order".into(),
+                },
+                "date" => j.date.map(|d| d.to_string()).unwrap_or_default(),
+                "delivery" => j.delivery.map(|d| d.to_string()).unwrap_or_default(),
+                _ => return None,
+            })
+        }
+        "job.setCustomer" => contact(&job?.customer),
+        "job.setSite" => contact(&job?.site),
+        "job.setPricing" => {
+            let p = &job?.pricing;
+            if name == "basis" {
+                return Some(
+                    match p.profile_basis {
+                        ProfileBasis::Pieces => "pieces",
+                        ProfileBasis::Bars => "bars",
+                    }
+                    .into(),
+                );
+            }
+            Some(shown(match name {
+                "waste" => p.waste_pct,
+                "general" => p.general_pct,
+                "profit" => p.profit_pct,
+                "commission" => p.commission_pct,
+                "misc" => p.misc_pct,
+                "discount" => p.discount_pct,
+                "vat" => p.vat_pct,
+                "cuttingRate" => p.rates.cutting,
+                "machiningRate" => p.rates.machining,
+                "assemblyRate" => p.rates.assembly,
+                "installationRate" => p.rates.installation,
+                _ => return None,
+            }))
+        }
+        "job.setCutting" => {
+            let c = &job?.cutting;
+            Some(shown(match name {
+                "kerf" => c.kerf,
+                "headTrim" => c.head_trim,
+                "endTrim" => c.end_trim,
+                "minOffcut" => c.min_offcut,
+                _ => return None,
+            }))
+        }
+        "job.setStatus" if name == "status" => Some(job?.status.name().into()),
+        "file.new" => match name {
+            "code" => Some(s.next_job_code()),
+            "catalog" => s.doc().ok().map(|d| d.catalog.id.clone()),
+            _ => None,
+        },
+        "file.close" if name == "discard" => Some("false".into()),
+        "catalog.use" | "catalog.info" | "catalog.export" if name == "id" => s.doc().ok().map(|d| d.catalog.id.clone()),
+        "export.png" => match name {
+            "width" | "height" => Some("800".into()),
+            "scale" => Some("1".into()),
+            "dimensions" => Some("true".into()),
+            _ => None,
+        },
+        "export.pdf" if name == "printouts" => {
+            let note = param_docs(cmd)?.into_iter().find(|d| d.name == "printouts")?.note;
+            Some(list_of(note).join(","))
+        }
+        _ => None,
+    }
+}
+
+/// The set size of the part at `cell` in its split (`0` shares what the sized parts leave).
+fn part_size(p: &Position, cell: &CellPath) -> Option<f64> {
+    let (last, parent) = cell.0.split_last()?;
+    match p.style.cell(&CellPath(parent.to_vec())).ok()? {
+        Cell::Split(s) => s.parts.get(*last)?.size,
+        Cell::Light(_) => None,
+    }
+}
+
+/// The name a save dialog suggests: the job's code with the first extension.
+fn suggested(form: &Form, s: &Session) -> String {
+    let code = s.job().ok().map(|j| j.code.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| "job".into());
+    let ext = form.fields.iter().find_map(|f| match &f.kind {
+        Kind::Path { extensions, .. } => extensions.first().copied(),
+        _ => None,
+    });
+    match ext {
+        Some(e) => format!("{code}.{e}"),
+        None => code,
+    }
+}
+
+/// Run the form's command; it closes when the command goes through.
+pub fn submit(app: &mut FrameApp) {
+    let Some(mut form) = app.form.take() else { return };
+    let result = form.params().and_then(|p| app.run(form.id, p));
+    if let Err(e) = result {
+        form.error = Some(e);
+        app.form = Some(form);
+    }
+}
+
+/// Draw the form in front, if any.
+pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
+    let Some(mut form) = app.form.take() else { return };
+    let name = suggested(&form, &app.session);
+    let (error, muted) = (app.tokens.error, app.tokens.muted);
+    let dialogs = &mut *app.dialogs;
+    let mut open = true;
+    let mut answer = None;
+    let title = form.title.clone();
+    egui::Window::new(title.as_str())
+        .id(egui::Id::unique(("form", form.id)))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            Grid::new(("form-grid", form.id)).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
+                for f in &mut form.fields {
+                    let r = ui.label(label(f.name));
+                    if !f.note.is_empty() {
+                        r.on_hover_text(f.note);
+                    }
+                    field_ui(ui, f, dialogs, &title, &name);
+                    let u = if matches!(f.kind, Kind::Number | Kind::Text) { unit(f.note) } else { "" };
+                    ui.label(RichText::new(u).color(muted));
+                    ui.end_row();
+                }
+            });
+            if let Some(e) = &form.error {
+                ui.colored_label(error, e.as_str());
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(tr("OK")).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+    if ctx.input(|i| i.key_pressed(Key::Escape)) || !open {
+        answer = Some(false);
+    } else if answer.is_none() && ctx.input(|i| i.key_pressed(Key::Enter)) {
+        answer = Some(true);
+    }
+    match answer {
+        Some(false) => {}
+        Some(true) => {
+            app.form = Some(form);
+            submit(app);
+        }
+        None => app.form = Some(form),
+    }
+}
+
+fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: &str, name: &str) {
+    const WIDTH: f32 = 240.0;
+    match &f.kind {
+        Kind::Text | Kind::Number | Kind::Json => {
+            ui.add(TextEdit::singleline(&mut f.value).desired_width(WIDTH).id_salt(("form-field", f.name)));
+        }
+        Kind::Switch => {
+            let mut on = f.value == "true";
+            if ui.checkbox(&mut on, "").changed() {
+                f.value = on.to_string();
+            }
+        }
+        Kind::Choice(options) => {
+            let text = options.iter().find(|(v, _)| *v == f.value).map_or_else(|| f.value.clone(), |(_, l)| l.clone());
+            craft_ui::ComboBox::from_id_salt(("form-choice", f.name)).selected_text(text).width(WIDTH).show_ui(ui, |ui| {
+                for (v, l) in options {
+                    if ui.selectable_label(f.value == *v, l.as_str()).clicked() {
+                        f.value = v.clone();
+                    }
+                }
+            });
+        }
+        Kind::Set(options) => {
+            ui.vertical(|ui| {
+                let mut ticked: Vec<&str> = f.value.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let mut changed = false;
+                for o in options {
+                    let mut on = ticked.contains(o);
+                    if ui.checkbox(&mut on, choice_label(o, "")).changed() {
+                        changed = true;
+                        if on {
+                            ticked.push(*o);
+                        } else {
+                            ticked.retain(|t| t != o);
+                        }
+                    }
+                }
+                if changed {
+                    // Keep the doc's order.
+                    let value = options.iter().filter(|o| ticked.contains(*o)).copied().collect::<Vec<_>>().join(",");
+                    f.value = value;
+                }
+            });
+        }
+        Kind::Path { save, extensions } => {
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut f.value).desired_width(WIDTH - 80.0).id_salt(("form-field", f.name)));
+                if ui.button(tr("Browse…")).clicked() {
+                    let picked = if *save { dialogs.save(title, extensions, name) } else { dialogs.open(title, extensions) };
+                    if let Some(p) = picked {
+                        f.value = p;
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "forms_tests.rs"]
+mod tests;

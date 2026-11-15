@@ -1,0 +1,25 @@
+[package]
+name = "framecraft"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "FrameCraft desktop app"
+default-run = "framecraft"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-engine = { workspace = true }
+framecraft-ui-egui = { workspace = true }
+egui = { workspace = true }
+# The window: wgpu on every desktop (DirectX 12 on Windows, falling back to its WARP software
+# adapter in a VM without a GPU), with screen-reader support and both Linux display servers.
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11"] }
+serde_json = { workspace = true }
+log = { workspace = true }
+# The system open and save dialogs behind the window's file pickers (never the control channel's).
+rfd = { workspace = true }
+env_logger = { workspace = true }

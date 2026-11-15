@@ -1,0 +1,168 @@
+use framecraft_doc::Opening;
+use framecraft_engine::{Session, all_commands, param_names};
+use serde_json::json;
+
+use super::*;
+
+/// A session with one 1200 × 1400 item, selected.
+fn with_item() -> (Session, u64) {
+    let mut s = Session::new();
+    let v = s.execute("position.add", &json!({"width": 1200, "height": 1400})).unwrap();
+    let id = v["id"].as_u64().unwrap();
+    (s, id)
+}
+
+#[test]
+fn new_item_form_sends_the_required_sizes() {
+    let s = Session::new();
+    let form = Form::for_command("position.add", &s).unwrap();
+    let names: Vec<_> = form.fields.iter().map(|f| f.name).collect();
+    assert_eq!(names, ["width", "height", "qty", "series", "colour", "glass", "description"]);
+    assert_eq!(form.target, None);
+    assert_eq!(form.params().unwrap(), json!({"width": 1200, "height": 1400}));
+}
+
+#[test]
+fn changed_optional_fields_are_sent_and_bad_numbers_refused() {
+    let s = Session::new();
+    let mut form = Form::for_command("position.add", &s).unwrap();
+    form.field_mut("qty").unwrap().value = "3".into();
+    form.field_mut("width").unwrap().value = "1 250,5".into();
+    let e = form.params().unwrap_err();
+    assert!(e.contains("Width"), "{e}");
+    form.field_mut("width").unwrap().value = "1250,5".into();
+    assert_eq!(form.params().unwrap(), json!({"width": 1250.5, "height": 1400, "qty": 3}));
+    form.field_mut("height").unwrap().value = String::new();
+    assert!(form.params().unwrap_err().contains("Height"));
+}
+
+#[test]
+fn style_forms_act_on_the_selected_item_and_cell() {
+    let (mut s, id) = with_item();
+    s.execute("style.split", &json!({"direction": "vertical"})).unwrap();
+    s.execute("position.select", &json!({"id": id, "cell": "1"})).unwrap();
+    let form = Form::for_command("style.setOpening", &s).unwrap();
+    assert_eq!(form.target, Some(id));
+    assert_eq!(form.cell.as_deref(), Some("1"));
+    let opening = &form.fields[0];
+    assert_eq!(opening.name, "opening");
+    assert_eq!(opening.value, "fixed");
+    let Kind::Choice(options) = &opening.kind else { panic!("{:?}", opening.kind) };
+    let values: Vec<_> = options.iter().map(|(v, _)| v.as_str()).collect();
+    assert_eq!(values, Opening::NAMES);
+    assert!(options.iter().all(|(v, l)| l != v), "every opening has a label: {options:?}");
+    assert_eq!(form.params().unwrap(), json!({"id": id, "cell": "1", "opening": "fixed"}));
+}
+
+#[test]
+fn edit_forms_open_with_the_current_values() {
+    let (s, _) = with_item();
+    let form = Form::for_command("style.resize", &s).unwrap();
+    let values: Vec<_> = form.fields.iter().map(|f| (f.name, f.value.as_str())).collect();
+    assert_eq!(values, [("width", "1200"), ("height", "1400")]);
+    // Nothing changed: only the target goes.
+    assert_eq!(form.params().unwrap().as_object().unwrap().len(), 1);
+    let job = Form::for_command("job.set", &s).unwrap();
+    assert_eq!(job.fields.iter().find(|f| f.name == "code").unwrap().value, s.job().unwrap().code);
+    let new = Form::for_command("file.new", &s).unwrap();
+    assert_eq!(new.fields[0].value, s.next_job_code());
+}
+
+#[test]
+fn commands_without_input_run_directly() {
+    let (s, _) = with_item();
+    for id in ["calc.calculate", "style.merge", "style.addMullion", "file.save", "edit.undo", "position.nope"] {
+        assert!(Form::for_command(id, &s).is_none(), "{id}");
+    }
+    // Closing a job without changes asks nothing.
+    assert!(Form::for_command("file.close", &Session::new()).is_none());
+}
+
+#[test]
+fn closing_a_changed_job_asks_whether_to_discard() {
+    let (s, _) = with_item();
+    let form = Form::for_command("file.close", &s).unwrap();
+    assert_eq!(form.fields.len(), 1);
+    assert_eq!(form.fields[0].kind, Kind::Switch);
+    assert_eq!(form.params().unwrap(), json!({}));
+}
+
+#[test]
+fn paths_printouts_and_choices_come_from_the_docs() {
+    let (s, _) = with_item();
+    let pdf = Form::for_command("export.pdf", &s).unwrap();
+    assert_eq!(pdf.fields[0].kind, Kind::Path { save: true, extensions: vec!["pdf"] });
+    let Kind::Set(printouts) = &pdf.fields[1].kind else { panic!() };
+    assert_eq!(printouts.len(), 5);
+    assert_eq!(pdf.params().unwrap_err(), format!("{}: {}", label("path"), tr("this is required")));
+    let import = Form::for_command("catalog.import", &s).unwrap();
+    assert_eq!(import.fields[0].kind, Kind::Path { save: false, extensions: vec!["fpz", "toml"] });
+    assert_eq!(import.fields[1].kind, Kind::Text);
+    let status = Form::for_command("job.setStatus", &s).unwrap();
+    let Kind::Choice(options) = &status.fields[0].kind else { panic!() };
+    assert_eq!(options.len(), 5);
+    let split = Form::for_command("style.split", &s).unwrap();
+    let Kind::Choice(dirs) = &split.fields[0].kind else { panic!() };
+    assert_eq!(dirs.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>(), ["vertical", "horizontal"]);
+}
+
+/// Every command's form opens on a job with a selected item, with a label for each field and
+/// starting values of the right kind.
+#[test]
+fn every_form_opens_with_labelled_fields() {
+    let (s, _) = with_item();
+    for spec in all_commands() {
+        let Some(form) = Form::for_command(spec.id, &s) else { continue };
+        for f in &form.fields {
+            assert_ne!(label(f.name), f.name, "{}: {} has no label", spec.id, f.name);
+            match &f.kind {
+                Kind::Number => assert!(f.value.is_empty() || f.value.parse::<f64>().is_ok(), "{}: {} = {}", spec.id, f.name, f.value),
+                Kind::Choice(options) => assert!(options.iter().any(|(v, _)| *v == f.value), "{}: {}", spec.id, f.name),
+                Kind::Switch => assert!(f.value == "true" || f.value == "false", "{}: {} = {}", spec.id, f.name, f.value),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The name lists only hold parameters some command takes.
+#[test]
+fn number_and_switch_names_are_parameters() {
+    for name in NUMBERS.iter().chain(SWITCHES) {
+        assert!(all_commands().iter().any(|c| param_names(c.id).unwrap_or_default().contains(name)), "{name}");
+    }
+    for id in FORM_FIRST {
+        assert!(find_command(id).is_some(), "{id}");
+    }
+}
+
+#[test]
+fn notes_parse() {
+    assert_eq!(extensions("a .fpz profile archive or a FrameCraft catalog .toml"), ["fpz", "toml"]);
+    assert_eq!(extensions(".framecraft is added when the name has no extension"), ["framecraft"]);
+    assert_eq!(list_of("a list of a|b-c|d; default: all"), ["a", "b-c", "d"]);
+    assert_eq!(choices_of("estimate|order"), Some(vec![("estimate", ""), ("order", "")]));
+    assert_eq!(choices_of("mm"), None);
+    assert_eq!(choices_of("a list of x|y"), None);
+    assert_eq!(empty_label("\"\": the series' default"), "(the series' default)");
+    assert_eq!(unit("YYYY-MM-DD, \"\" for none"), "YYYY-MM-DD");
+    assert_eq!(number("12"), Some(json!(12)));
+    assert_eq!(number("0,5"), Some(json!(0.5)));
+    assert_eq!(number("1e999"), None);
+}
+
+#[test]
+fn ok_runs_the_command_and_errors_keep_the_form() {
+    let mut app = FrameApp::new(Session::new());
+    app.invoke("position.add").unwrap();
+    assert!(app.form.is_some());
+    app.form.as_mut().unwrap().field_mut("width").unwrap().value = "-5".into();
+    submit(&mut app);
+    let form = app.form.as_ref().expect("a refused size keeps the form open");
+    assert!(form.error.is_some());
+    app.form.as_mut().unwrap().field_mut("width").unwrap().value = "900".into();
+    submit(&mut app);
+    assert!(app.form.is_none(), "{:?}", app.form.as_ref().and_then(|f| f.error.clone()));
+    assert_eq!(app.session.job().unwrap().positions.len(), 1);
+    assert_eq!(app.session.job().unwrap().positions[0].style.width, 900.0);
+}

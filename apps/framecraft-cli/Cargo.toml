@@ -1,0 +1,22 @@
+[package]
+name = "framecraft-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "FrameCraft command line: job info, printouts and pictures, scripted commands, the command list"
+
+[[bin]]
+name = "framecraft-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-engine = { workspace = true }
+# Sizes as the drawings label them (`1200`, `1200.5`).
+framecraft-render = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }

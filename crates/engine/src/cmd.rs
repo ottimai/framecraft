@@ -96,6 +96,48 @@ pub fn param_names(id: &str) -> Option<&'static [&'static str]> {
     r.index.get(id).and_then(|i| r.names.get(*i)).and_then(|n| n.as_deref())
 }
 
+/// One parameter as a command's doc lists it, for a form that asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamDoc {
+    pub name: &'static str,
+    /// Marked `?`: the command has a default for it.
+    pub optional: bool,
+    /// The text in the brackets after the name (`mm`, `estimate|order`), or `""`.
+    pub note: &'static str,
+}
+
+/// The parameters command `id`'s doc lists, in order, one per item (an item that names several
+/// gives its first); `None` for an unknown id or a doc that isn't a `{…}` list.
+pub fn param_docs(id: &str) -> Option<Vec<ParamDoc>> {
+    let items = doc_items(find_command(id)?.params)?;
+    let doc = |item: &'static str| {
+        let name = *item_names(item).first()?;
+        let item = item.trim();
+        let first = item.split(|c: char| c.is_whitespace() || c == '(').next().unwrap_or_default();
+        Some(ParamDoc { name, optional: first.contains('?'), note: bracketed(item) })
+    };
+    Some(items.into_iter().filter_map(doc).collect())
+}
+
+/// The text inside an item's first top-level brackets (`size (mm; 0 shares…)` → `mm; 0 shares…`).
+fn bracketed(item: &'static str) -> &'static str {
+    let Some(open) = item.find('(') else { return "" };
+    let mut depth = 0usize;
+    for (i, c) in item.char_indices().filter(|(i, _)| *i >= open) {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return item.get(open + 1..i).unwrap_or_default();
+                }
+            }
+            _ => {}
+        }
+    }
+    item.get(open + 1..).unwrap_or_default()
+}
+
 /// Whether command `id` can't run without parameters: its doc lists one that isn't optional (no
 /// `?`), so a call with none is refused (`export.pdf` needs `path`). A UI that runs commands
 /// without parameters leaves these out. `false` for an unknown id or a doc that isn't a `{…}` list.

@@ -4,7 +4,7 @@
 
 FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (55 commands in the engine).
 
-**35 / 131 menu items (26.7%)**
+**36 / 131 menu items (27.5%)**
 
 ## Missing
 
@@ -15,7 +15,6 @@ FrameCraft commands registered for the incumbent's application menu, ribbon, job
 - `app.units`
 - `view.autoDimensions`
 - `view.toolbars`
-- `app.quit`
 - `position.wizard`
 - `facade.new`
 - `job.storeStyle`

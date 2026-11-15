@@ -1,0 +1,26 @@
+[package]
+name = "framecraft-ui-egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft egui frontend (ribbon, jobs and items tree, style designer canvas, properties, bill-of-materials tables, control channel); swappable: nothing below depends on it"
+
+[lints]
+workspace = true
+
+[dependencies]
+framecraft-doc = { workspace = true }
+framecraft-catalog = { workspace = true }
+framecraft-calc = { workspace = true }
+framecraft-render = { workspace = true }
+framecraft-engine = { workspace = true }
+craft-ui = { workspace = true }
+# The bundled faces, so text draws without system fonts (tests, the browser).
+egui = { workspace = true, features = ["default_fonts"] }
+kurbo = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+toml = { workspace = true }
+# Screenshots are encoded to PNG with the renderer's own encoder.
+tiny-skia = { workspace = true }

@@ -21,7 +21,7 @@ pub mod guard;
 mod session;
 
 pub use automation::{batch, file_access, params};
-pub use cmd::{CommandSpec, all_commands, find_command, needs_params, param_names, refuse_unknown_params};
+pub use cmd::{CommandSpec, ParamDoc, all_commands, find_command, needs_params, param_docs, param_names, refuse_unknown_params};
 pub(crate) use error::refused;
 pub use error::{EngineError, Result, bad};
 pub use session::{Doc, DocState, History, HistoryEntry, MAX_CATALOGS, MAX_DOCS, Selection, Session, UNDO_LIMIT, UiRequest, demo_catalog};
