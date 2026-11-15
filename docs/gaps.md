@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.k: the Database window sorts by any column and draws a profile's section; the Database window gap closed and the rest renumbered) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.l: the `.fpz` import reads the archives' price, accessory, glass and colour tables) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings and their data only, not prices, accessories, glass or defaults (**alpha blocker**) | Supplier data | 30–60 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, profile prices, accessories, glass and colours, not the series' defaults, kits or colour prices (**alpha blocker**) | Supplier data | 20–40 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~317–624 h. To alpha: gaps 1, 2 and the door part of 4, ~46–88 h.
+Total ~307–604 h. To alpha: gaps 1, 2 and the door part of 4, ~36–68 h.
 
 ## Entries
 
@@ -41,8 +41,13 @@ Total ~317–624 h. To alpha: gaps 1, 2 and the door part of 4, ~46–88 h.
 A fabricator works from a supplier's series: profiles with prices per colour, the accessories and
 glass that go with them, and the defaults that pick a frame, sash and bead for a new style. The
 `.fpz` import reads the section drawings and the values in their attribute tags into a FrameCraft
-series, and counts the rest of each archive's files without using them. Next: learn the remaining
-data files' layout from public catalog downloads (supplier data, never the incumbent's program),
+series, and the text tables in the archive's `Accessori/<maker>/` folder: profile prices per metre
+(`.pro`), accessories (`.fit`), glass (`.glt`, priced from `.gla`) and colours (`.clr`), each at
+its mill-finish (`GR`) row. Most archives list prices for only some of their profiles, and a few
+keep them in a database file that is not read. The rest of each archive's files are counted
+without being used. Still missing: the series' defaults (which frame, sash and bead a new style
+takes), accessory kits (`.kit`), prices per colour, and a real series checked end to end. Next:
+learn the remaining data files' layout from public catalog downloads (supplier data, never the incumbent's program),
 write each finding down in our own words, test with synthetic archives only, and import what
 maps onto `catalog::Series`. The importer keeps running nothing an archive contains. Wide range:
 it depends on what the files hold.

@@ -7,11 +7,12 @@
 //! the series' display names are in the root manifests. FrameCraft reads the drawings and those
 //! few values and builds a [`Catalog`] with one [`Series`] per series folder: each profile gets its
 //! code, description, a guessed [`Role`], its face and depth (from the drawing's extent), stock
-//! bar length, weight and the section drawing itself. Prices, colours, glass, accessories and the
-//! series' defaults are not in the drawings: an imported series is set up before positions are
-//! calculated in it. Everything else in the archive (node, structure and block files, `.ADD`
-//! files, the binary `SHAPES.DAT`) is counted in the [`ImportReport`] and left alone; nothing in an
-//! archive is ever run.
+//! bar length, weight and the section drawing itself. The text tables in `Accessori/<maker>/`
+//! add profile prices, accessories, glass and colours (see the `tables` module). The series'
+//! default profiles and the accessory kits are not read: an imported series is set up before
+//! positions are calculated in it. Everything else in the archive (node, structure and block
+//! files, the other tables, `.ADD` files, the binary `SHAPES.DAT`) is counted in the
+//! [`ImportReport`] and left alone; nothing in an archive is ever run.
 //!
 //! Drawing axes: the archives draw a section with the outside to the left and the glazing at the
 //! top, so a drawing's x runs through the depth and its y along the face. FrameCraft's sections
@@ -25,6 +26,16 @@ use framecraft_geom::{Joint, limits};
 
 use crate::{FormatError, dxf};
 
+#[path = "fpz_tables.rs"]
+mod tables;
+
+pub use tables::TableCounts;
+use tables::Tables;
+
+/// Bumped when an import of the same file gives more or different data, so a library that keeps
+/// a file's digest imports it again.
+pub const IMPORT_VERSION: u32 = 3;
+
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Import {
@@ -37,6 +48,8 @@ pub struct Import {
 pub struct ImportReport {
     pub series: usize,
     pub profiles: usize,
+    /// What the archive's tables added.
+    pub tables: TableCounts,
     /// Why items were skipped, one line each (at most [`MAX_REPORTED`], then a count).
     pub skipped: Vec<String>,
     /// Archive members not imported, counted by kind (extension, lowercase).
@@ -56,10 +69,12 @@ const JOIN: f64 = 0.01;
 pub(crate) struct Caps {
     pub entries: usize,
     pub member: u64,
+    /// A data table in `Accessori/<maker>/`: a maker's accessory list can pass 20 MiB.
+    pub table: u64,
     pub total: u64,
 }
 
-pub(crate) const CAPS: Caps = Caps { entries: 50_000, member: 16 * 1024 * 1024, total: 1024 * 1024 * 1024 };
+pub(crate) const CAPS: Caps = Caps { entries: 50_000, member: 16 * 1024 * 1024, table: 64 * 1024 * 1024, total: 1024 * 1024 * 1024 };
 
 impl ImportReport {
     fn skip(&mut self, why: String) {
@@ -98,6 +113,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     // series folder -> system folder -> drawings
     let mut found: BTreeMap<String, BTreeMap<String, Vec<Entry>>> = BTreeMap::new();
+    let mut tables = Tables::default();
     let entries: Vec<(usize, String, bool)> =
         (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
     for (index, path, is_dir) in entries {
@@ -122,6 +138,13 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
                 let text = read_text(&mut z, index, &path, caps, &mut left)?;
                 read_names(&text, upper == "ARCHIVE_REQUEST.XML", &mut names, &mut brand);
             }
+            [a, _, f] if a.eq_ignore_ascii_case("accessori") && Tables::takes(&extension(f)) => {
+                match read_member(&mut z, index, &path, caps.table, &mut left) {
+                    Ok(b) => tables.read(&extension(f), &decode(b)),
+                    Err(Budget::Member(why)) => report.skip(why),
+                    Err(Budget::Total(e)) => return Err(e),
+                }
+            }
             [_] if upper == "FPP_INSTALLER.XML" => {
                 report.ignore("installer script");
                 report.notes.push("The archive's installer instructions (FPP_INSTALLER.XML) were ignored: nothing in an archive is run.".into());
@@ -139,7 +162,15 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     }
     report.series = series.len();
     report.profiles = series.iter().map(|s| s.profiles.len()).sum();
-    report.notes.push("Prices, colours, glass, accessories and the series' default profiles are not in a profile archive: set them up before calculating positions in these series.".into());
+    let (accessories, glass, colours, counts) = tables.apply(&mut series, &mut report);
+    report.tables = counts;
+    report.notes.push(format!(
+        "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
+        counts.priced_profiles, report.profiles, counts.accessories, counts.glass, counts.colours
+    ));
+    report
+        .notes
+        .push("The series' default profiles and the accessory kits are not read: set them up before calculating positions in these series.".into());
     report.notes.push("Profile roles were guessed from their descriptions, and every series is marked aluminium: check both.".into());
     let stem = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
@@ -148,7 +179,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     if id.is_empty() {
         id = "imported".into();
     }
-    let catalog = Catalog { id, name: title, maker: brand, series, ..Catalog::default() };
+    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, ..Catalog::default() };
     catalog.validate()?;
     Ok(Import { catalog, report })
 }
@@ -329,6 +360,11 @@ fn slug(s: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
+/// A file's extension, lowercase, without the dot; empty when it has none.
+fn extension(file: &str) -> String {
+    file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+}
+
 /// How an archive member is counted in the report: its extension, or its name when it has none.
 fn kind(file: &str) -> String {
     let lower = file.to_lowercase();
@@ -367,12 +403,17 @@ fn size(n: u64) -> String {
     if n >= MIB && n.is_multiple_of(MIB) { format!("{} MiB", n / MIB) } else { format!("{n} bytes") }
 }
 
+/// Text as UTF-8, else as Latin-1 (which every byte string is).
+fn decode(b: Vec<u8>) -> String {
+    match String::from_utf8(b) {
+        Ok(s) => s,
+        Err(e) => e.into_bytes().iter().map(|&b| char::from(b)).collect(),
+    }
+}
+
 fn read_text(z: &mut zip::ZipArchive<Cursor<&[u8]>>, index: usize, path: &str, caps: Caps, left: &mut u64) -> Result<String, FormatError> {
     match read_member(z, index, path, caps.member, left) {
-        Ok(b) => Ok(match String::from_utf8(b) {
-            Ok(s) => s,
-            Err(e) => e.into_bytes().iter().map(|&b| char::from(b)).collect(),
-        }),
+        Ok(b) => Ok(decode(b)),
         Err(Budget::Member(_)) => Ok(String::new()),
         Err(Budget::Total(e)) => Err(e),
     }

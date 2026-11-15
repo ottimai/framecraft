@@ -85,8 +85,11 @@ does the same for every label the window builds from the engine's tables.
 - Catalogs are FrameCraft TOML. The bundled Demo 70 series (`data/catalogs/demo70.toml`) is
   invented.
 - `.fpz` archives are supplier profile catalogs: zips of DXF section drawings with data in their
-  attribute tags. FrameCraft reads the drawings and those values, counts the rest, and never runs
-  anything an archive contains.
+  attribute tags, plus semicolon-separated tables in `Accessori/<maker>/` (profile prices,
+  accessories, glass, colours). FrameCraft reads the drawings, those values and those tables,
+  counts the rest, and never runs anything an archive contains. The library digest of an
+  imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer
+  reads it again.
 - The **catalog library** (`engine::library`) keeps the catalogs a user imported or duplicated
   between sessions: `index.json` (id, name, maker, series and profile counts, source file and a
   digest of it) plus one `<id>.toml` per catalog, in `%APPDATA%\FrameCraft\catalogs`,

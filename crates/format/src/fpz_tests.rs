@@ -198,3 +198,103 @@ fn damaged_archives_never_panic() {
         let _ = import("x.fpz", &good[..cut]);
     }
 }
+
+/// An archive with the text tables of `Accessori/<maker>/`, in the public archives' layout.
+fn archive_with_tables() -> Vec<u8> {
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70", "DENS:1.25"])),
+        dxf("S70", "S70", "S200", section(78.0, 80.0, &["DESC:Anta"])),
+        dxf("S70", "S70", "B24", section(20.0, 12.0, &["DESC:Fermavetro"])),
+        // F100: a coloured price first, then the mill finish, which wins. S200 is listed under
+        // another series name. B24 has no price.
+        t(
+            "pro",
+            "S70;F100;14.5000;RAL 9010;;0.0000;;0.0000\nS70;F100;12.2500;GR;;0.0000;;0.0000\nOTHER;S200;9,75;GR;;0;;0\nS70;JUNK;abc;GR;;;;\nS70;NEG;-3;GR;;;;",
+        ),
+        // A screw sold by the piece in two finishes, a gasket by the metre, a linear item, a
+        // square-metre item, an empty code and a price that doesn't parse.
+        t(
+            "fit",
+            "ACME;SCREWS;A1;A1-W;Screw 4x20;ACC. PEZZO;1;100;RAL 9010;0.9000;;;;0;1;\n\
+             ACME;SCREWS;A1;;Screw 4x20;ACC. PEZZO;1;100;GR;0.5000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;\n\
+             ACME;CAPS;L2;;Cover strip;ACC. METRO LINEARE;2;1;GR;3.1000;;;;0;1;\n\
+             ACME;PANELS;Q3;;Insulation;ACC. METRO QUADRO;3;1;GR;20.0000;;;;0;1;\n\
+             ACME;SCREWS;;;No code;ACC. PEZZO;1;1;GR;1.0000;;;;0;1;\n\
+             ACME;SCREWS;A9;;Bad price;ACC. PEZZO;1;1;GR;n/a;;;;0;1;",
+        ),
+        // Glass with a decimal comma in its weight, one without a thickness, one too thick.
+        t(
+            "glt",
+            "GLASSES;4_16_4;Double glazing 4/16/4;20;24;1;0\nGLASSES;06MM;Single 6 mm;15,5;6;1;0\nGLASSES;X;No thickness;10;;1;0\nGLASSES;WALL;Too thick;10;900;1;0",
+        ),
+        t("gla", "Satin;;4_16_4;55.0000;;GLASSES;\nGR;;4_16_4;42.5000;;GLASSES;\nGR;;NOPE;9.0000;;GLASSES;"),
+        t("clr", "9010;Pure white;1;0;0;0\nANOD;;1;1;0;0\n;Nameless;1;0;0;0\n9010;Again;1;0;0;0"),
+        // A table this reader leaves alone.
+        t("kit", "ACME;KIT1;Kit;;;1;ACME;SCREWS;A1;Screw;4"),
+    ])
+}
+
+#[test]
+fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
+    use framecraft_catalog::Unit;
+    let import = import("acme.fpz", &archive_with_tables()).unwrap();
+    let cat = &import.catalog;
+    let s = cat.series("S70").unwrap();
+    let price = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap().price_m;
+    assert_eq!(price("F100"), 12.25, "the mill-finish row wins over the coloured one before it");
+    assert_eq!(price("S200"), 9.75, "a profile listed under another series name, decimal comma");
+    assert_eq!(price("B24"), 0.0);
+
+    let acc: Vec<(&str, Unit, f64)> = cat.accessories.iter().map(|a| (a.code.as_str(), a.unit, a.price)).collect();
+    assert_eq!(acc, [("A1", Unit::Piece, 0.5), ("G7", Unit::Metre, 1.2), ("L2", Unit::Metre, 3.1), ("Q3", Unit::Piece, 20.0)]);
+    assert_eq!(cat.accessories[0].description, "Screw 4x20");
+
+    assert_eq!(cat.glass.len(), 2);
+    let g = cat.glass.iter().find(|g| g.code == "4_16_4").unwrap();
+    assert_eq!((g.thickness, g.kg_m2, g.price_m2), (24.0, 20.0, 42.5));
+    assert_eq!(g.description, "Double glazing 4/16/4");
+    let g = cat.glass.iter().find(|g| g.code == "06MM").unwrap();
+    assert_eq!((g.thickness, g.kg_m2, g.price_m2), (6.0, 15.5, 0.0));
+
+    let colours: Vec<(&str, &str)> = cat.colours.iter().map(|c| (c.code.as_str(), c.name.as_str())).collect();
+    assert_eq!(colours, [("9010", "Pure white"), ("ANOD", "ANOD")], "the first row of a code stays; no name: the code");
+
+    let r = &import.report;
+    assert_eq!((r.tables.priced_profiles, r.tables.accessories, r.tables.glass, r.tables.colours), (2, 4, 2, 2));
+    for table in ["profile prices: 2 rows", "accessories: 2 rows", "glass: 2 rows", "colours: 1 row "] {
+        assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
+    }
+    assert_eq!(r.ignored.get(".kit"), Some(&1));
+    assert!(r.notes.iter().any(|n| n.contains("prices for 2 of 3 profiles, 4 accessories, 2 glass types and 2 colours")), "{:?}", r.notes);
+    cat.validate().unwrap();
+}
+
+#[test]
+fn damaged_tables_never_panic() {
+    let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
+    for ext in ["pro", "fit", "glt", "gla", "clr"] {
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
+        let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
+        let import = import("acme.fpz", &z).unwrap();
+        import.catalog.validate().unwrap();
+    }
+}
+
+#[test]
+fn a_table_too_large_is_reported_and_the_rest_imported() {
+    let big = "ACME;G;A1;;Screw;ACC. PEZZO;1;1;GR;0.5\r\n".repeat(100);
+    let z = zip_of(&[
+        dxf("S70", "S70", "F1", section(70.0, 60.0, &[])),
+        ("Accessori/ACME/Acme.fit".into(), big.into_bytes()),
+        ("Accessori/ACME/Acme.clr".into(), b"9010;White;1".to_vec()),
+    ]);
+    let r = import_with("x.fpz", &z, Caps { table: 1_000, ..CAPS }).unwrap();
+    assert!(r.catalog.accessories.is_empty());
+    assert_eq!(r.catalog.colours.len(), 1);
+    assert!(r.report.skipped.iter().any(|s| s.contains("Acme.fit") && s.contains("larger than")), "{:?}", r.report.skipped);
+    // A table larger than other members are allowed is still read.
+    let r = import_with("x.fpz", &z, Caps { member: 1_000, ..CAPS }).unwrap();
+    assert_eq!(r.catalog.accessories.len(), 1);
+}

@@ -126,7 +126,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let bytes = file_access::read_capped(&path, limits::MAX_FILE_BYTES)?;
     let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let source = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let hash = crate::library::digest(&bytes);
+    // The importer's version is part of the digest, so a better importer reads the file again.
+    let hash = format!("{}-v{}", crate::library::digest(&bytes), framecraft_format::IMPORT_VERSION);
     // The same file imported under the same id again: the library has it already.
     if let Some(e) = id.as_deref().and_then(|id| s.library.as_ref().and_then(|l| l.entry(id))).filter(|e| e.hash == hash) {
         return Ok(json!({"id": e.id, "name": e.name, "unchanged": true, "saved": true, "series": e.series, "profiles": e.profiles}));
@@ -174,6 +175,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "profiles": report.profiles,
         "glass": catalog.glass.len(),
         "colours": catalog.colours.len(),
+        "accessories": catalog.accessories.len(),
+        "priced_profiles": report.tables.priced_profiles,
         "skipped": report.skipped,
         "ignored": report.ignored,
         "notes": report.notes,

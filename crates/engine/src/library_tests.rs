@@ -126,7 +126,13 @@ fn importing_the_same_file_again_changes_nothing() {
     assert_eq!(again["unchanged"], true);
     let entry = s.library.as_ref().unwrap().entry(&id).unwrap().clone();
     assert_eq!(entry.source, "Supplier 2024.toml");
-    assert_eq!(entry.hash, library::digest(framecraft_catalog::DEMO70_TOML.as_bytes()));
+    let digest = library::digest(framecraft_catalog::DEMO70_TOML.as_bytes());
+    assert_eq!(entry.hash, format!("{digest}-v{}", framecraft_format::IMPORT_VERSION));
+    // The same file read by an older importer (its digest has no version) is read again.
+    let c = s.catalog(&id).unwrap();
+    s.library.as_mut().unwrap().save(&c, Some(("Supplier 2024.toml", &digest))).unwrap();
+    let newer = ex(&mut s, "catalog.import", json!({"path": path, "id": id}));
+    assert!(newer.get("unchanged").is_none());
     // A changed file is imported again.
     std::fs::write(&file, framecraft_catalog::DEMO70_TOML.replace("Demo", "Changed")).unwrap();
     let changed = ex(&mut s, "catalog.import", json!({"path": path, "id": id}));

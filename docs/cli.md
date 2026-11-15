@@ -125,8 +125,9 @@ desktop app lists after the bundled demo (see [architecture](architecture.md#fil
 library is `--library DIR`, else `FRAMECRAFT_LIBRARY`, else the user's data folder. Each file
 becomes catalog `id` = its file name in lower case with runs of other characters turned into `-`
 (`SUPPLIER_2024.fpz` → `supplier-2024`). Each file runs in a session of its own and prints one JSON line:
-the `catalog.import` result with `file` and `ok`, or `{"file", "id", "ok": false, "error"}`. A
-file imported before under that id and unchanged since prints `"unchanged": true` and is not
+the `catalog.import` result with `file` and `ok`, or `{"file", "id", "ok": false, "error"}`. The result counts the archive's
+`accessories`, `glass`, `colours` and `priced_profiles`. A
+file imported before under that id, unchanged since and by the same importer version prints `"unchanged": true` and is not
 parsed again. A last line sums up `{library, files, failed, catalogs}`. The exit code is 1 when
 any file failed; the others are imported anyway.
 
