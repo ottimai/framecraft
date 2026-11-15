@@ -177,6 +177,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "colours": catalog.colours.len(),
         "accessories": catalog.accessories.len(),
         "priced_profiles": report.tables.priced_profiles,
+        "series_with_defaults": report.tables.defaults,
+        "series_with_beads": report.tables.beads,
         "skipped": report.skipped,
         "ignored": report.ignored,
         "notes": report.notes,

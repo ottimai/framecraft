@@ -276,7 +276,7 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
 #[test]
 fn damaged_tables_never_panic() {
     let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
-    for ext in ["pro", "fit", "glt", "gla", "clr"] {
+    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns"] {
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
         let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
         let import = import("acme.fpz", &z).unwrap();
@@ -299,4 +299,85 @@ fn a_table_too_large_is_reported_and_the_rest_imported() {
     // A table larger than other members are allowed is still read.
     let r = import_with("x.fpz", &z, Caps { member: 1_000, ..CAPS }).unwrap();
     assert_eq!(r.catalog.accessories.len(), 1);
+}
+
+/// An archive whose use, profile-list and glazing tables set a series up: a frame, sash and
+/// mullion by use code, rebates, and beads by glass thickness, one kept in a common series.
+fn archive_with_rules() -> Vec<u8> {
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    zip_of(&[
+        dxf("S70", "S70", "F050", section(70.0, 50.0, &["DESC:Telaio ridotto"])),
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        dxf("S70", "S70", "S200", section(78.0, 80.0, &["DESC:Anta"])),
+        dxf("S70", "S70", "M30", section(70.0, 84.0, &["DESC:Montante"])),
+        dxf("S70", "S70", "B24", section(20.0, 12.0, &["DESC:Profilo"])),
+        dxf("S70", "S70", "X1", section(20.0, 12.0, &["DESC:Telaio di servizio"])),
+        dxf("S70", "S70", "T40", section(70.0, 40.0, &["DESC:Traverso"])),
+        dxf("COM", "COM", "CB20", section(18.0, 14.0, &["DESC:Fermavetro comune"])),
+        // F050 is listed first but its rebate has no beads; M30 is both mullion and transom;
+        // B24 takes its use from the one-row table. X1 is not listed at all. T40, a transom with
+        // another rebate, is not the default transom.
+        t("pru", "S70;F050;8050\nS70;F100;8050\nS70;S200;8090\nS70;S200;8410\nS70;M30;8070\nS70;M30;8060\nS70;T40;8070\nCOM;CB20;8180\nS70;BAD;x"),
+        t("pri", "S70;B24;0;;8270;0;0;0;0;0;0;0;0;0;;0.0000"),
+        t(
+            "prt",
+            "S70;F050;Telaio ridotto;1;0;25;0\nS70;F100;Telaio 70;1;0;41,6;0\nS70;S200;Anta;1;0;41.6;0\nS70;M30;Montante;1;0;41,6;0\nS70;T40;Traverso;1;0;32;0",
+        ),
+        // 4 and 5 mm: the common bead; 6 mm: the series' own; 20-24 mm: the common one again;
+        // the 25 mm rebate holds glass slid in without a bead.
+        t(
+            "pns",
+            "A1;Bead;F.IRD;0.5;S70;4.0000;41.6000;COM|CB20;;0\nA1;Bead;F.IRD;0.5;S70;5.0000;41.6000;COM|CB20;;0\n\
+             A1;Bead;F.IRD;0.5;S70;6.0000;41.6000;S70|B24;;0\nA1;Bead;F.IRD;0.5;S70;20;41.6;COM|CB20;;0\n\
+             A1;Bead;F.IRD;0.5;S70;21;41.6;COM|CB20;;0\nA1;Bead;F.IRD;0.5;S70;22;41.6;COM|CB20;;0\n\
+             A1;Bead;F.IRD;0.5;S70;23;41.6;COM|CB20;;0\nA1;Bead;F.IRD;0.5;S70;24;41.6;COM|CB20;;0\n\
+             A2;Slid in;F.IRD;0;S70;16;25;;;0\nA3;Bad;F.IRD;0;S70;n/a;25;COM|CB20;;0",
+        ),
+        t("pro", "S70;F100;12.0000;GR;;0;;0\nS70;F050;10.0000;GR;;0;;0"),
+        t("glt", "GLASSES;06MM;Single 6 mm;15;6;1;0\nGLASSES;4_16_4;Double 4/16/4;20;24;1;0\nGLASSES;8_20_8;Triple;30;36;1;0"),
+        t("gla", "GR;;4_16_4;42.5000;;GLASSES;\nGR;;8_20_8;80.0000;;GLASSES;"),
+        t("clr", "9010;Pure white;1;0;0;0"),
+    ])
+}
+
+#[test]
+fn the_use_and_glazing_tables_set_a_series_up() {
+    use framecraft_catalog::Role;
+    let import = import("acme.fpz", &archive_with_rules()).unwrap();
+    let cat = &import.catalog;
+    let s = cat.series("S70").unwrap();
+    let role = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap().role;
+    assert_eq!(role("M30"), Role::Mullion, "the mullion use wins over the transom one");
+    assert_eq!(role("B24"), Role::Bead, "from the one-row table");
+    assert_eq!(role("X1"), Role::Frame, "not listed: the description's guess");
+    assert_eq!(role("T40"), Role::Transom);
+    let d = &s.defaults;
+    assert_eq!(d.frame, "F100", "F050 is first but its rebate has no beads");
+    assert_eq!((d.sash.as_str(), d.mullion.as_str(), d.transom.as_str()), ("S200", "M30", ""));
+    assert_eq!(d.colour, "GR", "the mill finish every imported price is for");
+    assert_eq!(d.glass, "4_16_4", "the first priced glass a bead holds (8/20/8 is too thick)");
+    let beads: Vec<(f64, f64, &str)> = s.beads.iter().map(|b| (b.min, b.max, b.profile.as_str())).collect();
+    assert_eq!(beads, [(3.5, 5.49, "CB20"), (5.5, 6.49, "B24"), (19.5, 24.49, "CB20")]);
+    assert_eq!(s.bead_for(24.0).unwrap().code, "CB20");
+    assert!(s.bead_for(12.0).is_err());
+    assert_eq!(role("CB20"), Role::Bead, "copied from the common series");
+    assert_eq!(s.profiles.iter().find(|p| p.code == "CB20").unwrap().face, 14.0);
+    assert!(cat.series("COM").unwrap().defaults.frame.is_empty(), "a series without a frame or sash gets no defaults");
+    let colours: Vec<&str> = cat.colours.iter().map(|c| c.code.as_str()).collect();
+    assert_eq!(colours, ["9010", "GR"]);
+    let r = &import.report;
+    assert_eq!((r.tables.roles, r.tables.defaults, r.tables.beads), (7, 1, 1));
+    for table in ["profile uses: 1 row", "glazing: 1 row"] {
+        assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
+    }
+    assert!(r.notes.iter().any(|n| n.contains("default profiles for 1 series and glazing beads for 1")), "{:?}", r.notes);
+    cat.validate().unwrap();
+}
+
+#[test]
+fn without_use_tables_nothing_is_picked() {
+    let import = import("acme.fpz", &archive_with_tables()).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    assert!(s.defaults.frame.is_empty() && s.beads.is_empty());
+    assert!(import.catalog.colours.iter().all(|c| c.code != "GR"));
 }

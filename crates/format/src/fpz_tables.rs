@@ -9,16 +9,25 @@
 //!   (mm); …
 //! - `.gla`: glass prices: finish; ; code; price per m²; …
 //! - `.clr`: colours: code; name; …
+//! - `.PRU`: what a profile is used as: series; code; use code (one row per use). `.PRI` lists
+//!   the same uses on one row: series; code; ; ; use; use; ….
+//! - `.PRT`: the profile list: series; code; description; …; the glazing rebate (mm) in the sixth
+//!   field, which keys the glazing table.
+//! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
+//!   `series|code`; … (one row per thickness and rebate).
+//!
+//! What the uses, rebates and glazing rows make of a series is in the `setup` module.
 //!
 //! A table lists an item once per finish. The mill finish (`GR`, *grezzo*) is the base price, so
 //! its row wins; an item without one takes its first row. Fields that don't parse, prices outside
 //! the catalog's limits and glass without a usable thickness are skipped and reported.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{Accessory, Colour, Glass, Series, Unit};
 use framecraft_geom::limits;
 
+use super::setup::{self, Glazing, SetupCounts};
 use super::{ImportReport, clip};
 
 /// The mill finish: the base price of an item listed per finish.
@@ -27,6 +36,10 @@ const MILL: &str = "GR";
 const MAX_GLASS_MM: f64 = 200.0;
 /// The heaviest glass taken from a table (kg/m²).
 const MAX_GLASS_KG: f64 = 1000.0;
+/// The deepest glazing rebate taken from a table (mm).
+const MAX_REBATE_MM: f64 = 1000.0;
+/// The most use codes kept for one profile.
+const MAX_USES: usize = 32;
 
 /// A value and whether it came from a mill-finish row.
 type Picked<T> = (bool, T);
@@ -42,6 +55,11 @@ pub(super) struct Tables {
     glass: BTreeMap<String, Glass>,
     glass_prices: BTreeMap<String, Picked<f64>>,
     colours: BTreeMap<String, Colour>,
+    /// Use codes by series and profile code.
+    uses: BTreeMap<(String, String), BTreeSet<u32>>,
+    /// Glazing rebate (mm) by series and profile code.
+    rebates: BTreeMap<(String, String), f64>,
+    glazing: Glazing,
     /// Rows that didn't parse, by table.
     bad_rows: BTreeMap<&'static str, usize>,
 }
@@ -60,6 +78,12 @@ pub struct TableCounts {
     pub accessories: usize,
     pub glass: usize,
     pub colours: usize,
+    /// Profiles whose role came from the archive's use codes.
+    pub roles: usize,
+    /// Series given default profiles.
+    pub defaults: usize,
+    /// Series given glazing-bead rules.
+    pub beads: usize,
 }
 
 /// A number as the tables write it: `.` or `,` as the decimal mark, finite.
@@ -91,7 +115,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns")
     }
 
     /// Reads one table file.
@@ -108,6 +132,10 @@ impl Tables {
                 "glt" => self.glass(field(1), field(2), field(3), field(4)),
                 "gla" => self.glass_price(field(0), field(2), field(3)),
                 "clr" => self.colour(field(0), field(1)),
+                "pru" => self.uses(field(0), field(1), f.get(2..3).unwrap_or_default()),
+                "pri" => self.uses(field(0), field(1), f.get(4..f.len().min(14)).unwrap_or_default()),
+                "prt" => self.rebate(field(0), field(1), field(5)),
+                "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
                 _ => true,
             };
             if !ok {
@@ -116,6 +144,9 @@ impl Tables {
                     "fit" => "accessories",
                     "glt" => "glass",
                     "gla" => "glass prices",
+                    "pru" | "pri" => "profile uses",
+                    "prt" => "profile list",
+                    "pns" => "glazing",
                     _ => "colours",
                 };
                 *self.bad_rows.entry(table).or_default() += 1;
@@ -196,6 +227,56 @@ impl Tables {
         true
     }
 
+    /// A profile's use codes; `0` fills unused fields.
+    fn uses(&mut self, series: &str, code: &str, uses: &[&str]) -> bool {
+        if series.is_empty() || code.is_empty() || uses.is_empty() {
+            return false;
+        }
+        let mut codes = Vec::new();
+        for u in uses.iter().filter(|u| !u.is_empty()) {
+            match u.parse::<u32>() {
+                Ok(0) => {}
+                Ok(n) => codes.push(n),
+                Err(_) => return false,
+            }
+        }
+        let set = self.uses.entry((series.to_string(), code.to_string())).or_default();
+        // A profile has a handful of uses; a hostile table can't grow one without bound.
+        set.extend(codes.into_iter().take(MAX_USES.saturating_sub(set.len())));
+        true
+    }
+
+    fn rebate(&mut self, series: &str, code: &str, rebate: &str) -> bool {
+        if series.is_empty() || code.is_empty() {
+            return false;
+        }
+        match num(rebate) {
+            Some(r) if r > 0.0 && r <= MAX_REBATE_MM => {
+                self.rebates.entry((series.to_string(), code.to_string())).or_insert(r);
+                true
+            }
+            Some(r) => r == 0.0,
+            None => rebate.is_empty(),
+        }
+    }
+
+    fn glazing_row(&mut self, series: &str, thickness: &str, rebate: &str, bead: &str) -> bool {
+        let t = num(thickness).filter(|t| *t > 0.0 && *t <= MAX_GLASS_MM);
+        let r = num(rebate).filter(|r| *r >= 0.0 && *r <= MAX_REBATE_MM);
+        let (Some(t), Some(r), false) = (t, r, series.is_empty()) else { return false };
+        if bead.is_empty() {
+            // Glass slid into the profile: no bead.
+            return true;
+        }
+        let (bead_series, code) = bead.split_once('|').unwrap_or(("", bead));
+        if code.trim().is_empty() {
+            return false;
+        }
+        let rows = self.glazing.entry(series.to_string()).or_default().entry(setup::tenths(r)).or_default();
+        rows.entry(setup::tenths(t)).or_insert_with(|| (bead_series.trim().to_string(), code.trim().to_string()));
+        true
+    }
+
     /// Prices the profiles in `series` and returns the accessories, glass and colours, each
     /// sorted by code and capped at the catalog's limit.
     pub(super) fn apply(self, series: &mut [Series], report: &mut ImportReport) -> (Vec<Accessory>, Vec<Glass>, Vec<Colour>, TableCounts) {
@@ -236,7 +317,11 @@ impl Tables {
             })
             .take(limits::MAX_CATALOG_ITEMS)
             .collect();
-        let colours: Vec<Colour> = self.colours.into_values().take(limits::MAX_CATALOG_ITEMS).collect();
+        let mut colours: Vec<Colour> = self.colours.into_values().take(limits::MAX_CATALOG_ITEMS).collect();
+        let SetupCounts { roles, defaults, beads } = setup::set_up(series, &self.uses, &self.rebates, &self.glazing, &glass, &mut colours);
+        counts.roles = roles;
+        counts.defaults = defaults;
+        counts.beads = beads;
         for (table, n) in self.bad_rows {
             report.skip(format!("{table}: {n} {} without a usable code, price or thickness", if n == 1 { "row" } else { "rows" }));
         }

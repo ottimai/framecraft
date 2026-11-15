@@ -86,7 +86,8 @@ does the same for every label the window builds from the engine's tables.
   invented.
 - `.fpz` archives are supplier profile catalogs: zips of DXF section drawings with data in their
   attribute tags, plus semicolon-separated tables in `Accessori/<maker>/` (profile prices,
-  accessories, glass, colours). FrameCraft reads the drawings, those values and those tables,
+  accessories, glass, colours, profile uses, rebates and glazing beads). From the use and glazing
+  tables `format::fpz_setup` picks each series' roles, defaults and bead rules. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer
   reads it again.

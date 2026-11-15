@@ -26,6 +26,8 @@ use framecraft_geom::{Joint, limits};
 
 use crate::{FormatError, dxf};
 
+#[path = "fpz_setup.rs"]
+mod setup;
 #[path = "fpz_tables.rs"]
 mod tables;
 
@@ -34,7 +36,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 4;
+pub const IMPORT_VERSION: u32 = 5;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -168,10 +170,13 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
         counts.priced_profiles, report.profiles, counts.accessories, counts.glass, counts.colours
     ));
-    report
-        .notes
-        .push("The series' default profiles and the accessory kits are not read: set them up before calculating positions in these series.".into());
-    report.notes.push("Profile roles were guessed from their descriptions, and every series is marked aluminium: check both.".into());
+    report.notes.push(format!(
+        "From the archive's use and glazing tables: roles for {} profiles, default profiles for {} series and glazing beads for {}. The defaults are picked, not given by the archive (the first sash and frame by code with a bead for their rebate, a priced one first; the mill-finish colour; the first priced glass a bead holds): check them. Accessory kits are not read.",
+        counts.roles, counts.defaults, counts.beads
+    ));
+    report.notes.push(
+        "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
+    );
     let stem = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
     let title = if brand.is_empty() { stem.trim().to_string() } else { brand.clone() };

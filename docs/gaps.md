@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.m: profile prices per kg; an imported series priced end to end) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.n: series defaults and glazing beads from `.fpz` use and glazing tables) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, profile prices, accessories, glass and colours, not the series' defaults, kits or colour prices (**alpha blocker**) | Supplier data | 20–40 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults and glazing beads; not kits, colour prices or doors (**alpha blocker**) | Supplier data | 15–30 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~307–604 h. To alpha: gaps 1, 2 and the door part of 4, ~36–68 h.
+Total ~302–594 h. To alpha: gaps 1, 2 and the door part of 4, ~31–58 h.
 
 ## Entries
 
@@ -44,9 +44,16 @@ glass that go with them, and the defaults that pick a frame, sash and bead for a
 series, and the text tables in the archive's `Accessori/<maker>/` folder: profile prices per metre,
 or per kg times the profile's weight (`.pro`), accessories (`.fit`), glass (`.glt`, priced from `.gla`) and colours (`.clr`), each at
 its mill-finish (`GR`) row. Most archives list prices for only some of their profiles, and a few
-keep them in a database file that is not read. The rest of each archive's files are counted
-without being used. Still missing: the series' defaults (which frame, sash and bead a new style
-takes), accessory kits (`.kit`), prices per colour, and a real series checked end to end. Next:
+keep them in a database file that is not read. The use tables (`.PRU`, `.PRI`) give each profile
+its role by use code (frame, sash, mullion, transom, bead, threshold), the profile list (`.PRT`)
+its glazing rebate, and the glazing table (`.PNS`) the bead for each glass thickness and rebate.
+From these each series gets a default frame, sash and mullion, bead rules by glass thickness
+(beads kept in a common series are copied in), the mill-finish colour and a glass its beads
+hold. Archives don't name the defaults, so they are picked (the first sash and frame by code with
+beads for their rebate, a priced one first) and the import report says to check them. The rest
+of each archive's files are counted without being used. Still missing: accessory kits (`.kit`),
+prices per colour, door profiles in a style, and the picked defaults compared with the
+supplier's own. Next:
 learn the remaining data files' layout from public catalog downloads (supplier data, never the incumbent's program),
 write each finding down in our own words, test with synthetic archives only, and import what
 maps onto `catalog::Series`. The importer keeps running nothing an archive contains. Wide range:
@@ -54,13 +61,13 @@ it depends on what the files hold.
 
 Imported catalogs are kept in the catalog library between sessions, and `framecraft-cli catalog
 import` fills it in bulk. Measured on 89 public supplier archives: every one imports (2,787 series,
-229,329 profiles, 1.3 GB of TOML, 93 s on a release build); a few DXF drawings per archive are
-skipped as out of range. An imported series has no default frame, sash, mullion, colour or glass
-and no beads, so it calculates only after the defaults are set in the Database window (the series'
-`defaults` field is edited as JSON for now) and the job picks the edited catalog up with
-`catalog.use`. Checked in the VM on one imported aluminium series: with its defaults set, a
-1200 × 1400 mm two-light window calculated from the archive's own profile and glass prices, with
-a warning that the series has no bead for its glass, and no accessories until kits are read.
+229,329 profiles, 1.3 GB of TOML, 96 s on a release build); a few DXF drawings per archive are
+skipped as out of range. 2,280 of the 2,787 series get default profiles and 1,520 get bead rules;
+the rest lack a frame or sash in the use tables or a glazing table. Checked in the VM on one
+imported aluminium series with nothing entered by hand: a new 1200 × 1400 mm two-light window
+(one fixed light, one casement) took the picked frame, sash, mullion, beads, colour and glass and
+calculated from the archive's own profile and glass prices, with no accessories until kits are
+read.
 
 ### 2. Comparison with the manuals
 
