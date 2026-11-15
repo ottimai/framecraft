@@ -109,7 +109,14 @@ from the job's, and a script that fails is rolled back as a whole.
 {"command": "catalog.setRecord", "params": {"catalog": "shop", "table": "glass", "code": "G24", "fields": {"price_m2": 52.8}}}
 {"command": "catalog.addRecord", "params": {"catalog": "shop", "table": "labour", "record": {"code": "L-GLZ", "description": "Glazing", "phase": "assembly", "rate_h": 34}}}
 {"command": "catalog.use", "params": {"id": "shop"}}
+{"command": "position.add", "params": {"width": 1200, "height": 1400}}
+{"command": "catalog.createPriceList", "params": {"code": "PL-STD", "widths": "600-1800/200", "heights": "800-2200/200"}}
+{"command": "catalog.createPriceList", "params": {"code": "PL-CUST", "widths": [1000, 1200], "heights": [1400], "customer": "A customer", "discount_pct": 8}}
 ```
+
+A price list prices the selected position at every width and height given, as an estimate of
+that one window would, and keeps the grid in the catalog (`price_lists`); the same code prices
+it again.
 
 ## catalog
 

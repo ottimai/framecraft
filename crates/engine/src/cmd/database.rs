@@ -41,7 +41,7 @@ const JOINTS: &[&str] = &["mitre", "long", "short"];
 const PHASES: &[&str] = &["cutting", "machining", "assembly", "installation"];
 
 /// Every table, in the order the Database window lists them.
-pub const TABLES: [Table; 14] = [
+pub const TABLES: [Table; 15] = [
     Table {
         key: "series",
         command: "database.series",
@@ -166,6 +166,14 @@ pub const TABLES: [Table; 14] = [
         choices: &[],
         template: || json!({"code": "", "description": "", "series": "", "standard": "EN 14351-1"}),
     },
+    Table {
+        key: "price_lists",
+        command: "catalog.priceLists",
+        label: "Price lists",
+        columns: &["code", "name", "series", "customer", "discount_pct", "widths", "heights"],
+        choices: &[],
+        template: || json!({"code": "", "name": "", "series": "", "customer": "", "discount_pct": 0.0, "widths": [], "heights": [], "prices": []}),
+    },
 ];
 
 impl Table {
@@ -220,21 +228,21 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "catalog.addRecord",
             "Add record",
-            "{catalog, table (series | profiles | accessories | glass | panels | colours | treatments | kits | estimate_configs | labour | expenses | profile_thermal | glass_thermal | ce_certificates), series? (profiles: default the first), record (an object with at least a code)}",
+            "{catalog, table (series | profiles | accessories | glass | panels | colours | treatments | kits | estimate_configs | labour | expenses | profile_thermal | glass_thermal | ce_certificates | price_lists), series? (profiles: default the first), record (an object with at least a code)}",
             false,
             add_record
         ),
         spec!(
             "catalog.setRecord",
             "Edit record",
-            "{catalog, table (series | profiles | accessories | glass | panels | colours | treatments | kits | estimate_configs | labour | expenses | profile_thermal | glass_thermal | ce_certificates), series? (profiles: default the first), code, fields (an object: the fields to change)}",
+            "{catalog, table (series | profiles | accessories | glass | panels | colours | treatments | kits | estimate_configs | labour | expenses | profile_thermal | glass_thermal | ce_certificates | price_lists), series? (profiles: default the first), code, fields (an object: the fields to change)}",
             false,
             set_record
         ),
         spec!(
             "catalog.deleteRecord",
             "Delete record",
-            "{catalog, table (series | profiles | accessories | glass | panels | colours | treatments | kits | estimate_configs | labour | expenses | profile_thermal | glass_thermal | ce_certificates), series? (profiles: default the first), code}",
+            "{catalog, table (series | profiles | accessories | glass | panels | colours | treatments | kits | estimate_configs | labour | expenses | profile_thermal | glass_thermal | ce_certificates | price_lists), series? (profiles: default the first), code}",
             false,
             delete_record
         ),
@@ -281,6 +289,11 @@ fn cell(v: Option<&Value>) -> Value {
     match v {
         None | Some(Value::Null) => Value::String(String::new()),
         Some(Value::Array(a)) if a.iter().all(|x| x.is_string()) => Value::String(a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")),
+        // Sizes: the first and last, and how many (`800–1600 (5)`).
+        Some(Value::Array(a)) if !a.is_empty() && a.iter().all(Value::is_number) => {
+            let n = |x: Option<&Value>| x.and_then(Value::as_f64).map(|f| format!("{f}")).unwrap_or_default();
+            Value::String(if a.len() == 1 { n(a.first()) } else { format!("{}–{} ({})", n(a.first()), n(a.last()), a.len()) })
+        }
         Some(Value::Array(a)) => Value::String(format!("[{}]", a.len())),
         Some(Value::Object(_)) => Value::String("{…}".into()),
         Some(v) => v.clone(),
@@ -330,7 +343,7 @@ fn code_of(v: &Value) -> &str {
 }
 
 /// Opens table `cmd` of a catalog: its columns and rows, for the Database window.
-fn open(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
+pub(crate) fn open(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
     let table = table_of_command(cmd).ok_or_else(|| EngineError::Other(format!("`{cmd}` opens no table")))?;
     let c = chosen(s, cmd, p)?;
     let series = opt_string(cmd, p, "series")?;
@@ -382,7 +395,7 @@ fn table_param(cmd: &str, p: &Value) -> Result<&'static Table> {
 
 /// Applies `f` to the JSON of catalog `catalog`, checks the result and puts it in place of the
 /// loaded one. The bundled demo is refused.
-fn edit(s: &mut Session, cmd: &str, p: &Value, f: impl FnOnce(&mut Value) -> Result<Value>) -> Result<Value> {
+pub(crate) fn edit(s: &mut Session, cmd: &str, p: &Value, f: impl FnOnce(&mut Value) -> Result<Value>) -> Result<Value> {
     let id = req_string(cmd, p, "catalog")?;
     let c = s.catalog(id.trim())?;
     if is_builtin(&c) {

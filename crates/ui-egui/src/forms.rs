@@ -31,6 +31,7 @@ pub const FORM_FIRST: &[&str] = &[
 
 /// Parameter names whose value is a number.
 pub const NUMBERS: &[&str] = &[
+    "discount_pct",
     "width",
     "height",
     "qty",
@@ -179,7 +180,7 @@ impl Form {
 /// item (`id`, except a catalog's id), the cell and the job (`uid`).
 fn from_selection(cmd: &str, name: &str) -> bool {
     match name {
-        "id" => !cmd.starts_with("catalog."),
+        "id" => !cmd.starts_with("catalog.") || cmd == "catalog.createPriceList",
         "cell" | "uid" => true,
         _ => false,
     }
@@ -406,6 +407,10 @@ pub fn label(name: &str) -> &str {
         "dop_prefix" => tr("DoP number prefix"),
         "next_dop" => tr("Next DoP number"),
         "theme" => tr("Theme"),
+        "widths" => tr("Widths"),
+        "heights" => tr("Heights"),
+        "customer" => tr("Customer"),
+        "discount_pct" => tr("Customer discount %"),
         other => other,
     }
 }
@@ -414,6 +419,19 @@ pub fn label(name: &str) -> &str {
 pub fn unit(note: &'static str) -> &'static str {
     let first = note.split([';', ',']).next().unwrap_or_default().trim();
     if first.len() <= 20 && !first.contains('"') { first } else { "" }
+}
+
+/// The sizes a new price list starts with: around the selected window's, every 200 mm.
+fn price_list_sizes(name: &str, pos: Option<&Position>) -> Option<String> {
+    let around = |v: f64| {
+        let mid = (v / 200.0).round() * 200.0;
+        format!("{}-{}/200", (mid - 400.0).max(200.0), mid + 400.0)
+    };
+    match name {
+        "widths" => Some(pos.map_or_else(|| "800-1600/200".into(), |p| around(p.style.width))),
+        "heights" => Some(pos.map_or_else(|| "1000-1800/200".into(), |p| around(p.style.height))),
+        _ => None,
+    }
 }
 
 /// What field `name` of command `cmd` opens with, from the job and the selection.
@@ -453,6 +471,7 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
             "next_dop" => s.ce.next_dop.to_string(),
             _ => return None,
         }),
+        "catalog.createPriceList" => price_list_sizes(name, pos),
         "job.setExpenses" if name == "codes" => job.map(|j| j.expenses.join(", ")),
         "position.add" => match name {
             "width" => Some("1200".into()),

@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~46–88 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.i: the catalog library keeps imported and edited catalogs between sessions; `framecraft-cli catalog import` fills it in bulk) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.j: price lists priced from a job's window across a grid of sizes, kept in the catalog, optionally per customer with a discount) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -14,7 +14,7 @@ channel. This page is the one-page summary; agents choosing work start with
 
 | | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **38.9%** (51 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
+| Menu/command breadth | **40.5%** (53 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~35%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~25%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~46–88 h** one agent | estimated |
@@ -82,6 +82,10 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-15** · M1.j: price lists. `catalog.createPriceList` prices the selected window at each
+  width and height of a grid (a list, or ranges such as `600-1800/200`) exactly as an estimate of
+  that one window would, and keeps the grid in the catalog for every customer or for one, with
+  that customer's discount. The Database window lists them and shows the grid.
 - **2026-11-15** · M1.i: the catalog library. Imported, duplicated and edited catalogs are kept
   per user between sessions and loaded the first time something uses them; `framecraft-cli
   catalog import` fills the library in bulk. All 89 public supplier archives tried import (2,787
@@ -124,6 +128,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-15: M1.j, price lists; menu breadth 40.5%, alpha unchanged.
 - 2026-11-15: M1.i, the catalog library; alpha unchanged.
 - 2026-11-15: M1.e–h, the Database window; alpha 46–88 h.
 - 2026-11-15: M1.8, the side-by-side with the manuals' screenshots; alpha 70–135 h.

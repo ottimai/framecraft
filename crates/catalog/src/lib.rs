@@ -14,7 +14,8 @@ mod demo;
 mod tables;
 pub use demo::{DEMO70_TOML, demo70};
 pub use tables::{
-    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitItem, LabourRate, Panel, Phase, ProfileThermal, Treatment,
+    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitItem, LabourRate, MAX_PRICE_LIST_SIZES, Panel, Phase, PriceList,
+    ProfileThermal, Treatment,
 };
 
 /// Why a catalog cannot be used.
@@ -420,6 +421,8 @@ pub struct Catalog {
     pub glass_thermal: Vec<GlassThermal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ce_certificates: Vec<CeCertificate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub price_lists: Vec<PriceList>,
 }
 
 impl Default for Catalog {
@@ -442,6 +445,7 @@ impl Default for Catalog {
             profile_thermal: Vec::new(),
             glass_thermal: Vec::new(),
             ce_certificates: Vec::new(),
+            price_lists: Vec::new(),
         }
     }
 }
@@ -644,6 +648,7 @@ impl Catalog {
         count("profile transmittances", self.profile_thermal.len())?;
         count("glass transmittances", self.glass_thermal.len())?;
         count("CE certificates", self.ce_certificates.len())?;
+        count("price lists", self.price_lists.len())?;
         // A light names glass and panels alike.
         unique("glass or panel", self.glass.iter().map(|g| g.code.as_str()).chain(self.panels.iter().map(|p| p.code.as_str())))?;
         unique("surface treatment", self.treatments.iter().map(|t| t.code.as_str()))?;
@@ -655,6 +660,7 @@ impl Catalog {
         unique("profile transmittance", self.profile_thermal.iter().map(|t| t.code.as_str()))?;
         unique("glass transmittance", self.glass_thermal.iter().map(|t| t.code.as_str()))?;
         unique("CE certificate", self.ce_certificates.iter().map(|c| c.code.as_str()))?;
+        unique("price list", self.price_lists.iter().map(|l| l.code.as_str()))?;
         for p in &self.panels {
             text("panel code", &p.code, true)?;
             text("panel description", &p.description, false)?;
@@ -743,6 +749,40 @@ impl Catalog {
                 self.series(&c.series)?;
             }
             check_range(&format!("CE certificate {} sound reduction", c.code), c.acoustic_db, 0.0, 100.0)?;
+        }
+        for l in &self.price_lists {
+            self.validate_price_list(l)?;
+        }
+        Ok(())
+    }
+
+    fn validate_price_list(&self, l: &PriceList) -> Result<(), CatalogError> {
+        text("price list code", &l.code, true)?;
+        for (what, v) in [("name", &l.name), ("series", &l.series), ("source", &l.source), ("customer", &l.customer)] {
+            text(&format!("price list {} {what}", l.code), v, false)?;
+        }
+        check_range(&format!("price list {} discount", l.code), l.discount_pct, 0.0, 100.0)?;
+        for (what, sizes) in [("widths", &l.widths), ("heights", &l.heights)] {
+            if sizes.len() > MAX_PRICE_LIST_SIZES {
+                return Err(CatalogError::Invalid(format!("price list {} has more than {MAX_PRICE_LIST_SIZES} {what}", l.code)));
+            }
+            for v in sizes {
+                check_range(&format!("price list {} {what}", l.code), *v, 1.0, limits::MAX_LENGTH_MM)?;
+            }
+            if sizes.windows(2).any(|w| matches!(w, [a, b] if b <= a)) {
+                return Err(CatalogError::Invalid(format!("price list {} {what} are not in ascending order", l.code)));
+            }
+        }
+        if l.prices.len() != l.heights.len() || l.prices.iter().any(|r| r.len() != l.widths.len()) {
+            return Err(CatalogError::Invalid(format!(
+                "price list {}: the prices are not one row per height of one price per width ({} × {})",
+                l.code,
+                l.heights.len(),
+                l.widths.len()
+            )));
+        }
+        for v in l.prices.iter().flatten() {
+            price(&format!("price list {} price", l.code), *v)?;
         }
         Ok(())
     }

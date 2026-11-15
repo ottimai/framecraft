@@ -9,6 +9,7 @@ pub mod export;
 pub mod file;
 pub mod job;
 pub mod position;
+pub mod price_lists;
 pub mod style;
 
 use std::collections::HashMap;
@@ -69,6 +70,7 @@ fn registry() -> &'static Registry {
         list.extend(style::specs());
         list.extend(catalogs::specs());
         list.extend(database::specs());
+        list.extend(price_lists::specs());
         list.extend(calc::specs());
         list.extend(export::specs());
         list.extend(edit::specs());

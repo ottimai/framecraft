@@ -122,3 +122,46 @@ fn a_catalog_without_the_other_tables_still_loads() {
     // Empty tables are not written.
     assert!(!c.to_toml().unwrap().contains("panels"));
 }
+
+#[test]
+fn a_price_list_has_one_price_per_size_in_order() {
+    let base = demo70().unwrap();
+    let good = super::PriceList {
+        code: "PL".into(),
+        name: "List".into(),
+        series: "D70".into(),
+        source: String::new(),
+        customer: "Customer".into(),
+        discount_pct: 5.0,
+        widths: vec![800.0, 1000.0],
+        heights: vec![1200.0],
+        prices: vec![vec![300.0, 350.0]],
+    };
+    let mut c = base.clone();
+    c.price_lists.push(good.clone());
+    c.validate().unwrap();
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.price_lists, vec![good.clone()]);
+    assert_eq!(good.net(1000.0, 1200.0), Some(332.5));
+
+    let broken: [fn(&mut super::PriceList); 7] = [
+        |l| l.code = " ".into(),
+        |l| l.discount_pct = 101.0,
+        |l| l.widths = vec![1000.0, 800.0],
+        |l| l.heights = vec![f64::NAN],
+        |l| l.prices = vec![vec![300.0]],
+        |l| l.prices[0][0] = -1.0,
+        |l| l.widths = vec![500.0; 41],
+    ];
+    for (i, f) in broken.iter().enumerate() {
+        let mut c = base.clone();
+        let mut l = good.clone();
+        f(&mut l);
+        c.price_lists.push(l);
+        assert!(c.validate().is_err(), "case {i}");
+    }
+    let mut c = base.clone();
+    c.price_lists.push(good.clone());
+    c.price_lists.push(good);
+    assert!(c.validate().is_err(), "codes are unique");
+}

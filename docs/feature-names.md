@@ -39,6 +39,7 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Colour | Colour | `catalog::Colour` | A colour may name the surface treatment it takes |
 | Surface treatment | Surface treatment | `catalog::Treatment`, `database.treatments` | Priced per kilogram or square metre |
 | Database tables (Profiles, Fittings, Glasses, Panels, Colours, Kits, Labour costs, Misc. expenses, Estimate configurations, Profile and Glass thermal transmittance, CE Certificates) | The same names, as tables of the Database window | `database.*`, `catalog.addRecord`, `catalog.setRecord`, `catalog.deleteRecord` | The Italian interface calls the window *Archivi tecnici*. Fittings are stored as `accessories`, estimate configurations as `estimate_configs` |
+| Price list, Create price list | Price list | `catalog.priceLists`, `catalog.createPriceList` | A window priced across a grid of widths and heights, kept in the catalog as `price_lists`, optionally for one customer with a discount |
 | Estimate configuration | Estimate preset | `job.applyEstimateConfig` | Copies scrap, overheads, margin, commission, discount, VAT, labour and expenses into the job's pricing |
 | CE marking setup | CE setup | `ce.setup` | Saved per user, not in the catalog |
 | Calculate (F9) | Calculate (F9) | `calc.calculate` | Same shortcut |

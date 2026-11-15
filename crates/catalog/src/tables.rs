@@ -222,3 +222,49 @@ pub struct CeCertificate {
 fn en14351() -> String {
     "EN 14351-1".into()
 }
+
+/// The most sizes a price list has across, and down.
+pub const MAX_PRICE_LIST_SIZES: usize = 40;
+
+/// A price list: what one window style sells for at each of a set of sizes, worked out from a
+/// job's position (`catalog.createPriceList`). It can be made for one customer, with the discount
+/// that customer gets off these prices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriceList {
+    pub code: String,
+    #[serde(default)]
+    pub name: String,
+    /// The series it was priced in.
+    #[serde(default)]
+    pub series: String,
+    /// What was priced: the style, colour and glass, in words.
+    #[serde(default)]
+    pub source: String,
+    /// Who it is for; empty: every customer.
+    #[serde(default)]
+    pub customer: String,
+    /// The customer's discount off these prices (%).
+    #[serde(default)]
+    pub discount_pct: f64,
+    /// The widths across (mm), ascending.
+    #[serde(default)]
+    pub widths: Vec<f64>,
+    /// The heights down (mm), ascending.
+    #[serde(default)]
+    pub heights: Vec<f64>,
+    /// One row per height, one price per width: the selling price of one window, tax included,
+    /// before the customer's discount.
+    #[serde(default)]
+    pub prices: Vec<Vec<f64>>,
+}
+
+impl PriceList {
+    /// The price at a width and height after the customer's discount, if the list has that size.
+    pub fn net(&self, width: f64, height: f64) -> Option<f64> {
+        let col = self.widths.iter().position(|w| (w - width).abs() < 0.5)?;
+        let row = self.heights.iter().position(|h| (h - height).abs() < 0.5)?;
+        let gross = *self.prices.get(row)?.get(col)?;
+        Some(gross * (1.0 - self.discount_pct.clamp(0.0, 100.0) / 100.0))
+    }
+}

@@ -143,3 +143,30 @@ fn the_control_channel_drives_the_window() {
     assert!(set(&mut app, &json!({"record": "E-NEW"})).is_err());
     assert!(set(&mut app, &json!({"fields": {"zzz": 1}})).is_err());
 }
+
+#[test]
+fn a_price_list_is_made_from_its_form_and_shown_as_a_grid() {
+    let mut app = app();
+    app.run("catalog.duplicate", json!({"new_id": "mine"})).unwrap();
+    app.run("catalog.use", json!({"id": "mine"})).unwrap();
+    // The form takes the selected window and starts with sizes around it.
+    assert_eq!(app.invoke("catalog.createPriceList").unwrap()["form"], "catalog.createPriceList");
+    let form = app.form.clone().unwrap();
+    assert!(form.target.is_some());
+    assert!(form.fields.iter().all(|f| f.name != "id"));
+    let widths = form.fields.iter().find(|f| f.name == "widths").map(|f| f.value.clone());
+    assert_eq!(widths.as_deref(), Some("800-1600/200"));
+    app.run("catalog.createPriceList", json!({"code": "PL", "widths": "1000 1200", "heights": "1400", "discount_pct": 10})).unwrap();
+    app.invoke("catalog.priceLists").unwrap();
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx);
+    let v = app.session.execute("catalog.priceLists", &json!({})).unwrap();
+    let rec = &v["records"][0];
+    let ed = editor(table("price_lists").unwrap(), Some("PL".into()), rec);
+    let (w, h, p) = price_rows(&ed).unwrap();
+    assert_eq!((w, h), (vec![1000.0, 1200.0], vec![1400.0]));
+    assert!(p[0][1] > p[0][0]);
+    app.database.editor = Some(ed);
+    frame(&mut app, &ctx);
+    frame(&mut app, &ctx);
+}

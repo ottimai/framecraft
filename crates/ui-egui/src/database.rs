@@ -339,6 +339,11 @@ pub fn column(name: &str) -> String {
         "sash_min" => tr("Smallest sash (mm)"),
         "sash_max" => tr("Largest sash (mm)"),
         "section" => tr("Section"),
+        "widths" => tr("Widths"),
+        "heights" => tr("Heights"),
+        "customer" => tr("Customer"),
+        "source" => tr("Priced from"),
+        "prices" => tr("Prices"),
         other => return other.replace('_', " "),
     };
     shown.to_string()
@@ -490,7 +495,14 @@ fn body(app: &mut FrameApp, ui: &mut egui::Ui, v: &Value, muted: egui::Color32) 
         }
         ui.label(tr("Filter"));
         ui.add(TextEdit::singleline(&mut app.database.filter).desired_width(160.0).id_salt("database-filter"));
-        if editable && ui.button(tr("Add")).clicked() {
+        if t.key == "price_lists" {
+            // Priced from the job, not typed in: the form takes the window and the sizes.
+            if ui.button(tr("Create price list")).clicked()
+                && let Err(e) = app.invoke("catalog.createPriceList")
+            {
+                app.database.error = Some(e);
+            }
+        } else if editable && ui.button(tr("Add")).clicked() {
             app.database.editor = Some(editor(t, None, &t.template("")));
         }
     });
@@ -569,6 +581,9 @@ fn edit_form(app: &mut FrameApp, ui: &mut egui::Ui, editable: bool) {
             }
         });
     });
+    if app.database.table == "price_lists" {
+        price_grid(ui, &ed);
+    }
     ui.horizontal(|ui| {
         if editable && ui.button(tr("Save")).clicked() {
             action = Some("save");
@@ -622,6 +637,47 @@ fn edit_form(app: &mut FrameApp, ui: &mut egui::Ui, editable: bool) {
         _ => {}
     }
     app.database.editor = Some(ed);
+}
+
+/// A price list's widths, heights and one row of prices per height.
+pub type PriceGrid = (Vec<f64>, Vec<f64>, Vec<Vec<f64>>);
+
+/// The sizes and prices of a price list being looked at: widths across, heights down.
+pub fn price_rows(ed: &Editor) -> Option<PriceGrid> {
+    let get = |name: &str| ed.fields.iter().find(|f| f.name == name).and_then(|f| serde_json::from_str::<Value>(&f.value).ok());
+    let nums = |v: &Value| v.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<f64>>());
+    let widths = nums(&get("widths")?)?;
+    let heights = nums(&get("heights")?)?;
+    let prices: Vec<Vec<f64>> = get("prices")?.as_array()?.iter().map(|r| nums(r).unwrap_or_default()).collect();
+    (!widths.is_empty() && prices.len() == heights.len()).then_some((widths, heights, prices))
+}
+
+fn price_grid(ui: &mut egui::Ui, ed: &Editor) {
+    let Some((widths, heights, prices)) = price_rows(ed) else { return };
+    let discount = ed.fields.iter().find(|f| f.name == "discount_pct").and_then(|f| fmt::parse_num(&f.value)).unwrap_or(0.0);
+    let net = discount > 0.0;
+    ui.strong(if net {
+        trf("Prices each, tax included, after the {pct} discount", &[("pct", &fmt::pct(discount, 1))])
+    } else {
+        tr("Prices each, tax included").to_string()
+    });
+    ScrollArea::both().id_salt("database-price-grid").max_height(160.0).show(ui, |ui| {
+        egui::Grid::new("database-price-grid-cells").striped(true).spacing([14.0, 2.0]).show(ui, |ui| {
+            ui.label(RichText::new(tr("Height × width (mm)")).strong());
+            for w in &widths {
+                ui.label(RichText::new(fmt::num(*w, 0)).strong());
+            }
+            ui.end_row();
+            for (h, row) in heights.iter().zip(&prices) {
+                ui.label(RichText::new(fmt::num(*h, 0)).strong());
+                for p in row {
+                    let v = if net { p * (1.0 - discount.clamp(0.0, 100.0) / 100.0) } else { *p };
+                    ui.label(fmt::num(v, 2));
+                }
+                ui.end_row();
+            }
+        });
+    });
 }
 
 fn field(ui: &mut egui::Ui, f: &mut EditField) {

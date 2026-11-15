@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.i: the catalog library keeps imported and edited catalogs between sessions and `framecraft-cli catalog import` fills it in bulk; gap 1 notes what a series needs before it calculates) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.j: price lists priced from a job's window across a grid of sizes, kept in the catalog, optionally per customer with a discount; gaps 2 and 8 updated) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -15,13 +15,13 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings and their data only, not prices, accessories, glass or defaults (**alpha blocker**) | Supplier data | 30–60 | [architecture](architecture.md#files-and-data) |
-| 2 | Database window leftovers: no section preview, no column sort, no price lists by customer | Feature | 4–8 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 2 | Database window leftovers: no section preview, no column sort | Feature | 3–6 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 3 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 4 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 7 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
-| 8 | Estimate depth: price lists, the customer offer, revisions, alternatives | Feature | 15–28 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 8 | Estimate depth: the customer offer, revisions, alternatives, pricing a job from a price list | Feature | 13–25 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 9 | Printouts: 5 of about 20; no preview, printer setup or company header, and page numbers restart in each printout | Feature | 15–25 | [cli](cli.md#export) |
 | 10 | Calculation depth: optional groups, fitting parameters, per-area quantities | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 11 | Thermal: Uw only, no thermal printouts | Feature | 4–7 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -61,9 +61,10 @@ Every Database menu item opens the Database window on its table: series, profile
 glass, panels, colours, surface treatments, kits, estimate presets, labour, expenses, profile and
 glass thermal data and CE certificates. Records are added, edited and deleted through
 `catalog.addRecord`, `catalog.setRecord` and `catalog.deleteRecord`, with their own undo. The
-bundled demo is read-only and is duplicated first (`catalog.duplicate`). Missing: a drawing of
-the profile section next to its record, sorting by a column, and the price lists by customer that
-the incumbent keeps under Home (`catalog.priceLists`, `catalog.createPriceList`).
+bundled demo is read-only and is duplicated first (`catalog.duplicate`). Price lists
+(`catalog.createPriceList`) price the selected window at every width and height asked for, for
+every customer or for one with their discount, and the Database window shows them as a grid.
+Missing: a drawing of the profile section next to its record, and sorting by a column.
 
 ### 3. Comparison with the manuals
 
@@ -113,8 +114,9 @@ the incumbent shows the series' styles ([`feature-names.md`](feature-names.md)).
 
 The cost cascade and its printout exist. Labour rates, per-job expenses, kits, panels and
 surface treatments come from the catalog's tables, and an estimate preset fills the job's pricing
-in one step (`job.applyEstimateConfig`). Missing: price lists by customer, the offer document with
-its texts, revisions and alternatives inside one job, and zero-cost items.
+in one step (`job.applyEstimateConfig`). Price lists hold what one window style sells for across a grid of sizes,
+per customer if wanted (`catalog.createPriceList`). Missing: pricing a job's positions from a
+price list instead of the cascade, the offer document with its texts, revisions and alternatives inside one job, and zero-cost items.
 
 ### 9. Printouts
 

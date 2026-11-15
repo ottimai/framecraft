@@ -161,3 +161,75 @@ fn ce_setup_and_options_are_kept_by_the_session() {
     ex(&mut s, "app.options", json!({"catalog": ""}));
     assert_eq!(s.options.catalog, None);
 }
+
+#[test]
+fn a_price_list_prices_each_size_like_an_estimate() {
+    let mut s = copy();
+    ex(&mut s, "catalog.use", json!({"id": "mine"}));
+    let id = ex(&mut s, "position.add", json!({"width": 1200, "height": 1400}))["id"].clone();
+    let one = ex(&mut s, "calc.calculate", json!({}))["positions"][0]["unitPrice"].as_f64().unwrap();
+    let depth = s.undo_depth();
+    let r = ex(
+        &mut s,
+        "catalog.createPriceList",
+        json!({"code": "PL1", "id": id, "widths": "1000-1400/200", "heights": [1400, "1200 mm"], "customer": "Rossi", "discount_pct": 10}),
+    );
+    assert_eq!(r["replaced"], false);
+    assert_eq!(r["widths"], json!([1000.0, 1200.0, 1400.0]));
+    assert_eq!(r["heights"], json!([1200.0, 1400.0]), "sorted");
+    let c = s.catalog("mine").unwrap();
+    let l = &c.price_lists[0];
+    assert_eq!((l.code.as_str(), l.customer.as_str()), ("PL1", "Rossi"));
+    // The size the position has costs what the estimate says; bigger costs more.
+    let at = l.prices[1][1];
+    assert!((at - one).abs() < 0.01, "{at} vs {one}");
+    assert!(l.prices[1][2] > at && l.prices[0][1] < at);
+    assert!((l.net(1200.0, 1400.0).unwrap() - at * 0.9).abs() < 1e-9);
+    assert_eq!(l.net(1300.0, 1400.0), None);
+    // The job is untouched; the same code prices it again.
+    assert_eq!(s.job().unwrap().positions.len(), 1);
+    assert_eq!(s.undo_depth(), depth, "the job's history is not touched");
+    assert_eq!(ex(&mut s, "catalog.createPriceList", json!({"code": "PL1", "widths": [800], "heights": [900]}))["replaced"], true);
+    assert_eq!(s.catalog("mine").unwrap().price_lists[0].widths, vec![800.0]);
+    ex(&mut s, "catalog.undo", json!({}));
+    assert_eq!(s.catalog("mine").unwrap().price_lists[0].widths.len(), 3);
+    let t = ex(&mut s, "catalog.priceLists", json!({}));
+    assert_eq!(t["table"], "price_lists");
+    assert_eq!(t["rows"][0][0], "PL1");
+    assert_eq!(t["rows"][0][5], "1000–1400 (3)");
+    assert_eq!(t["rows"][0][6], "1200–1400 (2)");
+}
+
+#[test]
+fn a_price_list_needs_sizes_a_position_and_an_editable_catalog() {
+    let mut s = Session::new();
+    ex(&mut s, "position.add", json!({"width": 1200, "height": 1400}));
+    let err = s.execute("catalog.createPriceList", &json!({"code": "PL", "widths": [1000], "heights": [1000]})).unwrap_err();
+    assert!(err.to_string().contains("duplicate it first"), "{err}");
+    let mut s = copy();
+    assert!(
+        s.execute("catalog.createPriceList", &json!({"code": "PL", "catalog": "mine", "widths": [1000], "heights": [1000]})).is_err(),
+        "no position"
+    );
+    ex(&mut s, "position.add", json!({"width": 1200, "height": 1400}));
+    for p in [
+        json!({"code": "", "widths": [1000], "heights": [1000]}),
+        json!({"code": "PL", "heights": [1000]}),
+        json!({"code": "PL", "widths": "", "heights": [1000]}),
+        json!({"code": "PL", "widths": "abc", "heights": [1000]}),
+        json!({"code": "PL", "widths": "1000-600/100", "heights": [1000]}),
+        json!({"code": "PL", "widths": "100-9000/1", "heights": [1000]}),
+        json!({"code": "PL", "widths": [0], "heights": [1000]}),
+        json!({"code": "PL", "widths": [1e12], "heights": [1000]}),
+        json!({"code": "PL", "widths": {"a": 1}, "heights": [1000]}),
+        json!({"code": "PL", "widths": [1000], "heights": [1000], "discount_pct": 120}),
+        json!({"code": "PL", "widths": [1000], "heights": [1000], "catalog": "nope"}),
+    ] {
+        let mut p = p;
+        if p.get("catalog").is_none() {
+            p["catalog"] = json!("mine");
+        }
+        assert!(s.execute("catalog.createPriceList", &p).is_err(), "{p}");
+    }
+    assert!(s.catalog("mine").unwrap().price_lists.is_empty());
+}
