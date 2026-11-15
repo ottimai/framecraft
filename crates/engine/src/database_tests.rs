@@ -91,14 +91,14 @@ fn an_edit_that_breaks_the_catalog_is_refused() {
 fn catalog_edits_undo_and_redo() {
     let mut s = copy();
     ex(&mut s, "catalog.setRecord", json!({"catalog": "mine", "table": "treatments", "code": "T-PWD", "fields": {"price_kg": 0.9}}));
-    let rate = |s: &Session| s.catalog("mine").unwrap().treatment("T-PWD").unwrap().price_kg;
-    assert_eq!(rate(&s), 0.9);
+    let rate = |s: &mut Session| s.catalog("mine").unwrap().treatment("T-PWD").unwrap().price_kg;
+    assert_eq!(rate(&mut s), 0.9);
     // The job's undo history is not where catalog edits go.
     assert_eq!(s.undo_depth(), (0, 0));
     ex(&mut s, "catalog.undo", json!({}));
-    assert_eq!(rate(&s), 0.4);
+    assert_eq!(rate(&mut s), 0.4);
     ex(&mut s, "catalog.redo", json!({}));
-    assert_eq!(rate(&s), 0.9);
+    assert_eq!(rate(&mut s), 0.9);
     ex(&mut s, "catalog.undo", json!({}));
     ex(&mut s, "catalog.undo", json!({}));
     assert!(s.catalog("mine").is_err(), "the duplicate is undone too");

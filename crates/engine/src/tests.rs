@@ -188,9 +188,14 @@ fn every_command_survives_junk_params() {
         if spec.id == "command.batch" {
             cases.extend(batches.iter().cloned());
         }
-        for params in &cases {
+        // Catalog commands run with a catalog library too (a new folder each case).
+        let with_library = spec.id.starts_with("catalog.") || spec.id.starts_with("database.");
+        for (i, params) in cases.iter().enumerate() {
             let mut s = Session::new();
             f.run(|| {
+                if with_library {
+                    s.library = Some(crate::library::Library::open(f.p(&format!("lib-{}-{i}", spec.id))).unwrap());
+                }
                 let pos = window(&mut s);
                 ex(&mut s, "style.addMullion", json!({"id": pos}));
                 if uses_copy(spec.id) {

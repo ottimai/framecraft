@@ -266,7 +266,7 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
 
 /// The loaded catalogs as choices.
 fn catalogs(s: &Session) -> Vec<(String, String)> {
-    s.catalogs.iter().map(|c| (c.id.clone(), format!("{} — {}", c.id, c.name))).collect()
+    s.catalog_choices()
 }
 
 /// The extensions a path note names (`a .fpz archive or a .toml` → `fpz`, `toml`).

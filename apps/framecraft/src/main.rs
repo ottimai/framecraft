@@ -225,6 +225,20 @@ fn main() -> eframe::Result {
     if saved.theme.as_deref() == Some("dark") {
         app.tokens = theme::Tokens::dark();
     }
+    // The catalog library: FRAMECRAFT_LIBRARY, else the user's data folder.
+    let library = std::env::var_os("FRAMECRAFT_LIBRARY")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(framecraft_engine::library::default_dir);
+    if let Some(dir) = library {
+        match framecraft_engine::library::Library::open(&dir) {
+            Ok(lib) => {
+                log::info!("catalog library {}: {} catalogs", dir.display(), lib.entries().len());
+                app.session.library = Some(lib);
+            }
+            Err(e) => log::warn!("catalog library {} not opened: {e}", dir.display()),
+        }
+    }
     app.session.options.catalog = saved.catalog.clone();
     app.session.ce = saved.ce.clone().unwrap_or_default();
     let prefs = Prefs { dir, seen: Seen::of(&app), settings: saved };

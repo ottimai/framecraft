@@ -413,12 +413,14 @@ fn toolbar(app: &mut FrameApp, ui: &mut egui::Ui, v: Option<&Arc<Value>>, muted:
     let current = app.database.catalog.clone().unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         ui.label(tr("Catalog"));
-        let shown = app.session.catalogs.iter().find(|c| c.id == current).map_or(current.clone(), |c| format!("{} — {}", c.id, c.name));
+        // The loaded catalogs, then the library's (read from disk when chosen).
+        let choices = app.session.catalog_choices();
+        let shown = choices.iter().find(|(id, _)| *id == current).map_or(current.clone(), |(_, label)| label.clone());
         let mut pick = None;
-        craft_ui::ComboBox::from_id_salt("database-catalog").selected_text(shown).width(280.0).show_ui(ui, |ui| {
-            for c in &app.session.catalogs {
-                if ui.selectable_label(c.id == current, format!("{} — {}", c.id, c.name)).clicked() {
-                    pick = Some(c.id.clone());
+        craft_ui::ComboBox::from_id_salt("database-catalog").selected_text(shown).width(320.0).height(420.0).show_ui(ui, |ui| {
+            for (id, label) in &choices {
+                if ui.selectable_label(*id == current, label).clicked() {
+                    pick = Some(id.clone());
                 }
             }
         });

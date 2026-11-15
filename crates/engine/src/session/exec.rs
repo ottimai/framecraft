@@ -18,9 +18,18 @@ impl Session {
         let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         crate::cmd::refuse_unknown_params(id, params)?;
         let before: Before = self.ds().ok().map(|d| (d.doc.clone(), d.selection.clone(), d.uid));
-        let catalogs = self.catalogs.clone();
+        let mut catalogs = self.catalogs.clone();
         let (active, next_uid, ui_requests) = (self.active, self.next_uid, self.ui_requests.len());
+        let fresh_from = self.fresh.len();
+        self.exec_depth += 1;
         let result = guard::run(id, || (spec.run)(self, params));
+        self.exec_depth = self.exec_depth.saturating_sub(1);
+        // Catalogs read from the library count as there before: loading one is no edit.
+        for c in self.fresh.get(fresh_from..).unwrap_or_default() {
+            if !catalogs.iter().any(|x| x.id == c.id) {
+                catalogs.push(c.clone());
+            }
+        }
         match &result {
             Ok(_) => {
                 self.after_command(spec, before);
@@ -48,6 +57,12 @@ impl Session {
                 self.active = active.min(self.docs.len().saturating_sub(1));
                 self.catalogs = catalogs;
                 self.ui_requests.truncate(ui_requests);
+            }
+        }
+        if self.exec_depth == 0 {
+            self.fresh.clear();
+            if result.is_ok() {
+                self.sync_library();
             }
         }
         result

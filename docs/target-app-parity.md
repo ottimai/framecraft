@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.e–h: the Database window and its tables; menu breadth 38.9%) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.i: the catalog library and bulk supplier archive import; grades unchanged) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -47,7 +47,7 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 
 | # | Area | Weight | Score | FrameCraft has | Missing |
 |---|---|---|---|---|---|
-| 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data. List, inspect, import, use and export catalogs | Supplier prices, accessories, glass and defaults from `.fpz`; price lists by customer; the section drawing next to a profile record; sorting |
+| 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data, kept in a per-user catalog library with a bulk CLI import (89 public supplier archives import; a series calculates once its defaults, colour and glass are set). List, inspect, import, use and export catalogs | Supplier prices, accessories, glass and defaults from `.fpz`; price lists by customer; the section drawing next to a profile record; sorting |
 | 2 | Style designer | 20 | 25% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights. Glass per light, part sizes, resize, merge, undo | Polygonal and template openings; sliding and folding sashes; the panes macro; separating and bottom rails, thresholds, beads, pivot overlaps; multi-joints; per-piece profiles, corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
 | 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size), weights, per item and per job | Optional groups, fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
@@ -121,6 +121,8 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-15: M1.i, the catalog library and `framecraft-cli catalog import`. Grades unchanged:
+  imported series still need their defaults, colours, glass and prices entered by hand (gap 1).
 - 2026-11-15: M1.e–h, the Database window and its tables. Catalogs 25 → 45%, estimate 25 → 30%,
   thermal 30 → 35%, CE 0 → 10%; feature breadth ~35%, ready ~25%, alpha 46–88 h, total 320–630 h.
 - 2026-11-15: the main window compared with the manuals' screenshots; gap 3 reworded, alpha

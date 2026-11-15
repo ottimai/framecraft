@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
 const MAX_LISTED: usize = 100;
 
 /// The catalog `id` names, else the active job's, else the first loaded.
-fn chosen(s: &Session, cmd: &str, p: &Value) -> Result<Arc<Catalog>> {
+fn chosen(s: &mut Session, cmd: &str, p: &Value) -> Result<Arc<Catalog>> {
     match opt_string(cmd, p, "id")? {
         Some(id) => s.catalog(id.trim()),
         None => match s.doc() {
@@ -62,10 +62,28 @@ fn list(s: &mut Session, _p: &Value) -> Result<Value> {
                 "colours": c.colours.len(),
                 "accessories": c.accessories.len(),
                 "jobs": jobs,
+                "loaded": true,
                 "active": active.as_deref() == Some(c.id.as_str()),
             })
         })
         .collect();
+    let mut rows = rows;
+    // The library's catalogs not loaded yet: loaded the first time something uses them.
+    if let Some(lib) = &s.library {
+        for e in lib.entries().iter().filter(|e| !s.catalogs.iter().any(|c| c.id == e.id)) {
+            rows.push(json!({
+                "id": e.id,
+                "name": e.name,
+                "maker": e.maker,
+                "series": e.series,
+                "profiles": e.profiles,
+                "source": e.source,
+                "loaded": false,
+                "jobs": [],
+                "active": false,
+            }));
+        }
+    }
     Ok(Value::Array(rows))
 }
 
@@ -107,11 +125,23 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let id = opt_string(cmd, p, "id")?.map(|i| i.trim().to_string());
     let bytes = file_access::read_capped(&path, limits::MAX_FILE_BYTES)?;
     let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let source = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let hash = crate::library::digest(&bytes);
+    // The same file imported under the same id again: the library has it already.
+    if let Some(e) = id.as_deref().and_then(|id| s.library.as_ref().and_then(|l| l.entry(id))).filter(|e| e.hash == hash) {
+        return Ok(json!({"id": e.id, "name": e.name, "unchanged": true, "saved": true, "series": e.series, "profiles": e.profiles}));
+    }
     let framecraft_format::Import { mut catalog, report } = framecraft_format::import_catalog(&name, &bytes)?;
     if let Some(id) = id {
         catalog.id = id;
     }
     catalog.validate().map_err(|e| bad(cmd, e.to_string()))?;
+    if s.library.is_some() && !crate::library::valid_id(&catalog.id) {
+        return Err(bad(
+            cmd,
+            format!("catalog id `{}`: use letters, digits, `-`, `_` and `.`, so it can be kept in the library (give `id`)", catalog.id),
+        ));
+    }
     let replaced = s.catalogs.iter().position(|c| c.id == catalog.id);
     if replaced.is_none() && s.catalogs.len() >= MAX_CATALOGS {
         return Err(EngineError::Other(format!("at most {MAX_CATALOGS} catalogs can be loaded at once")));
@@ -127,10 +157,19 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => s.catalogs.push(catalog.clone()),
     }
+    // Kept in the library with the file it came from; a failed write fails the import.
+    let saved = match s.library.as_mut() {
+        Some(lib) => {
+            lib.save(&catalog, Some((&source, &hash)))?;
+            true
+        }
+        None => false,
+    };
     Ok(json!({
         "id": id,
         "name": catalog.name,
         "replaced": replaced.is_some(),
+        "saved": saved,
         "series": report.series,
         "profiles": report.profiles,
         "glass": catalog.glass.len(),

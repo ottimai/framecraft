@@ -9,6 +9,8 @@ framecraft-cli export   JOB.framecraft --pdf OUT.pdf [--printout ID]… [--lang 
 framecraft-cli export   JOB.framecraft --png OUT.png [--position ID] [--width PX] [--height PX] [--scale N] [--no-dimensions]
 framecraft-cli run      SCRIPT.json|SCRIPT.jsonl [--in JOB.framecraft] [--out JOB.framecraft]
 framecraft-cli commands [--json] [--filter TEXT]
+framecraft-cli catalog import FILE.fpz… [--library DIR]
+framecraft-cli catalog list [--library DIR] [--json]
 ```
 
 Every subcommand that touches files also takes `--automation-read-root DIR` and
@@ -108,6 +110,26 @@ from the job's, and a script that fails is rolled back as a whole.
 {"command": "catalog.addRecord", "params": {"catalog": "shop", "table": "labour", "record": {"code": "L-GLZ", "description": "Glazing", "phase": "assembly", "rate_h": 34}}}
 {"command": "catalog.use", "params": {"id": "shop"}}
 ```
+
+## catalog
+
+`catalog import` reads supplier archives (`.fpz`) or catalog TOML into the catalog library the
+desktop app lists after the bundled demo (see [architecture](architecture.md#files-and-data)). The
+library is `--library DIR`, else `FRAMECRAFT_LIBRARY`, else the user's data folder. Each file
+becomes catalog `id` = its file name in lower case with runs of other characters turned into `-`
+(`SUPPLIER_2024.fpz` → `supplier-2024`). Each file runs in a session of its own and prints one JSON line:
+the `catalog.import` result with `file` and `ok`, or `{"file", "id", "ok": false, "error"}`. A
+file imported before under that id and unchanged since prints `"unchanged": true` and is not
+parsed again. A last line sums up `{library, files, failed, catalogs}`. The exit code is 1 when
+any file failed; the others are imported anyway.
+
+```sh
+framecraft-cli catalog import suppliers/*.fpz --library ~/catalogs
+framecraft-cli catalog list --library ~/catalogs
+```
+
+`catalog list` prints the library's catalogs (id, name, series and profile counts), or the index
+entries as JSON with `--json`.
 
 ## commands
 

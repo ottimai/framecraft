@@ -12,6 +12,7 @@ use framecraft_doc::{CellPath, Job, Position};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::library::Library;
 use crate::{EngineError, Result};
 
 /// Undo steps kept per job; the oldest go first.
@@ -177,6 +178,12 @@ pub struct Session {
     pub ce: crate::cmd::database::CeSetup,
     /// The application options (`app.options`); the desktop app saves them.
     pub options: crate::cmd::app::AppOptions,
+    /// The catalogs kept between sessions, when the surface set one up (see [`Library`]).
+    pub library: Option<Library>,
+    /// Catalogs read from the library while commands ran, which are loads, not edits.
+    pub(crate) fresh: Vec<Arc<Catalog>>,
+    /// How deep `execute` calls are nested (a batch runs commands inside a command).
+    pub(crate) exec_depth: usize,
 }
 
 impl Default for Session {
@@ -225,6 +232,9 @@ impl Session {
             catalog_history: Default::default(),
             ce: Default::default(),
             options: Default::default(),
+            library: None,
+            fresh: Vec::new(),
+            exec_depth: 0,
         }
     }
 
@@ -271,12 +281,58 @@ impl Session {
         Ok(ds.doc.job.position(id)?)
     }
 
-    /// The loaded catalog with `id`.
-    pub fn catalog(&self, id: &str) -> Result<Arc<Catalog>> {
-        self.catalogs.iter().find(|c| c.id == id).cloned().ok_or_else(|| {
+    /// The catalog with `id`: a loaded one, else the library's, which is loaded now.
+    pub fn catalog(&mut self, id: &str) -> Result<Arc<Catalog>> {
+        if let Some(c) = self.catalogs.iter().find(|c| c.id == id) {
+            return Ok(c.clone());
+        }
+        let Some(lib) = self.library.as_mut().filter(|l| l.entry(id).is_some()) else {
             let ids: Vec<&str> = self.catalogs.iter().map(|c| c.id.as_str()).collect();
-            EngineError::Other(format!("no catalog `{id}` is loaded (loaded: {})", ids.join(", ")))
-        })
+            let more = self.library.as_ref().map_or(String::new(), |l| format!(", and {} in the library", l.entries().len()));
+            return Err(EngineError::Other(format!("no catalog `{id}` (loaded: {}{more})", ids.join(", "))));
+        };
+        if self.catalogs.len() >= MAX_CATALOGS {
+            return Err(EngineError::Other(format!("at most {MAX_CATALOGS} catalogs can be loaded at once")));
+        }
+        let c = lib.load(id)?;
+        self.catalogs.push(c.clone());
+        // Loading is not an edit: an undo keeps it loaded.
+        for list in self.catalog_history.undo.iter_mut().chain(self.catalog_history.redo.iter_mut()) {
+            if !list.iter().any(|x| x.id == c.id) {
+                list.push(c.clone());
+            }
+        }
+        self.fresh.push(c.clone());
+        Ok(c)
+    }
+
+    /// The catalogs to choose from, as (id, "id — name"): the loaded ones, then the library's.
+    pub fn catalog_choices(&self) -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = self.catalogs.iter().map(|c| (c.id.clone(), format!("{} — {}", c.id, c.name))).collect();
+        if let Some(lib) = &self.library {
+            for e in lib.entries() {
+                if !v.iter().any(|(id, _)| *id == e.id) {
+                    v.push((e.id.clone(), format!("{} — {}", e.id, e.name)));
+                }
+            }
+        }
+        v
+    }
+
+    /// Writes the library's catalogs that differ from their file (edited, or an edit undone) back
+    /// to it. Catalogs not in the library (the demo, a job's own copy) are left alone: importing
+    /// and duplicating are what put one there. A failed write is logged, not retried.
+    pub(crate) fn sync_library(&mut self) {
+        let Some(lib) = self.library.as_mut() else { return };
+        for c in &self.catalogs {
+            if lib.entry(&c.id).is_none() || lib.is_synced(c) {
+                continue;
+            }
+            if let Err(e) = lib.save(c, None) {
+                log::warn!("catalog `{}` was not saved to the library: {e}", c.id);
+                lib.mark_synced(c);
+            }
+        }
     }
 
     /// Open `doc` in front and return its uid.

@@ -261,11 +261,11 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// The catalog `catalog` names, else the active job's, else the first loaded.
-fn chosen(s: &Session, cmd: &str, p: &Value) -> Result<Arc<Catalog>> {
+fn chosen(s: &mut Session, cmd: &str, p: &Value) -> Result<Arc<Catalog>> {
     match opt_string(cmd, p, "catalog")? {
         Some(id) => s.catalog(id.trim()),
-        None => match s.doc() {
-            Ok(d) => s.catalog(&d.catalog.id).or_else(|_| Ok(d.catalog.clone())),
+        None => match s.doc().map(|d| d.catalog.clone()) {
+            Ok(own) => s.catalog(&own.id).or(Ok(own)),
             Err(_) => s.catalogs.first().cloned().ok_or_else(|| EngineError::Other("no catalog is loaded".into())),
         },
     }
@@ -490,8 +490,11 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
         None => chosen(s, cmd, &json!({}))?,
     };
     let new_id = req_string(cmd, p, "new_id")?.trim().to_string();
-    if s.catalogs.iter().any(|c| c.id == new_id) {
-        return Err(bad(cmd, format!("a catalog `{new_id}` is already loaded")));
+    if s.catalogs.iter().any(|c| c.id == new_id) || s.library.as_ref().is_some_and(|l| l.entry(&new_id).is_some()) {
+        return Err(bad(cmd, format!("there is a catalog `{new_id}` already")));
+    }
+    if s.library.is_some() && !crate::library::valid_id(&new_id) {
+        return Err(bad(cmd, format!("catalog id `{new_id}`: use letters, digits, `-`, `_` and `.`, so it can be kept in the library")));
     }
     if s.catalogs.len() >= MAX_CATALOGS {
         return Err(EngineError::Other(format!("at most {MAX_CATALOGS} catalogs can be loaded at once")));
@@ -504,8 +507,17 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     };
     c.validate().map_err(|e| bad(cmd, e.to_string()))?;
     let name = c.name.clone();
-    s.catalogs.push(Arc::new(c));
-    Ok(json!({"id": new_id, "name": name, "from": from.id}))
+    let c = Arc::new(c);
+    s.catalogs.push(c.clone());
+    // The copy is kept in the library, where its edits then go.
+    let saved = match s.library.as_mut() {
+        Some(lib) => {
+            lib.save(&c, None)?;
+            true
+        }
+        None => false,
+    };
+    Ok(json!({"id": new_id, "name": name, "from": from.id, "saved": saved}))
 }
 
 fn undo(s: &mut Session, _p: &Value) -> Result<Value> {

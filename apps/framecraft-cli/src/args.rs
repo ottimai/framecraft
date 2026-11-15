@@ -23,6 +23,48 @@ pub enum Command {
     Export(ExportArgs),
     Run(RunArgs),
     Commands(CommandsArgs),
+    Catalog(CatalogArgs),
+}
+
+/// The catalog library: the catalogs the desktop app lists besides the bundled demo
+#[derive(Args)]
+pub struct CatalogArgs {
+    #[command(subcommand)]
+    pub command: CatalogCommand,
+}
+
+#[derive(Subcommand)]
+pub enum CatalogCommand {
+    Import(ImportArgs),
+    List(ListArgs),
+}
+
+/// Import supplier archives (.fpz) or catalogs (.toml) into the library, one JSON line per file
+///
+/// Each file's catalog id is its file name in lower case (`SUPPLIER_2024.fpz` → `supplier-2024`). A file
+/// imported before under that id and unchanged since is skipped. A file that fails is reported
+/// and the others go on; the exit code is 1 when any failed.
+#[derive(Args)]
+pub struct ImportArgs {
+    /// The files to import
+    #[arg(value_name = "FILE.fpz", required = true)]
+    pub files: Vec<String>,
+    /// The library folder (default: FRAMECRAFT_LIBRARY, else the user's data folder)
+    #[arg(long, value_name = "DIR")]
+    pub library: Option<String>,
+    #[command(flatten)]
+    pub roots: RootArgs,
+}
+
+/// List the library's catalogs
+#[derive(Args)]
+pub struct ListArgs {
+    /// The library folder (default: FRAMECRAFT_LIBRARY, else the user's data folder)
+    #[arg(long, value_name = "DIR")]
+    pub library: Option<String>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// The folders a subcommand may touch. Without either flag it reads and writes as the user who

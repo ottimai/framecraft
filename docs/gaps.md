@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.e–h: the Database window edits every catalog table with undo, so gap 2 shrinks to its leftovers; labour, expenses, thermal and CE tables noted in gaps 8, 11 and 12) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.i: the catalog library keeps imported and edited catalogs between sessions and `framecraft-cli catalog import` fills it in bulk; gap 1 notes what a series needs before it calculates) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -47,6 +47,13 @@ data files' layout from public catalog downloads (supplier data, never the incum
 write each finding down in our own words, test with synthetic archives only, and import what
 maps onto `catalog::Series`. The importer keeps running nothing an archive contains. Wide range:
 it depends on what the files hold.
+
+Imported catalogs are kept in the catalog library between sessions, and `framecraft-cli catalog
+import` fills it in bulk. Measured on 89 public supplier archives: every one imports (2,787 series,
+229,329 profiles, 1.3 GB of TOML, 93 s on a release build); a few DXF drawings per archive are
+skipped as out of range. An imported series has no default frame, sash, mullion, colour or glass,
+and no prices, so it calculates only after those are set in the Database window (the series'
+`defaults` field is edited as JSON for now). Glass archives import no glass.
 
 ### 2. Database window leftovers
 

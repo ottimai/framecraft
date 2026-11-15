@@ -87,6 +87,18 @@ does the same for every label the window builds from the engine's tables.
 - `.fpz` archives are supplier profile catalogs: zips of DXF section drawings with data in their
   attribute tags. FrameCraft reads the drawings and those values, counts the rest, and never runs
   anything an archive contains.
+- The **catalog library** (`engine::library`) keeps the catalogs a user imported or duplicated
+  between sessions: `index.json` (id, name, maker, series and profile counts, source file and a
+  digest of it) plus one `<id>.toml` per catalog, in `%APPDATA%\FrameCraft\catalogs`,
+  `~/Library/Application Support/FrameCraft/catalogs` or `$XDG_DATA_HOME/framecraft/catalogs`
+  (`FRAMECRAFT_LIBRARY` overrides). Only the index is read at start. A catalog is parsed the
+  first time a command names it (`Session::catalog`), so the 64 loaded catalogs are a working set
+  and the library can list up to 2,000. Loading is not an edit: the catalog joins the undo
+  snapshots as if it had always been loaded. After each command that succeeds, the library's
+  catalogs that changed (an edit, or an edit undone) are written back. Importing the same file
+  under the same id again is skipped by digest. Files are never deleted automatically: undoing a
+  duplicate unloads it, and its file stays in the library. Library ids are file names: letters,
+  digits, `-`, `_` and `.`.
 - Every file read is capped (512 MiB per file, 256 MiB per zip member). DXF entities, segments
   and coordinates are capped too.
 

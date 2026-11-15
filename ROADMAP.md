@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~46–88 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.e–h: the Database window edits every catalog table with undo; CE setup and app options saved per user) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.i: the catalog library keeps imported and edited catalogs between sessions; `framecraft-cli catalog import` fills it in bulk) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -82,6 +82,12 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-15** · M1.i: the catalog library. Imported, duplicated and edited catalogs are kept
+  per user between sessions and loaded the first time something uses them; `framecraft-cli
+  catalog import` fills the library in bulk. All 89 public supplier archives tried import (2,787
+  series, 229,329 profiles); in the VM an imported supplier series priced a position after its
+  default profiles, a colour and a glass were entered in the Database window. The archives are
+  not in the repository.
 - **2026-11-15** · M1.e–h: the Database window. Every Database menu item opens it on its table
   (series, profiles, fittings, glass, panels, colours, surface treatments, kits, estimate presets,
   labour, expenses, profile and glass thermal data, CE certificates); records are added, edited
@@ -118,6 +124,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-15: M1.i, the catalog library; alpha unchanged.
 - 2026-11-15: M1.e–h, the Database window; alpha 46–88 h.
 - 2026-11-15: M1.8, the side-by-side with the manuals' screenshots; alpha 70–135 h.
 - 2026-11-15: first roadmap, after milestone 1.

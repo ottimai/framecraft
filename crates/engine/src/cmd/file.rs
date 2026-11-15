@@ -27,7 +27,7 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.new";
     let catalog = match opt_string(cmd, p, "catalog")? {
         Some(id) => s.catalog(&id)?,
-        None => match s.options.catalog.as_deref().and_then(|id| s.catalog(id).ok()) {
+        None => match s.options.catalog.clone().and_then(|id| s.catalog(&id).ok()) {
             Some(c) => c,
             None => s.doc().map(|d| d.catalog.clone()).unwrap_or_else(|_| s.catalogs.first().cloned().unwrap_or_else(crate::demo_catalog)),
         },
@@ -64,8 +64,8 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let mut issues = loaded.issues;
     let catalog = match loaded.catalog {
         // The catalog the job was saved with; one already loaded stands in when it is the same.
-        Some(c) => match s.catalogs.iter().find(|l| l.id == c.id) {
-            Some(l) if **l == c => l.clone(),
+        Some(c) => match s.catalog(&c.id).ok() {
+            Some(l) if *l == c => l,
             Some(_) => {
                 issues.push(format!("the job carries its own copy of catalog `{}`, which differs from the loaded one; the job keeps its copy", c.id));
                 Arc::new(c)

@@ -5,12 +5,13 @@
 
 mod args;
 mod files;
+mod library;
 
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use args::{Cli, Command, RootArgs};
+use args::{CatalogCommand, Cli, Command, RootArgs};
 use framecraft_engine::file_access::{self, Roots};
 use serde_json::{Value, json};
 
@@ -82,6 +83,10 @@ fn run(cli: Cli) -> CliResult<ExitCode> {
             confined(&a.roots, || files::export(&a.file, a.pdf.as_deref(), &a.printouts, a.lang.as_deref(), a.png.as_deref(), &picture))
         }
         Command::Run(a) => confined(&a.roots, || files::run_script(&a.script, a.input.as_deref(), a.out.as_deref())),
+        Command::Catalog(c) => match c.command {
+            CatalogCommand::Import(a) => confined(&a.roots, || library::import(&a.files, a.library.as_deref())),
+            CatalogCommand::List(a) => library::list(a.library.as_deref(), a.json),
+        },
         Command::Commands(a) => {
             let stdout = std::io::stdout();
             let _ = stdout.lock().write_all(commands(a.json, a.filter.as_deref()).as_bytes());
