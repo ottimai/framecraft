@@ -177,6 +177,9 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
         ui.add_space(2.0);
         let Some(tab) = r.tab(app.ui.tab).or_else(|| r.tabs.first()) else { return };
         egui::ScrollArea::horizontal().id_salt("ribbon-panels").auto_shrink([false, true]).show(ui, |ui| {
+            // The panels scroll sideways, so text never wraps to fit what's left of the row: a
+            // dropdown at the right edge broke its name one letter per line.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             ui.horizontal(|ui| {
                 for panel in &tab.panels {
                     panel_ui(app, ui, panel);
@@ -253,7 +256,7 @@ fn panel_ui(app: &mut FrameApp, ui: &mut egui::Ui, panel: &Panel) {
                         last_sep = false;
                         ui.vertical(|ui| {
                             ui.add_space(18.0);
-                            ui.menu_button(format!("{} ▾", tr(name)), |ui| menu_entries(app, ui, entries));
+                            dropdown(app, ui, name, entries);
                         });
                     }
                 }
@@ -263,19 +266,45 @@ fn panel_ui(app: &mut FrameApp, ui: &mut egui::Ui, panel: &Panel) {
     });
 }
 
-/// The width of a ribbon button and its label's wrap width (points).
+/// A dropdown's button text: its name, and room for the arrow drawn after it (the default fonts
+/// have no arrow character).
+pub fn dropdown_text(name: &'static str) -> String {
+    format!("{}   ", tr(name))
+}
+
+/// A panel's dropdown: its name and a drawn arrow.
+fn dropdown(app: &mut FrameApp, ui: &mut egui::Ui, name: &'static str, entries: &[Entry]) {
+    let resp = ui.menu_button(dropdown_text(name), |ui| menu_entries(app, ui, entries)).response;
+    let r = resp.rect;
+    let arrow = egui::Rect::from_center_size(egui::pos2(r.right() - 9.0, r.center().y), vec2(9.0, 9.0));
+    icons::draw(ui.painter(), arrow, Glyph::DropDown, app.tokens.text);
+}
+
+/// The width of a ribbon button and its label's wrap width (points). A label that would take a
+/// third line wraps at the wider width instead, since the button only has room for two.
 const BUTTON_W: f32 = 76.0;
+const BUTTON_W_WIDE: f32 = 112.0;
 const BUTTON_H: f32 = 60.0;
 const ICON: f32 = 24.0;
+const LABEL_FONT: f32 = 11.0;
+
+/// A ribbon button's label, laid out in at most two lines when the wider width allows it.
+pub fn label_galley(painter: &egui::Painter, text: &str, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    let font = FontId::proportional(LABEL_FONT);
+    let galley = painter.layout(text.to_string(), font.clone(), color, BUTTON_W - 6.0);
+    if galley.rows.len() <= 2 {
+        return galley;
+    }
+    painter.layout(text.to_string(), font, color, BUTTON_W_WIDE - 6.0)
+}
 
 /// A ribbon button: the icon above a label of up to two lines. `true` when clicked.
 fn big_button(ui: &mut egui::Ui, tokens: &theme::Tokens, m: &MenuItem) -> bool {
     let enabled = FrameApp::implemented(m.id);
     let color = if enabled { tokens.text } else { tokens.muted };
-    let font = FontId::proportional(11.0);
-    let galley = ui.painter().layout(tr(m.shown()).to_string(), font, color, BUTTON_W - 6.0);
+    let galley = label_galley(ui.painter(), tr(m.shown()), color);
     let w = galley.size().x.max(ICON) + 10.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.min(BUTTON_W + 4.0), BUTTON_H), if enabled { Sense::click() } else { Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(vec2(w.min(BUTTON_W_WIDE + 4.0), BUTTON_H), if enabled { Sense::click() } else { Sense::hover() });
     let painter = ui.painter_at(rect);
     if enabled && resp.hovered() {
         painter.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);

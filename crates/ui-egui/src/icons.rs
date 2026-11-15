@@ -33,6 +33,13 @@ pub enum Glyph {
     Clipboard,
     Database,
     Exit,
+    /// A plain rectangle: a rectangular opening or a frame.
+    Square,
+    Scissors,
+    /// A tick in a box: a check or a quality record.
+    Check,
+    /// A small filled triangle pointing down, after a dropdown's label.
+    DropDown,
     Dot,
 }
 
@@ -47,7 +54,13 @@ pub fn glyph(id: &str) -> Glyph {
         "position.duplicate" => Glyph::Copy,
         "position.delete" => Glyph::Delete,
         "position.move" => Glyph::Reorder,
-        "position.select" => Glyph::Pointer,
+        "position.select" | "block.select" => Glyph::Pointer,
+        "block.save" => Glyph::Floppy,
+        "block.cut" => Glyph::Scissors,
+        "block.copy" => Glyph::Copy,
+        "block.paste" => Glyph::Clipboard,
+        "quality.fpc" => Glyph::Check,
+        "style.reset" | "style.frame" => Glyph::Square,
         "style.addMullion" => Glyph::Mullion,
         "style.addTransom" => Glyph::Transom,
         "style.split" => Glyph::Split,
@@ -55,7 +68,7 @@ pub fn glyph(id: &str) -> Glyph {
         "style.setOpening" | "style.changeOpeningSide" => Glyph::Opening,
         "style.setGlass" => Glyph::Glass,
         "style.resize" | "style.setPartSize" => Glyph::Dimension,
-        "style.reset" | "edit.undo" => Glyph::Undo,
+        "edit.undo" => Glyph::Undo,
         "edit.redo" | "edit.repeat" => Glyph::Redo,
         "calc.optimize" => Glyph::Bars,
         "export.png" => Glyph::Picture,
@@ -225,6 +238,24 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
         Glyph::Exit => {
             painter.line(vec![at(0.55, 0.1), at(0.1, 0.1), at(0.1, 0.9), at(0.55, 0.9)], s);
             painter.arrow(at(0.35, 0.5), vec2(0.65 * r.width(), 0.0), s);
+        }
+        Glyph::Square => {
+            frame(0.0, 0.0, 1.0, 1.0);
+            frame(0.18, 0.18, 0.82, 0.82);
+        }
+        Glyph::Scissors => {
+            line((0.3, 0.0), (0.62, 0.68));
+            line((0.7, 0.0), (0.38, 0.68));
+            for x in [0.25, 0.75] {
+                painter.circle_stroke(at(x, 0.82), r.width() * 0.16, s);
+            }
+        }
+        Glyph::Check => {
+            frame(0.0, 0.0, 1.0, 1.0);
+            painter.line(vec![at(0.2, 0.5), at(0.42, 0.75), at(0.82, 0.25)], s);
+        }
+        Glyph::DropDown => {
+            painter.add(Shape::convex_polygon(vec![at(0.1, 0.3), at(0.9, 0.3), at(0.5, 0.75)], color, Stroke::NONE));
         }
         Glyph::Dot => {
             painter.circle_filled(r.center(), side * 0.12, color);

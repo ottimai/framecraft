@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~75–140 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~70–135 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** major (milestone 1 complete: catalogs, rectangular styles, jobs, calculation, bar optimisation, five printouts, the desktop app, the CLI, the control channel and these docs) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (M1.8: the main window compared with the manuals' screenshots and fixed; the incumbent is not run, since its licence forbids use for developing similar software) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,12 +17,13 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **27.5%** (36 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~30%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~20%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~75–140 h** one agent | estimated |
-| Remaining to full parity | **~360–690 h** one agent | estimated |
+| Remaining to alpha | **~70–135 h** one agent | estimated |
+| Remaining to full parity | **~360–700 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
-([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). No
-grade has been checked against the running incumbent yet (gap 3).
+([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
+come from the published manuals. The incumbent is not run: its licence agreement forbids using it
+to develop or test similar software.
 
 ## Stage
 
@@ -31,13 +32,14 @@ series, design rectangular windows from fixed lights and hinged sashes, keep the
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
 series. A real supplier's series does not import with its prices and accessories, a series can't
-be edited in the app, doors are missing, and nothing has been compared with the incumbent.
+be edited in the app, and doors are missing. The main window has been compared side by side with
+the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
-job end to end, and the cutting list and estimate agree with the incumbent's on the same
-synthetic job ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 30–60 h), database editing (gap 2, 25–45 h), the black-box comparison (gap 3, 8–15 h) and doors
-(part of gap 5, 12–20 h).
+job end to end, and the cutting list and estimate agree with values worked out by hand from the
+series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
+1, 30–60 h), database editing (gap 2, 25–45 h), the comparison with the manuals (gap 3, 4–8 h) and
+doors (part of gap 5, 12–20 h).
 
 ## By dimension
 
@@ -45,7 +47,7 @@ synthetic job ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 |---|---|---|---|
 | Features (depth) | 25% | 281–535 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
 | Supplier data | 10% | 30–60 | [gaps](docs/gaps.md#1-supplier-catalogs) |
-| UI/UX fidelity | 20% | 28–55 | [gaps](docs/gaps.md#18-interaction-fidelity) |
+| UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#18-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#14-platforms-and-stability) |
 | Platforms | 35% | with stability | [gaps](docs/gaps.md#14-platforms-and-stability) |
@@ -67,21 +69,27 @@ synthetic job ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Production and machining | 5% | 40–80 | 13 |
 | Facade module | 0% | 60–120 | 17 |
 
-The rest of the hours are the comparison with the incumbent (gap 3), platforms (14),
+The rest of the hours are the comparison with the manuals (gap 3), platforms (14),
 localization and units (15, 16) and interaction fidelity (18).
 
 ## Upcoming
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. The black-box run of the incumbent in the development VM, with a synthetic job entered in both
-   programs: 8–15 h. It may move every grade on this page.
-2. Supplier catalogs: the rest of the `.fpz` data (prices, accessories, glass, defaults): 30–60 h.
-3. Database editing in the UI: 25–45 h.
-4. Doors: threshold, bottom rail, door leaf: 12–20 h.
+1. Supplier catalogs: the rest of the `.fpz` data (prices, accessories, glass, defaults): 30–60 h.
+2. Database editing in the UI: 25–45 h.
+3. Doors: threshold, bottom rail, door leaf: 12–20 h.
+4. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
+   estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-15** · M1.8: the incumbent's installer was started in the VM, and its licence
+  agreement forbids using the program to develop or test similar software, so it was declined
+  and nothing was installed. Instead the main window was compared with the 8.0 manual's
+  screenshots. Fixed from that: the window opens maximised, the dropdown arrow and the Block and
+  quality icons are drawn, long labels wrap at a wider width instead of losing a line, and ribbon
+  text no longer wraps at the right edge. The remaining differences are in gap 18.
 - **2026-11-15** · M1.7: README, NOTICE and the docs: architecture, control protocol, CLI,
   feature names, this roadmap, the parity assessment and the ranked gaps. The Database tab's first
   item is called Profile database, so the interface never shows the incumbent's product name; a
@@ -102,4 +110,5 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-15: M1.8, the side-by-side with the manuals' screenshots; alpha 70–135 h.
 - 2026-11-15: first roadmap, after milestone 1.

@@ -81,3 +81,91 @@ fn place_finds_the_first_home_of_an_item() {
     assert_eq!(place("job.info").as_deref(), Some("Home/Management"));
     assert_eq!(place("position.nope"), None);
 }
+
+/// Every string the ribbon shows: tab and panel names, dropdown buttons and the item labels.
+fn shown_strings() -> Vec<String> {
+    fn walk(entries: &[Entry], out: &mut Vec<String>) {
+        for e in entries {
+            match e {
+                Entry::Item(m) => out.push(tr(m.shown()).to_string()),
+                Entry::Sep => {}
+                Entry::Group { name, entries } => {
+                    out.push(dropdown_text(name));
+                    walk(entries, out);
+                }
+            }
+        }
+    }
+    let r = ribbon();
+    let mut out = vec![tr("File").to_string(), tr("View").to_string()];
+    walk(&r.app, &mut out);
+    for t in &r.tabs {
+        out.push(tr(t.name).to_string());
+        for p in &t.panels {
+            out.push(tr(p.name).to_string());
+            walk(&p.entries, &mut out);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_fonts_have_every_character_the_ribbon_shows() {
+    // A character the fonts lack draws as an empty box: the dropdowns' arrow did.
+    let ctx = egui::Context::default();
+    crate::frame(&ctx, egui::RawInput::default(), |ui| {
+        let font = egui::FontId::proportional(11.0);
+        let missing: Vec<_> = shown_strings().into_iter().filter(|s| !ui.ctx().fonts_mut(|f| f.has_glyphs(&font, s))).collect();
+        assert!(missing.is_empty(), "no glyph for some character of {missing:?}");
+    });
+}
+
+#[test]
+fn every_ribbon_label_fits_its_button() {
+    // A button has room for two lines under its icon; a third was cut off.
+    let ctx = egui::Context::default();
+    crate::frame(&ctx, egui::RawInput::default(), |ui| {
+        let mut long = Vec::new();
+        for m in ribbon().items() {
+            let g = label_galley(ui.painter(), tr(m.shown()), egui::Color32::BLACK);
+            if g.rows.len() > 2 {
+                long.push(m.shown());
+            }
+        }
+        assert!(long.is_empty(), "labels over two lines: {long:?}");
+    });
+}
+
+/// Every text the frame painted, with its row count.
+fn painted_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, usize)> {
+    fn walk(s: &egui::Shape, out: &mut Vec<(String, usize)>) {
+        match s {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.galley.rows.len())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    out
+}
+
+#[test]
+fn no_word_on_the_ribbon_is_broken_across_lines() {
+    // At the right edge of a full ribbon the last dropdown had almost no width left, and its
+    // name wrapped one letter per line. The panels scroll sideways instead.
+    let ctx = egui::Context::default();
+    for tab in &ribbon().tabs {
+        let mut app = FrameApp::new(framecraft_engine::Session::new());
+        app.ui.tab = tab.name;
+        for width in [1440.0, 800.0] {
+            let input =
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 900.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| show(&mut app, ui));
+            out.textures_delta.clear();
+            let broken: Vec<_> =
+                painted_texts(&out.shapes).into_iter().filter(|(t, rows)| *rows > 1 && !t.trim().contains(char::is_whitespace)).collect();
+            assert!(broken.is_empty(), "{} tab at {width} pt: {broken:?}", tab.name);
+        }
+    }
+}

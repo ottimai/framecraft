@@ -152,12 +152,7 @@ fn main() -> eframe::Result {
     if let Some(p) = port {
         control_server::start(p, queue.clone(), ctx_slot.clone());
     }
-    // The app id is the Wayland app_id and the X11 window class on Linux.
-    let viewport = egui::ViewportBuilder::default()
-        .with_title("FrameCraft")
-        .with_app_id("ai.storyteller.framecraft")
-        .with_inner_size([1440.0, 900.0])
-        .with_min_inner_size([800.0, 500.0]);
+    let viewport = viewport();
     let mut options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, ..Default::default() };
     graphics::configure(&mut options.wgpu_options);
     let result = eframe::run_native(
@@ -186,9 +181,30 @@ fn main() -> eframe::Result {
     result
 }
 
+/// The main window. It opens maximised: a fixed 1440 × 900 window does not fit a screen of that
+/// size once the taskbar takes its share, and Windows then places it partly off screen. The inner
+/// size is the size it restores to. The app id is the Wayland app_id and the X11 window class on
+/// Linux.
+fn viewport() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title("FrameCraft")
+        .with_app_id("ai.storyteller.framecraft")
+        .with_inner_size([1440.0, 900.0])
+        .with_min_inner_size([800.0, 500.0])
+        .with_maximized(true)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{roots, session};
+    use super::{roots, session, viewport};
+
+    #[test]
+    fn the_window_opens_maximised_and_restores_to_a_working_size() {
+        let v = viewport();
+        assert_eq!(v.maximized, Some(true));
+        assert_eq!(v.inner_size, Some(egui::vec2(1440.0, 900.0)));
+        assert_eq!(v.min_inner_size, Some(egui::vec2(800.0, 500.0)));
+    }
 
     #[test]
     fn no_files_starts_a_new_job() {

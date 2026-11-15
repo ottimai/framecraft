@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** major (first assessment, after milestone 1: catalogs, rectangular styles, jobs, calculation, bar optimisation, five printouts, the desktop app, the CLI and the control channel) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (the main window compared side by side with the manuals' screenshots; the incumbent is not run, since its licence forbids use for developing similar software; the alpha gate checks numbers against hand-worked values) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -13,9 +13,9 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Menu/command breadth | **27.5%** (36 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-15) |
 | Feature breadth (does each feature exist, weighted) | **~30%** | estimated from the area table below |
 | Ready for real work | **~20%** | estimated (dimension table below) |
-| Remaining to alpha | **~75–140 h** one agent | estimated |
-| Remaining to full parity | **~360–690 h** one agent | estimated |
-| Stage | **pre-alpha**: the alpha gate fails on supplier data, the database UI and the unmade comparison with the running incumbent | |
+| Remaining to alpha | **~70–135 h** one agent | estimated |
+| Remaining to full parity | **~360–700 h** one agent | estimated |
+| Stage | **pre-alpha**: the alpha gate fails on supplier data, the database UI and doors | |
 
 ## What was measured, and how
 
@@ -25,9 +25,14 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 - **Feature breadth and depth** are graded by hand against the behaviour the English manuals
   describe. Each area below is scored on what a fabricator can do with it in FrameCraft today,
   compared with the incumbent. When unsure, the lower grade is taken.
-- **The running incumbent has not been compared yet.** The plan is to install it in the
-  development VM and observe it as a black box, with synthetic jobs only. Until then no screen
-  of FrameCraft has been put side by side with the incumbent's, and every UI grade is from the
+- **The incumbent is not run.** Its installer opens with a licence agreement that forbids using
+  the program to develop or test software with the same function. The agreement was declined
+  and nothing was installed, and the 8.0 manual says every workstation needs a hardware key
+  anyway. Behaviour comes from the manuals alone.
+- **The main window was compared side by side with the manuals' screenshots** (the 8.0 user
+  manual's main window, Home ribbon and Design tab) at 1440 × 900. The Home tab has the same
+  groups and items in the same order, and the window has the same four regions. The differences
+  are listed in [gap 18](gaps.md#18-interaction-fidelity). The other screens are graded from the
   manuals' descriptions.
 - **Numbers are checked by tests.** The calculation and optimiser tests compare with values
   worked out by hand for a 1200 × 1400 mm two-light window (one fixed light, one casement) in the
@@ -61,7 +66,7 @@ Weighted: 3.75 + 5 + 5 + 6.75 + 4.4 + 2.5 + 2 + 1.2 + 0 + 0.2 + 0 = **30.8 of 10
 |---|---|---|---|
 | Features (depth) | 35% | 25% | The area table, discounted because a live command often does less than the incumbent's |
 | Supplier data | 20% | 10% | Real work needs a supplier's series with prices, accessories, glass and rules. Only the profiles' drawings and data import today |
-| UI/UX fidelity | 15% | 20% | The layout follows the incumbent's (ribbon, tree, drawing, properties, tables, status bar), but on the canvas you only select and use the right-click menu, nothing is dragged, and nothing has been compared with the running app |
+| UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
@@ -74,7 +79,8 @@ Weighted: 8.75 + 2 + 3 + 1.5 + 5 + 1.75 + 0.5 = **22.5, ~20%** after rounding do
 Alpha means a fabricator could price and cut a real job: import a supplier's series with its
 prices, accessories and glass, design rectangular windows and doors (casement, tilt-turn,
 fixed, with a threshold for doors), calculate, optimise, and print a cutting list and an
-estimate that agree with the incumbent on the same synthetic job.
+estimate that agree with values worked out by hand from the series' rules (the incumbent is not
+run, and the manuals give no worked cutting list for a casement window).
 
 | Needed | State |
 |---|---|
@@ -83,16 +89,16 @@ estimate that agree with the incumbent on the same synthetic job.
 | Rectangular windows | passes on the Demo 70 series |
 | Doors with a threshold and bottom rail | **fails** (gap 5) |
 | Calculation, optimisation and printouts | pass on the Demo 70 series |
-| Agreement with the incumbent on the same job | **not checked** (gap 3) |
+| Cutting list and estimate agree with hand-worked values | passes on Demo 70; to repeat on an imported supplier series (gaps 1, 3) |
 
 ## How the hours are calibrated
 
 Hours are one agent working sequentially, tests included. The rate is FigCraft's (about
 one agent-hour per 1,000 added lines, 1–2.5 h for a typical feature), and FrameCraft's first
 milestone fits it: M1.0 to M1.6 added about 20,000 lines of Rust and 268 tests. Areas that depend
-on learning a file format from public catalog downloads (gap 1) or on observing the incumbent
-(gap 3) carry wider ranges, because how long it takes depends on what the files and the program
-show.
+on learning a file format from public catalog downloads (gap 1) or on what the manuals show
+(gap 3) carry wider ranges, because how long it takes depends on what the files and the manuals
+hold.
 
 ## Verified behaviour
 
@@ -106,7 +112,14 @@ What has run, and where:
   and the tables without overlap.
 - `framecraft-cli export` printed that job to a five-page PDF (style sheets, materials, cutting
   list, bar plan, estimate) and drew an 800 × 800 PNG of the item.
+- The app opened maximised at 1440 × 900 in the VM, and its Home and Design tabs were compared
+  with the manual's screenshots. Fixed from that: the window opening partly off screen, a missing
+  glyph in the dropdowns, wrong and dot icons, labels cut at a third line, and a dropdown at the
+  ribbon's right edge wrapping one letter per line. Tests check that the fonts have every ribbon
+  character, that every label fits in two lines and that no ribbon word wraps.
 
 ## Revision history
 
+- 2026-11-15: the main window compared with the manuals' screenshots; the incumbent is not run
+  (its licence forbids it for this purpose); gap 3 reworded, alpha 70–135 h, total 360–700 h.
 - 2026-11-15: first assessment, after milestone 1.

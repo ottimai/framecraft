@@ -14,6 +14,31 @@ fn every_command_has_a_glyph() {
 }
 
 #[test]
+fn the_home_tab_has_no_placeholder_icons() {
+    // The first screen a user sees: every item there gets a pictogram, live or not.
+    let home = crate::ribbon::ribbon().tab("Home").unwrap();
+    let mut dots = Vec::new();
+    for p in &home.panels {
+        for e in &p.entries {
+            if let crate::ribbon::Entry::Item(m) = e
+                && glyph(m.id) == Glyph::Dot
+            {
+                dots.push(m.id);
+            }
+        }
+    }
+    assert!(dots.is_empty(), "Home items drawn as a dot: {dots:?}");
+}
+
+#[test]
+fn a_rectangular_opening_is_not_drawn_as_undo() {
+    // The Design tab's first item makes the style a plain rectangle; an undo arrow there read as
+    // a second Undo button.
+    assert_eq!(glyph("style.reset"), Glyph::Square);
+    assert_eq!(glyph("edit.undo"), Glyph::Undo);
+}
+
+#[test]
 fn every_glyph_paints_at_any_size() {
     let ctx = egui::Context::default();
     let all = [
@@ -44,6 +69,10 @@ fn every_glyph_paints_at_any_size() {
         Glyph::Clipboard,
         Glyph::Database,
         Glyph::Exit,
+        Glyph::Square,
+        Glyph::Scissors,
+        Glyph::Check,
+        Glyph::DropDown,
         Glyph::Dot,
     ];
     crate::frame(&ctx, egui::RawInput::default(), |ui| {

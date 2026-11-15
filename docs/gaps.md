@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** major (first ranked list, after milestone 1) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-15 · **Change:** minor (gap 3 is now the comparison with the manuals' screenshots and examples, since the incumbent's licence rules out running it; the main-window findings added to gap 18) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -16,7 +16,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings and their data only, not prices, accessories, glass or defaults (**alpha blocker**) | Supplier data | 30–60 | [architecture](architecture.md#files-and-data) |
 | 2 | No database editing in the UI: series, profiles, glass, accessories, kit rules and prices are edited as TOML (**alpha blocker**) | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 3 | Not compared with the running incumbent: no black-box run, no side-by-side screens, no matching numbers on a shared job (**alpha blocker**) | Fidelity | 8–15 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
+| 3 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 4 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -31,9 +31,9 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 15 | English only | Localization | 10–20 | [architecture](architecture.md#the-ui) |
 | 16 | Millimetres only: no inches or feet and inches | Localization | 4–8 | [architecture](architecture.md#files-and-data) |
 | 17 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 18 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; keyboard and mouse habits not compared tool by tool | UI/UX | 20–40 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
+| 18 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~360–690 h. To alpha: gaps 1, 2, 3 and the door part of 5, ~75–140 h.
+Total ~360–700 h. To alpha: gaps 1, 2, 3 and the door part of 5, ~70–135 h.
 
 ## Entries
 
@@ -55,13 +55,24 @@ tables for profiles, glass, colours, accessories and kit rules, each cell edit a
 (`database.*`) with undo, and the incumbent's Database menu items made live (1 of 16 today, see
 [`parity-checklist.md`](parity-checklist.md)).
 
-### 3. Comparison with the running incumbent
+### 3. Comparison with the manuals
 
-Everything is graded from the manuals. The next step is the black-box run planned for the
-development VM: install the 9.7.1 package, see what runs without a licence, and if it runs,
-enter the same synthetic two-light job in both programs and compare screens, cut lengths, glass
-sizes and the estimate. Screenshots stay in the local notebook and are never committed. If the
-program does not start without a licence, record that, and the grades stay manual-based.
+The incumbent is not run. Its installer's licence agreement forbids using the program to develop
+or test software with the same function, so it was declined and nothing was installed (the 8.0
+manual also says every workstation needs a hardware key). The reference is the published manuals
+and the screenshots printed in them.
+
+Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
+Design tab. The Home tab has the same groups and items in the same order. The differences found
+are listed under gap 18, and the defects fixed (window placement, a missing glyph, wrong and
+placeholder icons, cut-off labels).
+
+Next: the same side-by-side for the screens the manuals show (the style designer's sections, the
+job and estimate dialogs, the database tables, the printouts), and the manuals' worked numbers
+(the sliding-door kit counts, the facade static check) as tests once those features exist. The
+cutting list and estimate are checked against values worked out by hand; repeat that on an
+imported supplier series once gap 1 lands. Screenshots stay in the local notebook and are never
+committed.
 
 ### 4. Non-rectangular shapes
 
@@ -143,5 +154,19 @@ Not started: facade parameters, the wizard, static checks, joints and floors.
 ### 18. Interaction fidelity
 
 The canvas selects lights, and its right-click menu runs the style commands (add a mullion or
-transom, split, merge, opening, glass, sizes) through forms. Drawing mullions by dragging, resizing parts by their dimension lines and the
-incumbent's keyboard habits still need to be built and compared tool by tool.
+transom, split, merge, opening, glass, sizes) through forms. Drawing mullions by dragging,
+resizing parts by their dimension lines and the incumbent's keyboard habits still need to be
+built and compared tool by tool.
+
+From the side-by-side with the manuals' screenshots (gap 3):
+
+- The Design tab is wider than a 1440-pixel window. Its last panels sit off the right edge and
+  only the thin scroll bar that shows on hover reaches them, not the wheel.
+- The incumbent draws on a grey gradient with shaded profiles; FrameCraft draws flat on white.
+- Its right panel is a property grid with a selector and a tree of the style's components
+  (profiles, glass, panels, kit, accessories, with counts); FrameCraft has collapsible sections.
+- Its left panel browses style files by series with a preview; FrameCraft lists open jobs (the
+  style library is gap 7).
+- Its status bar has cursor coordinates, a progress bar, toggles and a zoom slider.
+- An application button and a quick-access bar sit in its title bar.
+- The style tools FrameCraft lacks still show a placeholder icon.

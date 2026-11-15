@@ -74,18 +74,19 @@ Do not ask for it, and do not stop when it is absent.
 ## Non-negotiables
 
 ### Clean-room
-- Behaviour comes from public documentation (the published English user manuals) and black-box
-  observation of the running incumbent app with synthetic jobs only. Never read, disassemble or
-  copy anything inside the incumbent's installation folder, binaries, databases or network traffic
-  (names and public listings only).
+- Behaviour comes from public documentation: the published English user manuals and the
+  screenshots printed in them. Do not install or run the incumbent: its licence agreement forbids
+  using it to develop or test software with the same function, so it is not a black-box
+  reference. Never read, disassemble or copy anything inside the incumbent's installation folder,
+  binaries, databases or network traffic (names and public listings only).
 - Never copy text from the manuals: describe behaviour in your own words. Short UI labels (a menu
   item's name) may be recorded in the menu mirror (`crates/engine/src/catalog.rs`) for parity.
 - Interoperable file formats (`.fpz` profile catalogs) are learned from public catalog downloads,
   which are supplier data, not the incumbent's program. Test fixtures are synthetic: never commit a
   supplier's catalog, drawing or price list.
 - Never copy GPL/AGPL code.
-- Reference screenshots of the incumbent stay local under the gitignored `plan/fppro/screenshots/`
-  and are never committed, published or used as assets.
+- Screenshots of the incumbent, including crops of the manuals' figures, stay local under the
+  gitignored `plan/fppro/screenshots/` and are never committed, published or used as assets.
 
 ### Assets: no third-party product iconography or images — ever
 - Never add, copy, trace, redraw-from, embed or ship any icon, image, illustration, cursor, logo,
@@ -138,8 +139,8 @@ with a milestone id in the message (`M1.2: cutting list`). Commit after every la
   `{"id":1,"method":"engine.execute","params":{"command":"position.add","params":{"width":1200,"height":1400}}}`
   then `{"id":2,"method":"ui.screenshot","params":{"path":"shot.png"}}`. Methods are documented in
   `crates/ui-egui/src/control.rs` and `docs/control-protocol.md`.
-- **For UI work, look at the result** (take a screenshot and read the PNG). Compare with the
-  incumbent side by side where the owner allows (`plan/fppro/`).
+- **For UI work, look at the result** (take a screenshot and read the PNG). Compare it side by
+  side with the manuals' screenshots of the same screen (notes in `plan/fppro/`).
 - Headless: `framecraft-cli` (`info`, `commands`, `run`, `export`); see `docs/cli.md`.
 - Parallel agents: separate `CARGO_TARGET_DIR` per agent, edit only the crates/files you own.
 
