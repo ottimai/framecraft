@@ -226,5 +226,9 @@ fn an_italian_printout_has_no_english_left_and_writes_numbers_the_italian_way() 
         let total = framecraft_i18n::fmt::money(framecraft_calc::money(calc.cascade.shown().total), &catalog.currency);
         assert!(total.contains(',') && all.contains(&total), "{total} {all:?}");
         assert!(all.iter().any(|t| t == "Totale"), "{all:?}");
+        // One bar is "1 barra", not "1 barre" (the mullion's single bar).
+        assert!(all.iter().any(|t| t.contains("· 1 barra ·")), "{all:?}");
+        assert!(all.iter().any(|t| t.contains("· 3 barre ·")), "{all:?}");
+        assert!(!all.iter().any(|t| t.contains("1 barre")), "{all:?}");
     });
 }

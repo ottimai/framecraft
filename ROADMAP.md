@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~27–52 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.r: Database list fields as text) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.s: Italian end to end, default catalog at start) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -82,6 +82,13 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-16** · M1.s: Italian checked end to end in the VM (every ribbon tab, the tables below,
+  the Database forms, CE marking setup, options, estimate presets, expenses, price lists, and the
+  printouts). Fixed along the way: the first job starts on the default catalog chosen in Options;
+  form fields keep their width when empty; a price list's note on how a size was priced reads in
+  Italian; ribbon labels never break inside a word or lose a word ("Nuovo preventivo o
+  commessa"); a language switch reports itself in the new language; the bar plan says "1 barra" /
+  "1 bar"; and the printout font's "p", "b", "%" and "8" lost a stray stroke.
 - **2026-11-16** · M1.r: the Database window's list fields read as text, not JSON: a kit's items
   and a series' bead rules one per line (`A-TTG; 1`), sizes, codes and colours with `;` between
   values, a price grid a row per line and a series' default profiles as `frame = …`. A record
@@ -161,6 +168,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-16: M1.s, Italian end to end and default catalog at start; grades unchanged.
 - 2026-11-16: M1.r, Database list fields as text; grades unchanged.
 - 2026-11-16: M1.p, `.fpz` colour prices; supplier data 41%, ready ~31%, gap 1 11–24 h, alpha 27–52 h.
 - 2026-11-16: M1.o, `.fpz` kits; supplier data 38%, ready ~31%, gap 1 13–27 h, alpha 29–55 h.

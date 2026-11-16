@@ -198,17 +198,19 @@ impl FrameApp {
             self.request_quit(false);
             return Ok(json!({"quit": self.quit}));
         }
-        let label = find_command(id).map_or(id, |c| tr(c.label));
         let queued = self.session.ui_requests.len();
         let result = self.session.execute(id, &params);
         self.session.ui_requests.truncate(queued);
         match result {
             Ok(v) => {
-                self.ui.status = trf("{command}: done", &[("command", &label)]);
-                self.ui.error = None;
                 if id == "app.options" {
                     self.apply_options();
                 }
+                // After the command and its options are applied: a language switch shows its
+                // message whole in the new language ("Language: done", not "Lingua: done").
+                let label = find_command(id).map_or(id, |c| tr(c.label));
+                self.ui.status = trf("{command}: done", &[("command", &label)]);
+                self.ui.error = None;
                 Ok(v)
             }
             Err(e) => {

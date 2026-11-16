@@ -104,7 +104,9 @@ does the same for every label the window builds from the engine's tables.
   catalogs that changed (an edit, or an edit undone) are written back. Importing the same file
   under the same id again is skipped by digest. Files are never deleted automatically: undoing a
   duplicate unloads it, and its file stays in the library. Library ids are file names: letters,
-  digits, `-`, `_` and `.`.
+  digits, `-`, `_` and `.`. Options (`app.options`) picks the catalog new jobs start on; the
+  desktop app saves it in `settings.toml`, and the first job of a session starts on it too (on
+  the demo catalog when it is no longer in the library).
 - Every file read is capped (512 MiB per file, 256 MiB per zip member). DXF entities, segments
   and coordinates are capped too.
 

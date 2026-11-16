@@ -122,18 +122,29 @@ fn the_fonts_have_every_character_the_ribbon_shows() {
 
 #[test]
 fn every_ribbon_label_fits_its_button() {
-    // A button has room for two lines under its icon; a third was cut off.
-    let ctx = egui::Context::default();
-    crate::frame(&ctx, egui::RawInput::default(), |ui| {
-        let mut long = Vec::new();
-        for m in ribbon().items() {
-            let g = label_galley(ui.painter(), tr(m.shown()), egui::Color32::BLACK);
-            if g.rows.len() > 2 {
-                long.push(m.shown());
-            }
-        }
-        assert!(long.is_empty(), "labels over two lines: {long:?}");
-    });
+    // A button has room for two lines under its icon; a third was cut off, and so was a word
+    // wider than the button ("Nuovo preventivo/commessa" lost its last word), in either language.
+    for lang in framecraft_i18n::Lang::ALL {
+        framecraft_i18n::scoped(lang, || {
+            let ctx = egui::Context::default();
+            crate::frame(&ctx, egui::RawInput::default(), |ui| {
+                let mut long = Vec::new();
+                for m in ribbon().items() {
+                    let g = label_galley(ui.painter(), tr(m.shown()), egui::Color32::BLACK);
+                    // Rows break between words, never inside one.
+                    let words: Vec<&str> = tr(m.shown()).split_whitespace().collect();
+                    let split = g.rows.iter().any(|r| {
+                        let row: String = r.glyphs.iter().map(|c| c.chr).collect();
+                        row.split_whitespace().any(|w| !words.contains(&w))
+                    });
+                    if g.rows.len() > 2 || g.size().x > super::BUTTON_W_WIDE || split {
+                        long.push((tr(m.shown()).to_string(), g.rows.len(), g.size().x));
+                    }
+                }
+                assert!(long.is_empty(), "{lang:?}: labels that don't fit: {long:?}");
+            });
+        });
+    }
 }
 
 /// Every text the frame painted, with its row count.

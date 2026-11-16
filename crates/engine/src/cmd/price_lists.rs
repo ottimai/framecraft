@@ -140,14 +140,20 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         prices.push(row);
     }
 
-    let source = format!(
-        "position {} ({} × {} mm): series {}, colour {}, glass {}",
-        position.code,
-        position.style.width,
-        position.style.height,
-        position.series,
-        if position.colour.is_empty() { "(default)" } else { position.colour.as_str() },
-        if position.glass.is_empty() { "(default)" } else { position.glass.as_str() },
+    // A note for the fabricator, in the interface language like a default name; the CLI and
+    // scripts write it in English.
+    let default = framecraft_i18n::tr("(default)");
+    let pick = |v: &str| if v.is_empty() { default.to_string() } else { v.to_string() };
+    let source = framecraft_i18n::trf(
+        "position {code} ({width} × {height} mm): series {series}, colour {colour}, glass {glass}",
+        &[
+            ("code", &position.code),
+            ("width", &position.style.width),
+            ("height", &position.style.height),
+            ("series", &position.series),
+            ("colour", &pick(&position.colour)),
+            ("glass", &pick(&position.glass)),
+        ],
     );
     let record = json!({
         "code": code,

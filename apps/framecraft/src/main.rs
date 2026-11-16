@@ -160,10 +160,10 @@ fn roots(read: &[String], write: &[String]) -> Result<Option<Arc<Roots>>, String
     Roots::new(read, write).map(|r| Some(Arc::new(r)))
 }
 
-/// A session with `files` open, or a new job when there are none; the message for the window when
+/// `session` (with its library and options already set, so a new job starts on the default
+/// catalog) with `files` open, or a new job when there are none; the message for the window when
 /// one won't open (it may have been double-clicked, with no console to read).
-fn session(files: &[String]) -> (Session, Option<String>) {
-    let mut session = Session::empty();
+fn session(mut session: Session, files: &[String]) -> (Session, Option<String>) {
     let mut failed = None;
     for f in files {
         if let Err(e) = session.execute("file.open", &json!({"path": f})) {
@@ -217,14 +217,7 @@ fn main() -> eframe::Result {
     let lang = settings::start_language(args.lang.as_deref(), lang_env.as_deref(), saved.language.as_deref(), system.as_deref());
     framecraft_i18n::set(lang);
     let port = args.control.or_else(|| std::env::var("FRAMECRAFT_CONTROL_PORT").ok().and_then(|p| p.parse().ok()));
-    let (session, failed) = session(&args.files);
-    let mut app = FrameApp::new(session);
-    app.dialogs = Box::new(NativeDialogs);
-    app.automation_roots = roots;
-    app.ui.error = failed;
-    if saved.theme.as_deref() == Some("dark") {
-        app.tokens = theme::Tokens::dark();
-    }
+    let mut base = Session::empty();
     // The catalog library: FRAMECRAFT_LIBRARY, else the user's data folder.
     let library = std::env::var_os("FRAMECRAFT_LIBRARY")
         .filter(|v| !v.is_empty())
@@ -234,12 +227,20 @@ fn main() -> eframe::Result {
         match framecraft_engine::library::Library::open(&dir) {
             Ok(lib) => {
                 log::info!("catalog library {}: {} catalogs", dir.display(), lib.entries().len());
-                app.session.library = Some(lib);
+                base.library = Some(lib);
             }
             Err(e) => log::warn!("catalog library {} not opened: {e}", dir.display()),
         }
     }
-    app.session.options.catalog = saved.catalog.clone();
+    base.options.catalog = saved.catalog.clone();
+    let (session, failed) = session(base, &args.files);
+    let mut app = FrameApp::new(session);
+    app.dialogs = Box::new(NativeDialogs);
+    app.automation_roots = roots;
+    app.ui.error = failed;
+    if saved.theme.as_deref() == Some("dark") {
+        app.tokens = theme::Tokens::dark();
+    }
     app.session.ce = saved.ce.clone().unwrap_or_default();
     let prefs = Prefs { dir, seen: Seen::of(&app), settings: saved };
 
@@ -292,7 +293,7 @@ fn viewport() -> egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{CeSetup, Prefs, Seen, roots, session, settings::Settings, viewport};
+    use super::{CeSetup, Prefs, Seen, Session, roots, session, settings::Settings, viewport};
     use framecraft_i18n::Lang;
 
     #[test]
@@ -325,16 +326,37 @@ mod tests {
         assert_eq!(v.min_inner_size, Some(egui::vec2(800.0, 500.0)));
     }
 
+    /// The job the app opens with starts on the catalog chosen in Options, as later new jobs do.
+    #[test]
+    fn the_first_job_starts_on_the_default_catalog() {
+        let dir = std::env::temp_dir().join(format!("framecraft-first-job-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Session::empty();
+        s.library = Some(framecraft_engine::library::Library::open(&dir).unwrap());
+        s.execute("catalog.duplicate", &serde_json::json!({"new_id": "mine"})).unwrap();
+        let mut base = Session::empty();
+        base.library = Some(framecraft_engine::library::Library::open(&dir).unwrap());
+        base.options.catalog = Some("mine".into());
+        let (s, _) = session(base, &[]);
+        assert_eq!(s.doc().unwrap().catalog.id, "mine");
+        // A default that is gone: the demo, as before.
+        let mut base = Session::empty();
+        base.options.catalog = Some("gone".into());
+        let (s, _) = session(base, &[]);
+        assert_eq!(s.doc().unwrap().catalog.id, "demo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn no_files_starts_a_new_job() {
-        let (s, failed) = session(&[]);
+        let (s, failed) = session(Session::empty(), &[]);
         assert_eq!(s.docs.len(), 1);
         assert!(failed.is_none());
     }
 
     #[test]
     fn a_job_that_will_not_open_is_said_and_a_new_one_starts() {
-        let (s, failed) = session(&["no/such/dir/missing.framecraft".to_string()]);
+        let (s, failed) = session(Session::empty(), &["no/such/dir/missing.framecraft".to_string()]);
         assert_eq!(s.docs.len(), 1);
         let failed = failed.unwrap();
         assert!(failed.starts_with("missing.framecraft: "), "{failed}");

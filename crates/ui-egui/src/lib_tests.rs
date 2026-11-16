@@ -22,6 +22,22 @@ fn app_with_item() -> FrameApp {
 }
 
 #[test]
+fn a_language_switch_reports_itself_in_the_new_language() {
+    // The status was built from the label looked up before the switch: "Lingua: done".
+    use framecraft_i18n::{Lang, scoped};
+    let mut app = FrameApp::new(Session::new());
+    scoped(Lang::It, || {
+        app.run("app.setLanguage", json!({"lang": "en"})).unwrap();
+        assert_eq!(framecraft_i18n::current(), Lang::En);
+        assert_eq!(app.ui.status, "Language: done");
+    });
+    scoped(Lang::It, || {
+        app.run("app.options", json!({"language": "en"})).unwrap();
+        assert_eq!(app.ui.status, "Options: done");
+    });
+}
+
+#[test]
 fn run_shows_the_outcome_in_the_status_bar() {
     let mut app = FrameApp::new(Session::new());
     app.run("position.add", json!({"width": 1200, "height": 1400})).unwrap();

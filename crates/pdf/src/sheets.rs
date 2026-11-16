@@ -401,15 +401,17 @@ pub(crate) fn bar_plan(p: &mut Pages, calc: &JobCalc) {
     for g in &calc.bars {
         p.heading(&group_title(g), 46.0);
         let st = &g.plan.stock;
+        let n = g.plan.bars.len();
+        let bars = if n == 1 { tr("1 bar").to_string() } else { trf("{n} bars", &[("n", &n)]) };
         p.line(
             &trf(
-                "Bar {bar} mm · kerf {kerf} · trims {head} + {end} · {bars} bars · net {net} m · bought {bought} m · scrap {scrap}",
+                "Bar {bar} mm · kerf {kerf} · trims {head} + {end} · {bars} · net {net} m · bought {bought} m · scrap {scrap}",
                 &[
                     ("bar", &mm_label(st.bar_length)),
                     ("kerf", &mm_label(st.kerf)),
                     ("head", &mm_label(st.head_trim)),
                     ("end", &mm_label(st.end_trim)),
-                    ("bars", &g.plan.bars.len()),
+                    ("bars", &bars),
                     ("net", &num(g.net / 1000.0, 2)),
                     ("bought", &num(g.gross / 1000.0, 2)),
                     ("scrap", &pct(g.scrap, g.gross)),

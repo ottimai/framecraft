@@ -297,11 +297,14 @@ const BUTTON_H: f32 = 60.0;
 const ICON: f32 = 24.0;
 const LABEL_FONT: f32 = 11.0;
 
-/// A ribbon button's label, laid out in at most two lines when the wider width allows it.
+/// A ribbon button's label, laid out in at most two lines when the wider width allows it, and at
+/// the wider width when a word is too long for the narrow one (it would be split inside the word:
+/// "Configurazion / e").
 pub fn label_galley(painter: &egui::Painter, text: &str, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
     let font = FontId::proportional(LABEL_FONT);
     let galley = painter.layout(text.to_string(), font.clone(), color, BUTTON_W - 6.0);
-    if galley.rows.len() <= 2 {
+    let word_fits = |w: &str| painter.layout_no_wrap(w.to_string(), font.clone(), color).size().x <= BUTTON_W - 6.0;
+    if galley.rows.len() <= 2 && text.split_whitespace().all(word_fits) {
         return galley;
     }
     painter.layout(text.to_string(), font, color, BUTTON_W_WIDE - 6.0)

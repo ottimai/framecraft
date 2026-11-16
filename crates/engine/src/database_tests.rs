@@ -191,6 +191,15 @@ fn a_price_list_prices_each_size_like_an_estimate() {
     assert!(l.prices[1][2] > at && l.prices[0][1] < at);
     assert!((l.net(1200.0, 1400.0).unwrap() - at * 0.9).abs() < 1e-9);
     assert_eq!(l.net(1300.0, 1400.0), None);
+    assert!(l.source.starts_with("position 01 (1200 × 1400 mm): series D70"), "{}", l.source);
+    // The note is written in the interface language.
+    framecraft_i18n::scoped(framecraft_i18n::Lang::It, || {
+        let mut s = s.clone();
+        ex(&mut s, "catalog.createPriceList", json!({"code": "PL2", "widths": [800], "heights": [900]}));
+        let c = s.catalog("mine").unwrap();
+        let l = c.price_lists.iter().find(|l| l.code == "PL2").unwrap();
+        assert!(l.source.starts_with("posizione 01 (1200 × 1400 mm): serie D70, colore RAL9010, vetro G24"), "{}", l.source);
+    });
     // The job is untouched; the same code prices it again.
     assert_eq!(s.job().unwrap().positions.len(), 1);
     assert_eq!(s.undo_depth(), depth, "the job's history is not touched");

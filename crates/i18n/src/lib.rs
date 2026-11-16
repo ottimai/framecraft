@@ -77,9 +77,15 @@ thread_local! {
     static SCOPED: Cell<Option<Lang>> = const { Cell::new(None) };
 }
 
-/// Show `lang` from now on, in every thread without a [`scoped`] language.
+/// Show `lang` from now on, in every thread without a [`scoped`] language and in this one (a
+/// scope on this thread shows it until the scope ends, then goes back to what it showed before).
 pub fn set(lang: Lang) {
     CURRENT.store(lang.index(), Ordering::Relaxed);
+    SCOPED.with(|s| {
+        if s.get().is_some() {
+            s.set(Some(lang));
+        }
+    });
 }
 
 /// The language this thread shows.

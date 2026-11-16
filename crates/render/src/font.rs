@@ -303,7 +303,7 @@ const GLYPHS: &[(char, f64, &str)] = &[
     ('"', 2.0, "M0 10 L0 7.5 M2 10 L2 7.5"),
     ('#', 6.3, "M1.5 0 L2.5 10 M4 0 L5 10 M0 3.3 L6 3.3 M0.3 6.7 L6.3 6.7"),
     ('$', 5.5, "A2.75 7.5 2.75 2.5 20 270 A2.75 2.5 2.75 2.5 90 -160 M2.75 -1 L2.75 11"),
-    ('%', 7.0, "A1.5 8.3 1.5 1.7 0 360 A5.5 1.7 1.5 1.7 0 360 M6.5 10 L0.5 0"),
+    ('%', 7.0, "A1.5 8.3 1.5 1.7 0 360 M7 1.7 A5.5 1.7 1.5 1.7 0 360 M6.5 10 L0.5 0"),
     ('&', 6.4, "M6.4 0 L1.4 6.3 A2.6 8.2 1.6 1.8 220 -40 L0.5 3.5 A2.6 2.3 2.5 2.3 150 380 L6.2 4.4"),
     ('\'', 0.0, "M0 10 L0 7.5"),
     ('(', 3.5, "A6 3.5 6 7.5 115 245"),
@@ -322,7 +322,7 @@ const GLYPHS: &[(char, f64, &str)] = &[
     ('5', 5.5, "M5 10 L0.8 10 L0.5 5.5 A2.8 3.2 2.8 3.2 145 -150"),
     ('6', 5.5, "A2.75 3.1 2.75 3.1 0 360 M4.1 9.5 A2.9 5 2.9 5 65 190 L0 3.1"),
     ('7', 5.5, "M0 10 L5.5 10 L1.8 0"),
-    ('8', 5.5, "A2.75 7.6 2.3 2.4 0 360 A2.75 2.6 2.75 2.6 0 360"),
+    ('8', 5.5, "A2.75 7.6 2.3 2.4 0 360 M5.5 2.6 A2.75 2.6 2.75 2.6 0 360"),
     ('9', 5.5, "A2.75 6.9 2.75 3.1 0 360 M1.4 0.5 A2.6 5 2.9 5 245 370 L5.5 6.9"),
     (':', 0.0, "M0 0 L0 0.4 M0 6.6 L0 7"),
     (';', 1.0, "M0.8 6.6 L0.8 7 M0.8 0.6 L0.8 0 L0 -2"),
@@ -364,7 +364,7 @@ const GLYPHS: &[(char, f64, &str)] = &[
     ('_', 6.0, "M0 -1.5 L6 -1.5"),
     ('`', 2.0, "M0 10.5 L1.6 8.6"),
     ('a', 5.0, "A2.5 3.5 2.5 3.5 0 360 M5 7 L5 0"),
-    ('b', 5.0, "M0 10 L0 0 A2.5 3.5 2.5 3.5 0 360"),
+    ('b', 5.0, "A2.5 3.5 2.5 3.5 0 360 M0 10 L0 0"),
     ('c', 5.0, "A2.6 3.5 2.6 3.5 45 315"),
     ('d', 5.0, "A2.5 3.5 2.5 3.5 0 360 M5 10 L5 0"),
     ('e', 5.0, "M0 3.5 L5 3.5 A2.5 3.5 2.5 3.5 0 320"),
@@ -379,7 +379,7 @@ const GLYPHS: &[(char, f64, &str)] = &[
     ('m', 8.0, "M0 7 L0 0 M0 4.8 A2 4.8 2 2.2 180 0 L4 0 M4 4.8 A6 4.8 2 2.2 180 0 L8 0"),
     ('n', 5.0, "M0 7 L0 0 M0 4.5 A2.5 4.5 2.5 2.5 180 0 L5 0"),
     ('o', 5.4, "A2.7 3.5 2.7 3.5 0 360"),
-    ('p', 5.0, "M0 7 L0 -3 A2.5 3.5 2.5 3.5 0 360"),
+    ('p', 5.0, "A2.5 3.5 2.5 3.5 0 360 M0 7 L0 -3"),
     ('q', 5.0, "A2.5 3.5 2.5 3.5 0 360 M5 7 L5 -3"),
     ('r', 3.6, "M0 7 L0 0 M0 4 A3 4 3 3 180 80"),
     ('s', 4.5, "A2.25 5.25 2.25 1.75 20 270 A2.25 1.75 2.25 1.75 90 -160"),
@@ -433,6 +433,42 @@ mod tests {
             }
         }
         assert_eq!(table().len(), GLYPHS.len(), "a glyph is listed twice or failed to parse");
+    }
+
+    #[test]
+    fn an_arc_joined_to_a_stroke_starts_where_it_ends() {
+        // An arc continues the stroke before it, so one that starts elsewhere drew a stray line:
+        // "p" and "b" had a diagonal from the stem into the bowl, "%" and "8" one between their
+        // rings. Such an arc starts a stroke of its own (`M` at its first point).
+        for &(c, _, spec) in GLYPHS {
+            let words: Vec<String> = spec
+                .split_whitespace()
+                .flat_map(|w| match w.strip_prefix(['M', 'L', 'A']) {
+                    Some(rest) => vec![w[..1].to_string(), rest.to_string()],
+                    None => vec![w.to_string()],
+                })
+                .filter(|w| !w.is_empty())
+                .collect();
+            let n = |i: usize| words[i].parse::<f64>().unwrap();
+            let (mut i, mut last) = (0, None);
+            while i < words.len() {
+                match words[i].as_str() {
+                    "M" | "L" => {
+                        last = Some((n(i + 1), n(i + 2)));
+                        i += 3;
+                    }
+                    _ => {
+                        let pts = arc(n(i + 1), n(i + 2), n(i + 3), n(i + 4), n(i + 5), n(i + 6));
+                        if let (Some((x, y)), Some(&(ax, ay))) = (last, pts.first()) {
+                            let gap = (x - ax).hypot(y - ay);
+                            assert!(gap <= 1.3, "{c:?}: an arc starts {gap:.2} away from its stroke");
+                        }
+                        last = pts.last().copied();
+                        i += 7;
+                    }
+                }
+            }
+        }
     }
 
     #[test]

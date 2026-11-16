@@ -689,7 +689,9 @@ fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: 
     const WIDTH: f32 = 240.0;
     match &f.kind {
         Kind::Text | Kind::Number | Kind::Json => {
-            ui.add(TextEdit::singleline(&mut f.value).desired_width(WIDTH).id_salt(("form-field", f.name)));
+            // Sized, not just a desired width: a grid cell would squeeze an empty field to a few
+            // characters.
+            ui.add_sized([WIDTH, ui.spacing().interact_size.y], TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name)));
         }
         Kind::Switch => {
             let mut on = f.value == "true";
@@ -731,7 +733,7 @@ fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: 
         }
         Kind::Path { save, extensions } => {
             ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut f.value).desired_width(WIDTH - 80.0).id_salt(("form-field", f.name)));
+                ui.add_sized([WIDTH - 80.0, ui.spacing().interact_size.y], TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name)));
                 if ui.button(tr("Browse…")).clicked() {
                     let picked = if *save { dialogs.save(title, extensions, name) } else { dialogs.open(title, extensions) };
                     if let Some(p) = picked {
