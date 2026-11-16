@@ -249,10 +249,24 @@ fn list_fields_are_written_as_text_not_json() {
         assert!(app.database.error.is_none(), "{:?}", app.database.error);
         let v = view(&mut app).unwrap();
         assert_eq!(v["records"][0]["items"], json!([{"accessory": "A-TTG", "qty": 2.5}, {"accessory": "A-HDL", "qty": 1.0}]));
+        // A length item writes its factors after the quantity; a piece item leaves them out.
+        set(&mut app, &json!({"fields": {"items": "A-TTG; 2,5\nA-HDL; 1; 2; 1,5"}, "press": "save"})).unwrap();
+        frame(&mut app, &ctx);
+        assert!(app.database.error.is_none(), "{:?}", app.database.error);
+        let v = view(&mut app).unwrap();
+        assert_eq!(
+            v["records"][0]["items"],
+            json!([{"accessory": "A-TTG", "qty": 2.5}, {"accessory": "A-HDL", "qty": 1.0, "width": 2.0, "height": 1.5}])
+        );
+        assert_eq!(items(&app).value, "A-TTG; 2,5\nA-HDL; 1; 2; 1,5");
         // A line without its quantity, or a quantity that isn't a number: refused, saying where.
         let mut ed = app.database.editor.clone().unwrap();
-        for (text, says) in [("A-TTG; 1\nA-HDL", "riga 2: scrivi Accessorio; Quantità"), ("A-TTG; uno", "`uno` non è un numero"), ("; 1", "riga 1")]
-        {
+        for (text, says) in [
+            ("A-TTG; 1\nA-HDL", "riga 2: scrivi Accessorio; Quantità"),
+            ("A-TTG; uno", "`uno` non è un numero"),
+            ("; 1", "riga 1"),
+            ("A-TTG; 1; 2; 3; 4", "riga 1: scrivi Accessorio; Quantità; [Fattore larghezza]; [Fattore altezza]"),
+        ] {
             ed.fields.iter_mut().find(|f| f.name == "items").unwrap().value = text.into();
             let e = record_of(&ed).unwrap_err();
             assert!(e.contains(says), "{text}: {e}");

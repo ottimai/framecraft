@@ -449,6 +449,34 @@ fn a_kit_rule_adds_every_item_of_the_kit() {
 }
 
 #[test]
+fn a_kit_length_item_follows_the_window() {
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = framecraft_catalog::Qty::Each { n: 1.0 };
+    let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
+    kit.items.push(framecraft_catalog::KitItem { accessory: "A-GSW".into(), qty: 2.0, width: 1.0, height: 1.5 });
+    c.validate().unwrap();
+    let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    // Two runs of (one width + one and a half heights) of the 1200 × 1400 window, for the one
+    // tilt-turn sash: 2 × (1.2 + 2.1) m on top of what the series' own rules add.
+    assert_close(acc(&b, "A-GSW") - acc(&base, "A-GSW"), 6.6);
+    assert_close(acc(&b, "A-TTG"), 1.0);
+    // Twice the windows, twice the metres.
+    let b2 = bom(two_light_job(2).positions.front().unwrap(), &c).unwrap();
+    assert_close(acc(&b2, "A-GSW") - acc(&bom(two_light_job(2).positions.front().unwrap(), &cat()).unwrap(), "A-GSW"), 13.2);
+
+    // Junk factors are refused.
+    for v in [-1.0, f64::NAN, f64::INFINITY, 101.0] {
+        let mut bad = c.clone();
+        bad.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.last_mut().unwrap().height = v;
+        assert!(bad.validate().is_err(), "{v}");
+    }
+}
+
+#[test]
 fn listed_transmittances_override_the_series_and_glass() {
     let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
     let mut c = cat();

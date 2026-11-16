@@ -53,6 +53,30 @@ pub struct Kit {
 pub struct KitItem {
     pub accessory: String,
     pub qty: f64,
+    /// With `width` or `height` set, the item is a length that follows the window: `qty` ×
+    /// (`width` × the window's width + `height` × its height), in metres (a gasket around a
+    /// sash: 2 and 2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub height: f64,
+}
+
+impl KitItem {
+    /// A fixed quantity of an accessory.
+    pub fn each(accessory: impl Into<String>, qty: f64) -> KitItem {
+        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0 }
+    }
+
+    /// How many one kit holds on a window `width` × `height` (mm).
+    pub fn amount(&self, width: f64, height: f64) -> f64 {
+        let q = if self.width == 0.0 && self.height == 0.0 { self.qty } else { self.qty * (self.width * width + self.height * height) / 1000.0 };
+        if q.is_finite() && q > 0.0 { q } else { 0.0 }
+    }
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// The production phases labour is charged by.

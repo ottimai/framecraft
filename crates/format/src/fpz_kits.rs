@@ -3,10 +3,25 @@
 //! series; code; description; quantity; …; a quantity formula in the fourteenth field; and size
 //! conditions and steps further on.
 //!
-//! FrameCraft takes a kit's plain rows: accessories by the piece, with no formula and no size
-//! condition, whose code is a piece accessory of the catalog. The other rows (gaskets by a
-//! measure, profiles cut from a formula, items that depend on the window's size) are counted and
-//! left out, and a kit with no plain row is not kept.
+//! FrameCraft takes a kit's plain rows, those with no size condition:
+//!
+//! - accessories by the piece (kind 1) with no formula, whose code is a piece accessory of the
+//!   catalog;
+//! - gaskets (kind 4) by the metre, measured on the window by the code in the thirteenth field:
+//!   `1` its height `H`, `2` its width `L`, `3` its perimeter `2L+2H`, `4` three sides `2H+L`, or
+//!   `5` a formula in the fourteenth field that adds `L` and `H`, each times a number
+//!   (`2*L+3*H`, `2H+L`, `H`, either case, spaces allowed). Lengths are in mm and the quantity
+//!   field multiplies them. Under codes 1 to 4 the formula field is ignored: archives often leave
+//!   an old formula there.
+//!
+//! The codes were read off the archives: across them, the code-3 gaskets of a kit are counted
+//! once whatever the number of sashes, the code-1 gaskets once more per extra sash (the meeting
+//! stiles), code 2 holds thresholds and brushes, and code-4 rows mostly still carry `2H+L`. The
+//! window's outer size stands in for the part of it the incumbent measures (a sash, the glass).
+//!
+//! The other rows (gaskets measured some other way, profiles cut from a formula, other formulas,
+//! items that depend on the window's size) are counted and left out, and a kit with none of these
+//! rows is not kept.
 //!
 //! Archives don't say which kit a window takes; the incumbent's styles name it. Kits are named
 //! after their series and window, though (`<series> 1ANTA FIN`, `<series>_FIN 1 ANTA`, `<series>
@@ -16,7 +31,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{Accessory, Applies, Kit, KitItem, KitRule, Qty, Series, Unit};
+use framecraft_catalog::{Accessory, Applies, Kit, KitItem, KitRule, MAX_KIT_FACTOR, Qty, Series, Unit};
 use framecraft_geom::limits;
 
 use super::clip;
@@ -30,6 +45,18 @@ struct Raw {
     description: String,
     /// Quantity by accessory code.
     items: BTreeMap<String, f64>,
+    /// Width and height factors of the length items by accessory code.
+    lengths: BTreeMap<String, (f64, f64)>,
+}
+
+impl Raw {
+    fn len(&self) -> usize {
+        self.items.len() + self.lengths.len()
+    }
+
+    fn has(&self, code: &str) -> bool {
+        self.items.contains_key(code) || self.lengths.contains_key(code)
+    }
 }
 
 /// The kit rows of an archive.
@@ -51,37 +78,93 @@ impl Kits {
         let (name, code) = (clip(field(1)), clip(field(8)));
         let qty = super::tables::num(field(10)).filter(|q| (0.0..=f64::from(limits::MAX_QTY)).contains(q));
         let (Some(qty), false, false) = (qty, name.is_empty(), code.is_empty()) else { return false };
-        let plain = field(5) == "1" && field(13).is_empty() && CONDITIONS.iter().all(|&i| zero(field(i)));
+        let steady = CONDITIONS.iter().all(|&i| zero(field(i)));
+        let piece = field(5) == "1" && field(13).is_empty();
+        let length = if field(5) == "4" { measure(field(12), field(13)) } else { None };
         let room = self.by_name.contains_key(&name) || self.by_name.len() < limits::MAX_CATALOG_ITEMS;
-        if !plain || qty == 0.0 || !room {
+        if !steady || !(piece || length.is_some()) || qty == 0.0 || !room {
             self.left_out += 1;
             return true;
         }
-        let kit = self.by_name.entry(name).or_insert_with(|| Raw { description: clip(field(2)), items: BTreeMap::new() });
-        if kit.items.len() >= limits::MAX_CATALOG_ITEMS && !kit.items.contains_key(&code) {
+        let kit = self.by_name.entry(name).or_insert_with(|| Raw { description: clip(field(2)), items: BTreeMap::new(), lengths: BTreeMap::new() });
+        if kit.len() >= limits::MAX_CATALOG_ITEMS && !kit.has(&code) {
             self.left_out += 1;
             return true;
         }
-        let q = kit.items.entry(code).or_insert(0.0);
-        *q = (*q + qty).min(f64::from(limits::MAX_QTY));
+        match length {
+            Some((w, h)) => {
+                let l = kit.lengths.entry(code).or_insert((0.0, 0.0));
+                *l = ((l.0 + qty * w).min(MAX_KIT_FACTOR), (l.1 + qty * h).min(MAX_KIT_FACTOR));
+            }
+            None => {
+                let q = kit.items.entry(code).or_insert(0.0);
+                *q = (*q + qty).min(f64::from(limits::MAX_QTY));
+            }
+        }
         true
     }
 
-    /// The kits whose plain rows name a piece accessory of the catalog, sorted by code. A kit
-    /// named like an accessory is left out (a kit rule names either).
+    /// The kits whose plain rows name an accessory of the catalog in the unit they count it in
+    /// (pieces, or metres for a length), sorted by code. A kit named like an accessory is left
+    /// out (a kit rule names either).
     pub(super) fn build(self, accessories: &[Accessory]) -> Vec<Kit> {
-        let pieces: BTreeSet<&str> = accessories.iter().filter(|a| a.unit == Unit::Piece).map(|a| a.code.as_str()).collect();
+        let unit_of = |u: Unit| -> BTreeSet<&str> { accessories.iter().filter(|a| a.unit == u).map(|a| a.code.as_str()).collect() };
+        let (pieces, metres) = (unit_of(Unit::Piece), unit_of(Unit::Metre));
         let all: BTreeSet<&str> = accessories.iter().map(|a| a.code.as_str()).collect();
         self.by_name
             .into_iter()
             .filter(|(code, _)| !all.contains(code.as_str()))
             .filter_map(|(code, raw)| {
-                let items: Vec<KitItem> =
-                    raw.items.into_iter().filter(|(a, _)| pieces.contains(a.as_str())).map(|(accessory, qty)| KitItem { accessory, qty }).collect();
+                let each = raw.items.into_iter().filter(|(a, _)| pieces.contains(a.as_str())).map(|(a, qty)| KitItem::each(a, qty));
+                let lengths = raw.lengths.into_iter().filter(|(a, _)| metres.contains(a.as_str())).map(|(accessory, (width, height))| KitItem {
+                    accessory,
+                    qty: 1.0,
+                    width,
+                    height,
+                });
+                let mut items: Vec<KitItem> = each.chain(lengths).collect();
+                items.sort_by(|a, b| a.accessory.cmp(&b.accessory));
                 (!items.is_empty()).then_some(Kit { code, description: raw.description, items })
             })
             .collect()
     }
+}
+
+/// The width and height factors of a gasket measured by `code` (and by `formula` under code 5).
+fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
+    match code.trim() {
+        "1" => Some((0.0, 1.0)),
+        "2" => Some((1.0, 0.0)),
+        "3" => Some((2.0, 2.0)),
+        "4" => Some((1.0, 2.0)),
+        "5" => linear(formula),
+        _ => None,
+    }
+}
+
+/// The width and height factors of a length formula that adds `L` and `H`, each times a
+/// number (`2*L+3*H`, `2H+L`, ` h`); `None` for any other formula.
+pub(super) fn linear(formula: &str) -> Option<(f64, f64)> {
+    let f: String = formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
+    if f.is_empty() || f.len() > 64 {
+        return None;
+    }
+    let (mut w, mut h) = (0.0, 0.0);
+    for term in f.split('+') {
+        let (factor, slot) = match (term.strip_suffix('L'), term.strip_suffix('H')) {
+            (Some(k), _) => (k, &mut w),
+            (_, Some(k)) => (k, &mut h),
+            _ => return None,
+        };
+        let k = match factor.strip_suffix('*') {
+            Some(k) if !k.is_empty() => super::tables::num(k).filter(|v| *v > 0.0)?,
+            Some(_) => return None,
+            None if factor.is_empty() => 1.0,
+            None => super::tables::num(factor).filter(|v| *v > 0.0)?,
+        };
+        *slot += k;
+    }
+    ((w > 0.0 || h > 0.0) && w <= MAX_KIT_FACTOR && h <= MAX_KIT_FACTOR).then_some((w, h))
 }
 
 /// The words of a kit name after the series' code, upper case; `None` when the name doesn't
@@ -103,7 +186,9 @@ fn window(words: &[String]) -> Option<Applies> {
     if words.iter().any(|w| w.starts_with("VASISTAS")) {
         return Some(Applies::Hung);
     }
-    if door {
+    let sliding = ["ALZ", "ALZANTE", "SCORREVOLE", "SCORR", "SLIDE"].iter().any(|w| has(w))
+        || words.iter().any(|w| w.ends_with("FISSE") || w.ends_with("FISSA"));
+    if door || sliding {
         return None;
     }
     if has("1AR") || pair("1", "AR") {

@@ -390,6 +390,52 @@ fn kit_row(kit: &str, kind: u8, code: &str, qty: &str, formula: &str, condition:
     f.join(";")
 }
 
+/// A gasket row whose length comes from `formula` (measure 5).
+fn gasket_row(kit: &str, code: &str, qty: &str, formula: &str) -> String {
+    measured_row(kit, code, qty, "5", formula)
+}
+
+/// A gasket row measured by `measure` (the thirteenth field).
+fn measured_row(kit: &str, code: &str, qty: &str, measure: &str, formula: &str) -> String {
+    let mut f: Vec<String> = kit_row(kit, 4, code, qty, formula, None).split(';').map(str::to_string).collect();
+    f[12] = measure.into();
+    f.join(";")
+}
+
+#[test]
+fn a_gasket_formula_is_read_only_when_it_adds_width_and_height() {
+    use super::kits::linear;
+    assert_eq!(linear("2*L+3*H"), Some((2.0, 3.0)));
+    assert_eq!(linear(" 2*l + 4*h "), Some((2.0, 4.0)));
+    assert_eq!(linear("2H+L"), Some((1.0, 2.0)));
+    assert_eq!(linear(" H"), Some((0.0, 1.0)));
+    assert_eq!(linear("L+L+0,5*H"), Some((2.0, 0.5)));
+    for junk in [
+        "",
+        "SX",
+        "50",
+        "(H/61)*L",
+        "H+AE-238",
+        "2*L-H",
+        "L+",
+        "+H",
+        "*H",
+        "-2*L",
+        "0*L",
+        "1e400*H",
+        "NAN*H",
+        "INF*L",
+        "101*H",
+        "HL",
+        "2**L",
+        "LH",
+        "é*L",
+        &"L+".repeat(40),
+    ] {
+        assert_eq!(linear(junk), None, "{junk:?}");
+    }
+}
+
 #[test]
 fn kits_take_their_plain_piece_rows_and_attach_by_name() {
     use framecraft_catalog::{Applies, Qty};
@@ -404,6 +450,13 @@ fn kits_take_their_plain_piece_rows_and_attach_by_name() {
         kit_row("S70 1ANTA FIN", 1, "A1", "1", "2H+L", None),
         kit_row("S70 1ANTA FIN", 1, "H5", "1", "", Some((26, "800"))),
         kit_row("S70 1ANTA FIN", 1, "NOPE", "1", "", None),
+        // Gaskets by a width-and-height formula add up; other formulas are left out, and a
+        // formula row naming a piece accessory is dropped.
+        gasket_row("S70 1ANTA FIN", "G7", "2", "2*l + 3*H"),
+        gasket_row("S70 1ANTA FIN", "G7", "1", "H"),
+        gasket_row("S70 1ANTA FIN", "G7", "1", "SX"),
+        gasket_row("S70 1ANTA FIN", "G7", "1", "50"),
+        gasket_row("S70 1ANTA FIN", "A1", "1", "L"),
         // A longer name for the same window loses to the shorter one.
         kit_row("S70 1ANTA FIN EXTRA", 1, "H5", "3", "", None),
         kit_row("S70 1AR", 1, "H5", "1", "", None),
@@ -413,6 +466,17 @@ fn kits_take_their_plain_piece_rows_and_attach_by_name() {
         kit_row("S70 2ANTE", 1, "H5", "2", "", None),
         kit_row("S700 1ANTA", 1, "H5", "1", "", None),
         kit_row("S70 TEL01", 4, "G7", "1", "", None),
+        gasket_row("S70 TEL02", "G7", "1", "2*L+2*H"),
+        // Gaskets by a measure code: the perimeter once and the height twice (an old formula
+        // under a code is ignored); an unknown code is left out.
+        measured_row("S70 2ANTE FIN", "G7", "1", "3", "2L+H"),
+        measured_row("S70 2ANTE FIN", "G7", "2", "1", ""),
+        measured_row("S70 2ANTE FIN", "G7", "1", "2", ""),
+        measured_row("S70 2ANTE FIN", "G7", "1", "4", "SX"),
+        measured_row("S70 2ANTE FIN", "G7", "1", "101", ""),
+        // Sliding windows are not casements, however short their name.
+        kit_row("S70 SLIDE 1A", 1, "H5", "1", "", None),
+        kit_row("S70 ALZ 1ANTA +2FISSE", 1, "H5", "1", "", None),
         "ACME;;No name;;;1;ACME;S70;A1;Screw;1".to_string(),
     ]
     .join("\n");
@@ -429,16 +493,21 @@ fn kits_take_their_plain_piece_rows_and_attach_by_name() {
     let import = import("acme.fpz", &z).unwrap();
     let cat = &import.catalog;
     let kit = |code: &str| cat.kits.iter().find(|k| k.code == code);
-    let items: Vec<(&str, f64)> = kit("S70 1ANTA FIN").unwrap().items.iter().map(|i| (i.accessory.as_str(), i.qty)).collect();
-    assert_eq!(items, [("A1", 3.0), ("H5", 1.0)]);
-    assert!(kit("S70 TEL01").is_none(), "no piece rows");
+    let items: Vec<(&str, f64, f64, f64)> =
+        kit("S70 1ANTA FIN").unwrap().items.iter().map(|i| (i.accessory.as_str(), i.qty, i.width, i.height)).collect();
+    assert_eq!(items, [("A1", 3.0, 0.0, 0.0), ("G7", 1.0, 4.0, 7.0), ("H5", 1.0, 0.0, 0.0)]);
+    assert!(kit("S70 TEL01").is_none(), "a gasket without a formula is left out");
+    let tel = &kit("S70 TEL02").unwrap().items;
+    assert_eq!((tel.len(), tel[0].width, tel[0].height), (1, 2.0, 2.0));
+    let two = &kit("S70 2ANTE FIN").unwrap().items;
+    assert_eq!((two.len(), two[0].qty, two[0].width, two[0].height), (1, 1.0, 4.0, 6.0));
     let rules: Vec<(Applies, &str)> = cat.series("S70").unwrap().kits.iter().map(|r| (r.applies, r.accessory.as_str())).collect();
     assert_eq!(rules, [(Applies::Casement, "S70 1ANTA FIN"), (Applies::TiltTurn, "S70 1AR"), (Applies::Hung, "S70 VASISTAS")]);
     assert!(cat.series("S70").unwrap().kits.iter().all(|r| r.qty == Qty::Each { n: 1.0 }));
     let r = &import.report;
-    assert_eq!((r.tables.kits, r.tables.kit_rows_left_out, r.tables.kit_series), (7, 4, 1));
+    assert_eq!((r.tables.kits, r.tables.kit_rows_left_out, r.tables.kit_series), (11, 7, 1));
     assert!(r.skipped.iter().any(|s| s.starts_with("kits: 1 row")), "{:?}", r.skipped);
-    assert!(r.notes.iter().any(|n| n.contains("7 kits") && n.contains("in 1 series")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("11 kits") && n.contains("in 1 series")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
 

@@ -477,7 +477,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             }
             // A rule names an accessory, or a kit of them.
             let items: Vec<(&str, f64)> = match catalog.kit(&rule.accessory) {
-                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.qty)).collect(),
+                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.amount(style.width, style.height))).collect(),
                 Err(_) => vec![(rule.accessory.as_str(), n)],
             };
             for (code, n) in items.into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {

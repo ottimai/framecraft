@@ -81,12 +81,21 @@ pub enum Shape {
     Whole,
     /// Codes (`L-CUT; L-ASM`).
     Codes,
-    /// Records, one per line, their fields in this order; `true` marks a number.
-    Rows(&'static [(&'static str, bool)]),
+    /// Records, one per line, their fields in this order.
+    Rows(&'static [(&'static str, Cell)]),
     /// Rows of numbers, one per line (a price list's prices, a row per height).
     Grid,
     /// `name = text`, one per line (a series' default profiles).
     Pairs,
+}
+
+/// A field of a [`Shape::Rows`] line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cell {
+    Text,
+    Number,
+    /// A number that may be left out at the end of the line (the record's default then stands).
+    Optional,
 }
 
 /// The list fields of the tables and how each is written.
@@ -98,8 +107,8 @@ const SHAPES: &[(&str, Shape)] = &[
     ("heights", Shape::Numbers),
     ("labour", Shape::Codes),
     ("expenses", Shape::Codes),
-    ("items", Shape::Rows(&[("accessory", false), ("qty", true)])),
-    ("beads", Shape::Rows(&[("profile", false), ("min", true), ("max", true)])),
+    ("items", Shape::Rows(&[("accessory", Cell::Text), ("qty", Cell::Number), ("width", Cell::Optional), ("height", Cell::Optional)])),
+    ("beads", Shape::Rows(&[("profile", Cell::Text), ("min", Cell::Number), ("max", Cell::Number)])),
     ("prices", Shape::Grid),
     ("defaults", Shape::Pairs),
 ];
@@ -127,9 +136,17 @@ fn list_text(shape: Shape, v: &Value) -> Option<String> {
                 }
                 let cells: Option<Vec<String>> = keys
                     .iter()
-                    .map(|(k, n)| if *n { o.get(*k).map_or(Some(String::new()), num) } else { Some(o.get(*k).and_then(code).unwrap_or_default()) })
+                    .map(|(k, c)| match c {
+                        Cell::Text => Some(o.get(*k).and_then(code).unwrap_or_default()),
+                        Cell::Number | Cell::Optional => o.get(*k).map_or(Some(String::new()), num),
+                    })
                     .collect();
-                cells.map(|c| c.join("; "))
+                // Optional numbers left out at the end (a kit item's factors) are not written.
+                let mut cells = cells?;
+                while cells.len() > required(keys) && cells.last().is_some_and(String::is_empty) {
+                    cells.pop();
+                }
+                Some(cells.join("; "))
             })
             .collect::<Option<Vec<_>>>()
             .map(|l| l.join("\n")),
@@ -165,17 +182,21 @@ fn list_value(shape: Shape, name: &str, text: &str) -> Result<Value, String> {
         Shape::Codes => Value::Array(split(&lines.join(";")).into_iter().map(Value::String).collect()),
         Shape::Grid => Value::Array(lines.iter().map(|l| nums(l).map(Value::Array)).collect::<Result<_, _>>()?),
         Shape::Rows(keys) => {
-            let heads: Vec<String> = keys.iter().map(|(k, _)| column(k)).collect();
+            let heads = row_heads(keys);
             let mut rows = Vec::new();
             for (i, line) in lines.iter().enumerate() {
                 let cells: Vec<&str> = line.split(';').map(str::trim).collect();
-                if cells.len() != keys.len() || cells.first().is_some_and(|c| c.is_empty()) {
+                // Optional numbers at the end may be left out; the record's default stands for them.
+                if !(required(keys)..=keys.len()).contains(&cells.len()) || cells.first().is_none_or(|c| c.is_empty()) {
                     let n = i + 1;
-                    return Err(trf("`{field}` line {n}: write {columns}", &[("field", &field), ("n", &n), ("columns", &heads.join("; "))]));
+                    return Err(trf("`{field}` line {n}: write {columns}", &[("field", &field), ("n", &n), ("columns", &heads)]));
                 }
                 let mut o = Map::new();
-                for ((k, numeric), cell) in keys.iter().zip(cells) {
-                    let v = if *numeric {
+                for ((k, kind), cell) in keys.iter().zip(cells) {
+                    if *kind == Cell::Optional && cell.is_empty() {
+                        continue;
+                    }
+                    let v = if *kind != Cell::Text {
                         Value::from(
                             fmt::parse_num(cell)
                                 .ok_or_else(|| trf("`{field}`: `{value}` is not a number", &[("field", &field), ("value", &cell)]))?,
@@ -200,14 +221,24 @@ fn list_value(shape: Shape, name: &str, text: &str) -> Result<Value, String> {
     })
 }
 
+/// How many fields a [`Shape::Rows`] line needs: up to the last that isn't optional.
+fn required(keys: &[(&str, Cell)]) -> usize {
+    keys.iter().rposition(|(_, c)| *c != Cell::Optional).map_or(0, |i| i + 1)
+}
+
+/// The fields of a [`Shape::Rows`] line as a hint writes them, optional ones in brackets.
+fn row_heads(keys: &[(&str, Cell)]) -> String {
+    keys.iter().map(|(k, c)| if *c == Cell::Optional { format!("[{}]", column(k)) } else { column(k) }).collect::<Vec<_>>().join("; ")
+}
+
 /// What to write in a list field, shown while it is empty and on hover.
 fn list_hint(shape: Shape) -> String {
     match shape {
         Shape::Numbers | Shape::Whole | Shape::Codes => tr("values separated by ;").to_string(),
         Shape::Grid => tr("one row per line, values separated by ;").to_string(),
         Shape::Rows(keys) => {
-            let heads: Vec<String> = keys.iter().map(|(k, _)| column(k)).collect();
-            trf("one per line: {columns}", &[("columns", &heads.join("; "))])
+            let heads = row_heads(keys);
+            trf("one per line: {columns}", &[("columns", &heads)])
         }
         Shape::Pairs => tr("one `name = value` per line").to_string(),
     }
@@ -516,6 +547,8 @@ pub fn column(name: &str) -> String {
         "prices" => tr("Prices"),
         "accessory" => tr("Accessory"),
         "qty" => tr("Quantity"),
+        "width" => tr("Width factor"),
+        "height" => tr("Height factor"),
         "profile" => tr("Profile"),
         "min" => tr("Glass from (mm)"),
         "max" => tr("Glass to (mm)"),

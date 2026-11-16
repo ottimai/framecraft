@@ -88,7 +88,8 @@ does the same for every label the window builds from the engine's tables.
   attribute tags, plus semicolon-separated tables in `Accessori/<maker>/` (profile prices,
   accessories, glass, colours, colour groups, profile uses, rebates, glazing beads and kits). From the use and glazing
   tables `format::fpz_setup` picks each series' roles, defaults and bead rules; `format::fpz_kits`
-  keeps the kits' plain piece rows and attaches kits to series by name; `format::fpz_colours` prices
+  keeps the kits' piece rows and gaskets by the metre (measured on the window by a code or a
+  formula of its width and height) and attaches kits to series by name; `format::fpz_colours` prices
   each finish and colour group per kg over the mill finish from the profiles priced both ways. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer

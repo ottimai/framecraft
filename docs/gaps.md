@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits and colour prices; not kit gaskets or doors (**alpha blocker**) | Supplier data | 11–24 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets and colour prices; not sized kit rows or doors (**alpha blocker**) | Supplier data | 9–20 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~298–588 h. To alpha: gaps 1, 2 and the door part of 4, ~27–52 h.
+Total ~296–584 h. To alpha: gaps 1, 2 and the door part of 4, ~25–48 h.
 
 ## Entries
 
@@ -52,14 +52,17 @@ From these each series gets a default frame, sash and mullion, bead rules by gla
 hold. Archives don't name the defaults, so they are picked (the first sash and frame by code with
 beads for their rebate, a priced one first) and the import report says to check them. The rest
 of each archive's files are counted without being used. The kit table (`.kit`) gives kits of
-accessories by the piece: a kit keeps its rows with no formula or size condition, and each series
+accessories by the piece and gaskets by the metre: a kit keeps its rows with no size condition, a
+gasket measured on the window's height, width, perimeter or three sides by the row's measure code
+(read off the archives) or by a formula that adds its width and height, and each series
 gets a kit rule for its one-sash casement, tilt-turn and hopper window, matched by the kits' names
-(archives don't say which kit a window takes). The profile prices in other finishes (`.pro`) and per
+(archives don't say which kit a window takes; sliding kits are not taken for a casement). The profile prices in other finishes (`.pro`) and per
 colour group (`.CCP`, with the groups in `.cls`) give each finish a price per kg over the mill
 finish, the median over the profiles priced both ways: a colour group becomes a surface treatment
 its colours are made with, and a finish named like a colour prices it. Profiles without a weight
-can't price a finish per kg, so some archives' finishes stay unpriced. Still missing: the kit rows left out (gaskets by the
-metre, profiles, rows by size), the hardware makers' own kit files some archives carry,
+can't price a finish per kg, so some archives' finishes stay unpriced. Still missing: the kit rows left out (profiles,
+rows by size, other formulas), gaskets measured on the sash or glass rather than the window's
+outer size, the hardware makers' own kit files some archives carry,
 door profiles in a style, and the picked defaults compared with the
 supplier's own. Next:
 learn the remaining data files' layout from public catalog downloads (supplier data, never the incumbent's program),

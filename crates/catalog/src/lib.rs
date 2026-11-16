@@ -144,6 +144,10 @@ fn default_bar() -> f64 {
 pub const MAX_SECTION_PATHS: usize = 2_000;
 pub const MAX_SECTION_POINTS: usize = 50_000;
 
+/// The largest width or height factor of a kit item's length (a gasket run this many times
+/// along each side).
+pub const MAX_KIT_FACTOR: f64 = 100.0;
+
 /// A glass (or panel) type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -681,6 +685,8 @@ impl Catalog {
             for i in &k.items {
                 self.accessory(&i.accessory)?;
                 check_range(&format!("kit {} quantity", k.code), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
+                check_range(&format!("kit {} width factor", k.code), i.width, 0.0, MAX_KIT_FACTOR)?;
+                check_range(&format!("kit {} height factor", k.code), i.height, 0.0, MAX_KIT_FACTOR)?;
             }
         }
         for l in &self.labour {

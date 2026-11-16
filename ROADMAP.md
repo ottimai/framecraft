@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~27–52 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~25–48 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.s: Italian end to end, default catalog at start) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.t: kit gaskets by the metre) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **40.5%** (53 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~35%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~31%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~27–52 h** one agent | estimated |
-| Remaining to full parity | **~296–589 h** one agent | estimated |
+| Remaining to alpha | **~25–48 h** one agent | estimated |
+| Remaining to full parity | **~294–585 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -38,14 +38,14 @@ the manuals' screenshots; the other screens have not.
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 11–24 h), the comparison with the manuals (gap 2, 4–8 h) and doors (part of gap 4, 12–20 h).
+1, 9–20 h), the comparison with the manuals (gap 2, 4–8 h) and doors (part of gap 4, 12–20 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 28% | 245–475 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 41% | 11–24 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 43% | 9–20 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,13 +75,19 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: kit gaskets and hardware makers' kits, and one real series checked by hand end to end: 11–24 h.
+1. Supplier catalogs: sized kit rows and hardware makers' kits, and one real series checked by hand end to end: 9–20 h.
 2. Doors: threshold, bottom rail, door leaf: 12–20 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-16** · M1.t: the `.fpz` import keeps kit gaskets by the metre. A kit item can be a
+  length, `qty × (a × width + b × height)` of the window, priced by the metre in the bill of
+  materials; the Database window edits the two factors. A gasket row is measured by its code
+  (height, width, perimeter, three sides), read off the archives, or by a formula that adds the
+  width and height (`2*L+3*H`). 45,745 kits from 89 public archives with 53,899 gasket items;
+  sliding kits are no longer taken for a casement (637 series get kit rules).
 - **2026-11-16** · M1.s: Italian checked end to end in the VM (every ribbon tab, the tables below,
   the Database forms, CE marking setup, options, estimate presets, expenses, price lists, and the
   printouts). Fixed along the way: the first job starts on the default catalog chosen in Options;
@@ -168,6 +174,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-16: M1.t, kit gaskets by the metre; supplier data 41% → 43%.
 - 2026-11-16: M1.s, Italian end to end and default catalog at start; grades unchanged.
 - 2026-11-16: M1.r, Database list fields as text; grades unchanged.
 - 2026-11-16: M1.p, `.fpz` colour prices; supplier data 41%, ready ~31%, gap 1 11–24 h, alpha 27–52 h.

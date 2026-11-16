@@ -40,7 +40,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 7;
+pub const IMPORT_VERSION: u32 = 9;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -179,7 +179,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         counts.roles, counts.defaults, counts.beads
     ));
     report.notes.push(format!(
-        "From the archive's kit table: {} kits from their rows of accessories by the piece; {} rows with gaskets, profiles, formulas or size conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
+        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} rows with other gaskets, profiles, formulas or size conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
         counts.kits, counts.kit_rows_left_out, counts.kit_series
     ));
     report.notes.push(format!(
