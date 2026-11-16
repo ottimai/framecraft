@@ -40,7 +40,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 9;
+pub const IMPORT_VERSION: u32 = 10;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -340,6 +340,7 @@ fn guess_role(description: &str) -> Role {
         ("bead", Role::Bead),
         ("soglia", Role::Threshold),
         ("threshold", Role::Threshold),
+        ("zoccolo", Role::BottomRail),
     ];
     let text = description.to_lowercase();
     let mut best: Option<(usize, Role)> = None;

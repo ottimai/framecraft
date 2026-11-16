@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~25–48 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~13–28 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.t: kit gaskets by the metre) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.u: doors) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -14,11 +14,11 @@ channel. This page is the one-page summary; agents choosing work start with
 
 | | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **40.5%** (53 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
-| Feature breadth | **~35%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~31%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~25–48 h** one agent | estimated |
-| Remaining to full parity | **~294–585 h** one agent | estimated |
+| Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
+| Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
+| Ready for real work | **~32%** | estimated, same doc (dimension weights and scores) |
+| Remaining to alpha | **~13–28 h** one agent | estimated |
+| Remaining to full parity | **~286–566 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -28,24 +28,24 @@ hardware-key check without a licence, so nothing of it can be observed.
 ## Stage
 
 **Pre-alpha.** One vertical slice works end to end on FrameCraft's own data: import or load a
-series, design rectangular windows from fixed lights and hinged sashes, keep them in a job,
+series, design rectangular windows and doors from fixed lights, hinged sashes and door leaves, keep them in a job,
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
 series. A catalog's tables are edited in the Database window. A real supplier's series imports with
-its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits and colour prices, and calculates as imported; doors are missing. The main window has been compared side by side with
+its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 9–20 h), the comparison with the manuals (gap 2, 4–8 h) and doors (part of gap 4, 12–20 h).
+1, 9–20 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
-| Features (depth) | 28% | 245–475 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 43% | 9–20 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
+| Supplier data | 45% | 9–20 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -57,7 +57,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Area | Ready | Hours | Gaps |
 |---|---|---|---|
 | Catalogs and the database | 45% | 31–62 | 1 |
-| Style designer | 25% | 75–140 | 3, 4, 5 |
+| Style designer | 30% | 65–122 | 3, 4, 5 |
 | Jobs | 50% | 10–20 | 6 |
 | Calculation | 45% | 15–30 | 9 |
 | Bar optimisation | 55% | part of 12 | 12 |
@@ -76,12 +76,19 @@ localization and units (14, 15) and interaction fidelity (17).
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 1. Supplier catalogs: sized kit rows and hardware makers' kits, and one real series checked by hand end to end: 9–20 h.
-2. Doors: threshold, bottom rail, door leaf: 12–20 h.
-3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
+2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-16** · M1.u: doors. A light can open as a one-leaf door, hinged left or right, inward
+  or outward: it takes the series' door leaf and door kit, a bottom rail across the leaf and a
+  threshold in place of the frame's bottom member (`style.threshold`: under a door, always or
+  never), and draws its swing and handle. The `.fpz` import picks each series' door leaf (a sash
+  whose description names a door), bottom rail (use code 8120), threshold (8130) and one-leaf door
+  kit: 586 of 2,280 series get a door leaf, 1,420 a bottom rail, 1,200 a threshold, 343 a door
+  kit. Demo 70 has an invented door leaf, bottom rail, threshold, hinges and lock, and a door is
+  checked by hand against its cuts and kit counts.
 - **2026-11-16** · M1.t: the `.fpz` import keeps kit gaskets by the metre. A kit item can be a
   length, `qty × (a × width + b × height)` of the window, priced by the metre in the bill of
   materials; the Database window edits the two factors. A gasket row is measured by its code
@@ -174,6 +181,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-16: M1.u, doors; style designer 25 → 30%, supplier data 43 → 45%, menu breadth 41.2%, alpha 13–28 h.
 - 2026-11-16: M1.t, kit gaskets by the metre; supplier data 41% → 43%.
 - 2026-11-16: M1.s, Italian end to end and default catalog at start; grades unchanged.
 - 2026-11-16: M1.r, Database list fields as text; grades unchanged.

@@ -25,9 +25,11 @@
 //!
 //! Archives don't say which kit a window takes; the incumbent's styles name it. Kits are named
 //! after their series and window, though (`<series> 1ANTA FIN`, `<series>_FIN 1 ANTA`, `<series>
-//! 1AR`, `<series> VASISTAS …`), so a series gets one kit rule each for a side-hung casement, a
-//! tilt-turn and a hopper sash: the shortest kit name with the series' code and that one-sash
-//! window, once per sash of that kind.
+//! 1AR`, `<series> VASISTAS …`, `<series> 1ANTA PORTA INT`), so a series gets one kit rule each
+//! for a side-hung casement, a tilt-turn, a hopper sash and a one-leaf door: the shortest kit name
+//! with the series' code and that one-sash window, once per sash of that kind. An inward door's
+//! kit comes before an outward one's (`EST`), and a double-action door's (`VENTOLA`) and a French
+//! window's (`PF`) are not taken.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -178,25 +180,32 @@ fn after_series(kit: &str, series: &str) -> Option<Vec<String>> {
     Some(rest.split([' ', '_', '-']).filter(|w| !w.is_empty()).map(str::to_string).collect())
 }
 
-/// The one-sash window a kit name describes, if any.
-fn window(words: &[String]) -> Option<Applies> {
+/// The one-sash window or one-leaf door a kit name describes, if any, and how far down it comes
+/// among the kits for the same kind (0 first): an outward door's kit (`EST`, `ESTERNA`) gives way
+/// to an inward one's.
+fn window(words: &[String]) -> Option<(Applies, u8)> {
     let has = |w: &str| words.iter().any(|x| x == w);
     let pair = |a: &str, b: &str| words.windows(2).any(|p| matches!(p, [x, y] if x == a && y == b));
-    let door = has("PORTA") || has("PORTE") || has("PF");
     if words.iter().any(|w| w.starts_with("VASISTAS")) {
-        return Some(Applies::Hung);
+        return Some((Applies::Hung, 0));
     }
     let sliding = ["ALZ", "ALZANTE", "SCORREVOLE", "SCORR", "SLIDE"].iter().any(|w| has(w))
         || words.iter().any(|w| w.ends_with("FISSE") || w.ends_with("FISSA"));
-    if door || sliding {
+    // A French window (`PF`) is neither a door nor, by its name alone, a window kit.
+    if sliding || has("PF") {
         return None;
     }
-    if has("1AR") || pair("1", "AR") {
-        return Some(Applies::TiltTurn);
-    }
     let one = ["1ANTA", "F1A", "1A", "1AE"].iter().any(|w| has(w)) || pair("1", "ANTA") || pair("1", "AE") || pair("1", "A");
+    if has("PORTA") || has("PORTE") {
+        // A double-action door (`VENTOLA`) swings both ways on other hinges.
+        let outward = has("EST") || has("ESTERNA");
+        return (one && !has("VENTOLA")).then_some((Applies::Door, u8::from(outward)));
+    }
+    if has("1AR") || pair("1", "AR") {
+        return Some((Applies::TiltTurn, 0));
+    }
     let other = has("AR") || has("SCOMPARSA") || has("MONOBLOCCO") || words.iter().any(|w| w.starts_with("RIB"));
-    (one && !other).then_some(Applies::Casement)
+    (one && !other).then_some((Applies::Casement, 0))
 }
 
 /// Adds a kit rule per one-sash window a series' kits are named for; returns how many series got
@@ -204,17 +213,17 @@ fn window(words: &[String]) -> Option<Applies> {
 pub(super) fn attach(series: &mut [Series], kits: &[Kit]) -> usize {
     let mut n = 0;
     for s in series.iter_mut() {
-        let mut best: Vec<(Applies, &str)> = Vec::new();
+        let mut best: Vec<(Applies, u8, &str)> = Vec::new();
         for k in kits {
-            let Some(applies) = after_series(&k.code, &s.code).and_then(|w| window(&w)) else { continue };
-            match best.iter_mut().find(|(a, _)| *a == applies) {
-                Some((_, slot)) if (k.code.len(), k.code.as_str()) < (slot.len(), *slot) => *slot = &k.code,
+            let Some((applies, rank)) = after_series(&k.code, &s.code).and_then(|w| window(&w)) else { continue };
+            match best.iter_mut().find(|(a, ..)| *a == applies) {
+                Some((_, r, slot)) if (rank, k.code.len(), k.code.as_str()) < (*r, slot.len(), *slot) => (*r, *slot) = (rank, &k.code),
                 Some(_) => {}
-                None => best.push((applies, &k.code)),
+                None => best.push((applies, rank, &k.code)),
             }
         }
         let before = s.kits.len();
-        for (applies, code) in best {
+        for (applies, _, code) in best {
             if s.kits.iter().all(|r| r.applies != applies) && s.kits.len() < limits::MAX_CATALOG_ITEMS {
                 s.kits.push(KitRule { applies, accessory: code.to_string(), qty: Qty::Each { n: 1.0 } });
             }

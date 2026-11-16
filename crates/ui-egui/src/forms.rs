@@ -316,6 +316,10 @@ pub fn choice_label(value: &str, desc: &str) -> String {
         "tilt_turn_right" => tr("Tilt and turn, hinged right"),
         "hopper" => tr("Hopper (hinged at the bottom)"),
         "awning" => tr("Awning (hinged at the top)"),
+        "door_left" => tr("Door, hinged left"),
+        "door_right" => tr("Door, hinged right"),
+        "door_left_out" => tr("Outward door, hinged left"),
+        "door_right_out" => tr("Outward door, hinged right"),
         "vertical" => tr("Side by side (mullions)"),
         "horizontal" => tr("Stacked (transoms)"),
         "new" => tr("New"),
@@ -357,6 +361,7 @@ pub fn label(name: &str) -> &str {
         "direction" => tr("Direction"),
         "parts" => tr("Parts"),
         "opening" => tr("Opening"),
+        "threshold" => tr("Threshold"),
         "size" => tr("Size"),
         "path" => tr("File"),
         "printouts" => tr("Printouts"),
@@ -435,6 +440,31 @@ fn price_list_sizes(name: &str, pos: Option<&Position>) -> Option<String> {
 }
 
 /// What field `name` of command `cmd` opens with, from the job and the selection.
+/// The starting value of a style command's field `name`, for the selected position `pos` and
+/// light `cell`.
+fn style_initial(cmd: &str, name: &str, pos: Option<&Position>, cell: &CellPath) -> Option<String> {
+    match cmd {
+        "style.resize" | "style.reset" => {
+            let st = &pos?.style;
+            Some(shown(match name {
+                "width" => st.width,
+                "height" => st.height,
+                _ => return None,
+            }))
+        }
+        "style.setOpening" if name == "opening" => pos?.style.light(cell).ok().map(|l| l.opening.name()).or_else(|| Some(Opening::Fixed.name())),
+        "style.threshold" if name == "threshold" => Some(pos?.style.threshold_name().into()),
+        "style.setGlass" if name == "glass" => Some(pos.and_then(|p| p.style.light(cell).ok()).map(|l| l.glass.clone()).unwrap_or_default()),
+        "style.setPartSize" if name == "size" => Some(shown(part_size(pos?, cell).unwrap_or(0.0))),
+        "style.split" => match name {
+            "direction" => Some("vertical".into()),
+            "parts" => Some("2".into()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
     let job = s.job().ok();
     let pos = selected(s);
@@ -506,22 +536,7 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
             let p = pos?;
             job?.positions.iter().position(|q| q.id == p.id).map(|i| i.to_string())
         }
-        "style.resize" | "style.reset" => {
-            let st = &pos?.style;
-            Some(shown(match name {
-                "width" => st.width,
-                "height" => st.height,
-                _ => return None,
-            }))
-        }
-        "style.setOpening" if name == "opening" => pos?.style.light(&cell).ok().map(|l| l.opening.name()).or_else(|| Some(Opening::Fixed.name())),
-        "style.setGlass" if name == "glass" => Some(pos.and_then(|p| p.style.light(&cell).ok()).map(|l| l.glass.clone()).unwrap_or_default()),
-        "style.setPartSize" if name == "size" => Some(shown(part_size(pos?, &cell).unwrap_or(0.0))),
-        "style.split" => match name {
-            "direction" => Some("vertical".into()),
-            "parts" => Some("2".into()),
-            _ => None,
-        },
+        _ if cmd.starts_with("style.") => style_initial(cmd, name, pos, &cell),
         "job.set" => {
             let j = job?;
             Some(match name {

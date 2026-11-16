@@ -3,14 +3,18 @@
 //! glass, so an imported series calculates without anything entered by hand.
 //!
 //! Use codes, as the public archives use them: 8050 frame, 8090 sash, 8060 mullion, 8070
-//! transom, 8130 threshold, 8180 and 8270 glazing bead. A profile with other codes only (bottom
-//! rails, bands, meeting stiles and so on) is `Other`. A profile the use tables don't list keeps
-//! the role guessed from its description, but is never picked as a default.
+//! transom, 8130 threshold, 8120 a door leaf's bottom rail, 8180 and 8270 glazing bead. A
+//! profile with other codes only (bands, meeting stiles and so on) is `Other`. A profile the use
+//! tables don't list keeps the role guessed from its description, but is never picked as a
+//! default. Door leaves have no code of their own: they are listed as sashes (8090), and told
+//! apart by a description naming a door (*porta*, *portoncino*, *door*).
 //!
 //! Archives don't name the defaults, so they are picked: the sash is the first (by code) whose
 //! rebate has beads in the glazing table, preferring a priced one; the frame and the mullion are
 //! the first with the sash's rebate on the same terms, and a transom of its own is set only when
-//! one has that rebate too. The bead rules come from the glazing rows
+//! one has that rebate too. The door leaf is the first sash naming a door (a double-action one
+//! last), the bottom rail the first with the leaf's rebate (else the sash's), and the threshold
+//! the first threshold, each preferring a priced one. The bead rules come from the glazing rows
 //! for the sash's rebate, else the frame's, else the rebate with the most rows. A bead kept in
 //! another series (suppliers keep shared profiles in a common series) is copied into the series.
 //! The colour is the mill finish, the basis of every imported price, and the glass is the first
@@ -55,6 +59,7 @@ fn role_of(uses: &BTreeSet<u32>) -> Role {
         (8130, Role::Threshold),
         (8050, Role::Frame),
         (8090, Role::Sash),
+        (8120, Role::BottomRail),
         (8060, Role::Mullion),
         (8070, Role::Transom),
     ];
@@ -76,7 +81,23 @@ struct Plan {
     sash: String,
     mullion: String,
     transom: String,
+    door: String,
+    bottom_rail: String,
+    threshold: String,
     beads: Vec<Rule>,
+}
+
+/// Whether a door profile's description names a double-action door (*a ventola*), which swings
+/// both ways on its own hinges: a plain leaf is picked before it.
+fn swings_both_ways(description: &str) -> bool {
+    description.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w == "ventola")
+}
+
+/// Whether a profile's description names a door: a whole word, so a French window
+/// (*portafinestra*) is not one.
+fn names_door(description: &str) -> bool {
+    const WORDS: [&str; 5] = ["porta", "porte", "portoncino", "door", "doors"];
+    description.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| WORDS.contains(&w))
 }
 
 fn key(series: &Series, p: &Profile) -> (String, String) {
@@ -147,8 +168,24 @@ fn plan(s: &Series, uses: &Uses, rebates: &Rebates, rows: Option<&Rows>) -> Plan
     let mullion = pick(&[Role::Mullion, Role::Transom], want);
     // A transom of its own only with the same rebate; otherwise the mullion serves.
     let transom = pick(&[Role::Transom], want).filter(|p| want.is_none() || rebate(p) == want);
+    let door = s
+        .profiles
+        .iter()
+        .filter(|p| p.role == Role::Sash && listed(p) && names_door(&p.description))
+        .min_by_key(|p| (swings_both_ways(&p.description), !rebate(p).is_some_and(|r| glazed.contains(&r)), p.price_m <= 0.0));
+    let bottom_rail = pick(&[Role::BottomRail], door.and_then(rebate).or(want));
+    let threshold = pick(&[Role::Threshold], None);
     let code = |p: Option<&Profile>| p.map(|p| p.code.clone()).unwrap_or_default();
-    let mut plan = Plan { frame: code(frame), sash: code(sash), mullion: code(mullion), transom: code(transom), beads: Vec::new() };
+    let mut plan = Plan {
+        frame: code(frame),
+        sash: code(sash),
+        mullion: code(mullion),
+        transom: code(transom),
+        door: code(door),
+        bottom_rail: code(bottom_rail),
+        threshold: code(threshold),
+        beads: Vec::new(),
+    };
     let Some(rows) = rows else { return plan };
     let chosen = [sash.and_then(rebate), frame.and_then(rebate)]
         .into_iter()
@@ -203,7 +240,7 @@ fn bead_profiles(series: &[Series], plans: &[Plan]) -> (ByKey, ByCode) {
 /// Sets the plan's defaults and adds its bead rules whose profile is found, copying a bead from
 /// another series when the series lacks it.
 fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
-    let defaults = [plan.frame, plan.sash, plan.mullion, plan.transom];
+    let defaults = [plan.frame, plan.sash, plan.mullion, plan.transom, plan.door, plan.bottom_rail, plan.threshold];
     for rule in plan.beads {
         if defaults.contains(&rule.code) {
             continue;
@@ -219,7 +256,10 @@ fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
         }
         s.beads.push(BeadRule { min: rule.min, max: rule.max, profile: rule.code });
     }
-    let [frame, sash, mullion, transom] = defaults;
+    let [frame, sash, mullion, transom, door, bottom_rail, threshold] = defaults;
+    s.defaults.door = door;
+    s.defaults.bottom_rail = bottom_rail;
+    s.defaults.threshold = threshold;
     s.defaults.frame = frame;
     s.defaults.sash = sash;
     s.defaults.mullion = mullion;

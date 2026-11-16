@@ -188,7 +188,7 @@ fn rank(role: Role) -> u8 {
     match role {
         Role::Frame | Role::Threshold | Role::Other => 0,
         Role::Mullion | Role::Transom => 1,
-        Role::Sash => 2,
+        Role::Sash | Role::BottomRail => 2,
         Role::Bead => 3,
     }
 }
@@ -202,7 +202,7 @@ fn to_scale(scene: &mut Scene, bom: &Bom, fit: &Fit, line: f64, pal: &Palette) {
     for m in members {
         let pts = m.outline.map(|p| fit.to_view(p));
         let fill = match m.role {
-            Role::Sash => pal.sash,
+            Role::Sash | Role::BottomRail => pal.sash,
             Role::Bead => pal.bead,
             _ => pal.frame,
         };
@@ -259,7 +259,9 @@ fn symbol(scene: &mut Scene, r: Rect, opening: Opening, line: f64, color: Color)
     let top = [pt(r.x0, r.y1), pt(cx, r.y0), pt(r.x1, r.y1)];
     let (shapes, dashed): (Vec<[Point; 3]>, bool) = match opening {
         Opening::Fixed => return,
-        Opening::Casement { hinge, outward } => (vec![side(hinge)], outward),
+        // A door is drawn as a side-hung leaf; its handle at lock height and the threshold under
+        // it tell it from a window.
+        Opening::Casement { hinge, outward } | Opening::Door { hinge, outward } => (vec![side(hinge)], outward),
         Opening::TiltTurn { hinge } => (vec![side(hinge), bottom], false),
         Opening::Hopper => (vec![bottom], false),
         Opening::Awning => (vec![top], false),
@@ -274,6 +276,9 @@ fn symbol(scene: &mut Scene, r: Rect, opening: Opening, line: f64, color: Color)
         }
     }
 }
+
+/// How high a door's handle sits above the foot of its leaf (mm).
+const DOOR_HANDLE_MM: f64 = 1050.0;
 
 /// A handle on the sash member opposite the hinges.
 fn handle(scene: &mut Scene, fit: &Fit, sash: Rect, visible: Rect, opening: Opening, color: Color) {
@@ -294,7 +299,12 @@ fn handle(scene: &mut Scene, fit: &Fit, sash: Rect, visible: Rect, opening: Open
         return;
     }
     let (thin, long) = (face * 0.36, (face * 2.4).min(if side.is_horizontal() { sash.width() } else { sash.height() } * 0.4));
-    let c = sash.center();
+    let mut c = sash.center();
+    if opening.is_door() {
+        // A door's handle sits at lock height above the leaf's foot, inside the leaf.
+        // `min`/`max`, not `clamp`, which panics on bounds a short leaf could cross.
+        c.y = (sash.y1 - DOOR_HANDLE_MM).min(sash.y1 - long / 2.0).max(sash.y0 + long / 2.0);
+    }
     let r = match side {
         Side::Left => Rect::from_center_size(Point::new(sash.x0 + face / 2.0, c.y), (thin, long)),
         Side::Right => Rect::from_center_size(Point::new(sash.x1 - face / 2.0, c.y), (thin, long)),

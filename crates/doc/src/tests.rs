@@ -143,6 +143,32 @@ fn opening_names_round_trip() {
     assert_eq!(Opening::Hopper.hinge_side(), Some(Side::Bottom));
     assert_eq!(Dir::parse("transom"), Some(Dir::Horizontal));
     assert_eq!(Dir::parse(Dir::Vertical.name()), Some(Dir::Vertical));
+    let door = Opening::parse("door_right_out").unwrap();
+    assert!(door.is_door() && door.has_sash());
+    assert_eq!(door.hinge_side(), Some(Side::Right));
+}
+
+#[test]
+fn a_door_on_the_frame_bottom_takes_a_threshold() {
+    // A door beside a fixed side light: the door stands on the frame's bottom.
+    let mut s = two_light();
+    assert!(!s.has_threshold(&s.layout().unwrap()));
+    s.set_opening(&p("0"), Opening::Door { hinge: Hand::Left, outward: false }).unwrap();
+    assert!(s.has_threshold(&s.layout().unwrap()));
+    s.threshold = Some(false);
+    assert!(!s.has_threshold(&s.layout().unwrap()), "the designer's choice wins");
+    // A door above a transom does not stand on the frame.
+    let mut t = Style::new(1000.0, 2400.0);
+    t.split(&CellPath::root(), Dir::Horizontal, 2).unwrap();
+    t.set_opening(&p("0"), Opening::Door { hinge: Hand::Left, outward: false }).unwrap();
+    assert!(!t.has_threshold(&t.layout().unwrap()));
+    t.threshold = Some(true);
+    assert!(t.has_threshold(&t.layout().unwrap()));
+    // The flag survives a round trip and is left out when undecided.
+    let json = serde_json::to_string(&t).unwrap();
+    assert!(json.contains("\"threshold\":true"));
+    assert_eq!(serde_json::from_str::<Style>(&json).unwrap(), t);
+    assert!(!serde_json::to_string(&two_light()).unwrap().contains("threshold"));
 }
 
 #[test]

@@ -32,12 +32,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("style.setPartSize", "Part size", "{id?, cell?, size (mm; 0 shares what the sized parts leave)}", true, set_part_size),
         spec!("style.resize", "Change sizes", "{id?, width? (mm), height? (mm)}", true, resize),
         spec!("style.reset", "4-sided right-angle opening", "{id?, width?, height? (default: the current size)}", true, reset),
+        spec!("style.threshold", "Threshold", "{id?, threshold (auto: under a door | always | never)}", true, threshold),
         spec!("style.info", "Style details", "{id?}", false, info),
     ]
 }
 
 const OPENING_DOC: &str = "{id?, cell?, opening (fixed|casement_left|casement_right|casement_left_out|casement_right_out|\
-                           tilt_turn_left|tilt_turn_right|hopper|awning)}";
+                           tilt_turn_left|tilt_turn_right|hopper|awning|door_left|door_right|door_left_out|door_right_out)}";
 
 /// The position and cell a command acts on.
 fn place(s: &Session, cmd: &str, p: &Value) -> Result<(u64, CellPath)> {
@@ -124,6 +125,7 @@ fn change_side(s: &mut Session, p: &Value) -> Result<Value> {
     let opening = match light.opening {
         Opening::Casement { hinge, outward } => Opening::Casement { hinge: flip(hinge), outward },
         Opening::TiltTurn { hinge } => Opening::TiltTurn { hinge: flip(hinge) },
+        Opening::Door { hinge, outward } => Opening::Door { hinge: flip(hinge), outward },
         other => {
             let why = format!("the light opens as `{}`, which has no hinge side to change", other.name());
             return Err(EngineError::Disabled(cmd.into(), why));
@@ -186,6 +188,25 @@ fn reset(s: &mut Session, p: &Value) -> Result<Value> {
     crate::cmd::ok()
 }
 
+/// Whether the frame's bottom is a threshold: under a door (the default), always or never.
+fn threshold(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "style.threshold";
+    let id = target(s, cmd, p)?;
+    let choice = match req_string(cmd, p, "threshold")?.trim() {
+        "auto" => None,
+        "always" => Some(true),
+        "never" => Some(false),
+        _ => return Err(bad(cmd, "`threshold` must be one of auto, always, never")),
+    };
+    edit(s, cmd, id, |st| {
+        st.threshold = choice;
+        Ok(())
+    })?;
+    let style = &s.job()?.position(id)?.style;
+    let on = style.layout().is_ok_and(|l| style.has_threshold(&l));
+    Ok(json!({"id": id, "threshold": style.threshold_name(), "hasThreshold": on}))
+}
+
 fn info(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "style.info";
     let id = target(s, cmd, p)?;
@@ -225,6 +246,8 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         "tree": to_json(&style.root)?,
         "lights": lights,
         "dividers": dividers,
+        "threshold": style.threshold_name(),
+        "hasThreshold": style.has_threshold(&layout),
         "selectedCell": (sel.position == Some(id)).then(|| sel.cell.to_string()),
     }))
 }

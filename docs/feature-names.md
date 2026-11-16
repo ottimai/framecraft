@@ -31,7 +31,7 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Estimate (a job at the quote stage) | Job with status *estimate* | `job.setStatus` | Statuses: new, estimate, order, in production, produced |
 | Site | Site | `job.setSite` | |
 | Series | Series | `catalog::Series` | A supplier's profile system |
-| Profile | Profile | `catalog::Profile` | With a role: frame, sash, mullion, transom, bead, threshold or other |
+| Profile | Profile | `catalog::Profile` | With a role: frame, sash, mullion, transom, bead, threshold, bottom rail or other |
 | Opening / light | Light | `doc::Opening` | The area a split leaves, filled with glass or a sash |
 | Mullion, transom | Mullion, transom | `style.addMullion`, `style.addTransom` | Cases of FrameCraft's general `style.split` |
 | Swing casement | Casement (side-hung), tilt-turn, hopper, awning | `style.setOpening` | One command sets any opening kind |

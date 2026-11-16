@@ -21,6 +21,9 @@ frame = "D70-100"
 sash = "D70-200"
 mullion = "D70-300"
 sash_mullion = "D70-350"
+door = "D70-400"
+bottom_rail = "D70-450"
+threshold = "D70-500"
 colour = "RAL9010"
 glass = "G24"
 
@@ -71,6 +74,41 @@ glass_bite = 14.0
 joint = "short"
 bar_length = 6500.0
 kg_m = 1.70
+
+[[series.profiles]]
+code = "D70-400"
+description = "Door leaf 80"
+role = "sash"
+face = 80.0
+depth = 78.0
+glass_bite = 14.0
+overlap = 8.0
+joint = "mitre"
+bar_length = 6500.0
+kg_m = 2.10
+
+[[series.profiles]]
+code = "D70-450"
+description = "Door bottom rail 140"
+role = "bottom_rail"
+face = 140.0
+depth = 78.0
+glass_bite = 14.0
+overlap = 8.0
+joint = "short"
+bar_length = 6500.0
+kg_m = 2.90
+
+[[series.profiles]]
+code = "D70-500"
+description = "Low threshold 25"
+role = "threshold"
+face = 25.0
+depth = 70.0
+glass_bite = 14.0
+joint = "short"
+bar_length = 6500.0
+kg_m = 1.05
 
 [[series.profiles]]
 code = "D70-B24"
@@ -182,6 +220,16 @@ applies = "hung"
 accessory = "A-HDL"
 qty = { kind = "each", n = 1.0 }
 
+[[series.kits]]
+applies = "door"
+accessory = "A-DHG"
+qty = { kind = "steps", of = "height", steps = [{ upto = 2400.0, n = 3.0 }, { upto = 3000.0, n = 4.0 }] }
+
+[[series.kits]]
+applies = "door"
+accessory = "A-LCK"
+qty = { kind = "each", n = 1.0 }
+
 [[glass]]
 code = "G24"
 description = "Double glazing 4/16/4"
@@ -289,6 +337,18 @@ code = "A-GSW"
 description = "Sash weather gasket"
 unit = "metre"
 price = 1.10
+
+[[accessories]]
+code = "A-DHG"
+description = "Door hinge"
+unit = "piece"
+price = 22.00
+
+[[accessories]]
+code = "A-LCK"
+description = "Door lock with handles"
+unit = "piece"
+price = 65.00
 
 # The tables below are examples of the other archives; none is used by the demo series' rules or
 # colours, so they change no calculation until a job or a record names them.

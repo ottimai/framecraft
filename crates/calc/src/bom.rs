@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use framecraft_catalog::{Applies, Catalog, Measure, Profile, Role, Series, Unit};
 use framecraft_doc::{CellPath, Edge, Opening, Position};
-use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, joint_angle, member_outline};
+use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
 use serde::Serialize;
 
 use crate::{CalcError, tenths};
@@ -184,8 +184,9 @@ fn role_rank(role: Role) -> u8 {
         Role::Mullion => 2,
         Role::Transom => 3,
         Role::Sash => 4,
-        Role::Bead => 5,
-        Role::Other => 6,
+        Role::BottomRail => 5,
+        Role::Bead => 6,
+        Role::Other => 7,
     }
 }
 
@@ -235,6 +236,99 @@ fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, l
     }
 }
 
+/// Four members round the inside of `outer`: `main` on the top and the sides, and `bottom` (in
+/// its own role) along the bottom when it is another profile. The bottom then butts square
+/// between the sides, which run down past it to the outer edge: a door frame's jambs standing on
+/// the floor beside the threshold, a leaf's stiles beside its bottom rail.
+fn ring_on(members: &mut Vec<Member>, outer: Rect, main: &Profile, role: Role, bottom: Option<(&Profile, Role)>, light: Option<&CellPath>) {
+    let Some((low, low_role)) = bottom.filter(|(b, _)| b.code != main.code) else {
+        return ring(members, outer, main, role, light);
+    };
+    for side in Side::ALL {
+        let corner = (side_joint(main.joint, side), main.face);
+        let (p, r, start, end) = match side {
+            Side::Top => (main, role, corner, corner),
+            // Clockwise: the right side runs down to the bottom, the left side up from it.
+            Side::Right => (main, role, corner, (Joint::Long, low.face)),
+            Side::Bottom => (low, low_role, (Joint::Short, main.face), (Joint::Short, main.face)),
+            Side::Left => (main, role, (Joint::Long, low.face), corner),
+        };
+        let outline = member_outline(outer, side, p.face, start, end);
+        members.push(Member {
+            role: r,
+            profile: p.code.clone(),
+            side: Some(side),
+            light: light.cloned(),
+            divider: None,
+            outline,
+            length: cut_length(&outline),
+            angles: [joint_angle(start.0, p.face, start.1), joint_angle(end.0, p.face, end.1)],
+        });
+    }
+}
+
+/// Warnings for a sash `so` outside the sizes the series' hardware allows.
+fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<String>) {
+    let [wmin, hmin] = series.sash_min;
+    let [wmax, hmax] = series.sash_max;
+    if so.width() < wmin || so.height() < hmin {
+        warnings.push(format!(
+            "{name}: the {:.0} × {:.0} mm sash is smaller than the series allows ({wmin:.0} × {hmin:.0} mm)",
+            so.width(),
+            so.height()
+        ));
+    }
+    if so.width() > wmax || so.height() > hmax {
+        warnings.push(format!(
+            "{name}: the {:.0} × {:.0} mm sash is larger than the series allows ({wmax:.0} × {hmax:.0} mm)",
+            so.width(),
+            so.height()
+        ));
+    }
+}
+
+/// The sash of an opening light `rect` (`path`): its members, and the sash's outer rect, the
+/// visible glass inside it and the pane. A door leaf has its own profile and a bottom rail; a
+/// window sash is the series' sash all round.
+fn sash_ring(
+    members: &mut Vec<Member>,
+    rect: Rect,
+    path: &CellPath,
+    opening: Opening,
+    series: &Series,
+    sash: &Profile,
+    warnings: &mut Vec<String>,
+) -> Result<(Rect, Rect, Rect), CalcError> {
+    let (leaf, rail) = if opening.is_door() { series.door_profiles()? } else { (sash, sash) };
+    let so = grow(rect, Sides { bottom: rail.overlap, ..Sides::all(leaf.overlap) });
+    ring_on(members, so, leaf, Role::Sash, Some((rail, Role::BottomRail)), Some(path));
+    let inner = inset(so, ring_faces(leaf, rail));
+    if !has_room(inner) {
+        return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
+    }
+    let pane = grow(inner, Sides { bottom: rail.glass_bite, ..Sides::all(leaf.glass_bite) });
+    // The series' sash limits are the window hardware's; a door's hinges and lock carry their own.
+    if !opening.is_door() {
+        sash_size_warnings(&light_name(path), so, series, warnings);
+    }
+    Ok((so, inner, pane))
+}
+
+/// The kit rules an opening sash of this kind takes, beside the ones every sash takes.
+fn kit_kind(opening: Opening) -> Applies {
+    match opening {
+        Opening::Casement { .. } => Applies::Casement,
+        Opening::TiltTurn { .. } => Applies::TiltTurn,
+        Opening::Door { .. } => Applies::Door,
+        Opening::Hopper | Opening::Awning | Opening::Fixed => Applies::Hung,
+    }
+}
+
+/// The faces (mm) round a ring of `main` with `bottom` along its bottom.
+fn ring_faces(main: &Profile, bottom: &Profile) -> Sides {
+    Sides { top: main.face, right: main.face, bottom: bottom.face, left: main.face }
+}
+
 /// Members, cuts, glass, accessories and Uw of `position` built from `catalog`.
 /// The frame transmittance Uf of a position: the series' own, unless the catalog lists a Uf for
 /// any of its profiles. Then each frame, sash and divider member counts by its visible area (face
@@ -275,25 +369,30 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     let layout = style.layout()?;
     let qty = u64::from(position.qty);
     let mut warnings = Vec::new();
+    // Under a door, the frame's bottom is the threshold (the frame's own profile without one).
+    let sill = if style.has_threshold(&layout) { series.threshold_profile()? } else { frame };
+    let frame_face = ring_faces(frame, sill);
 
     let outer = Rect::new(0.0, 0.0, style.width, style.height);
-    if style.width <= 2.0 * frame.face || style.height <= 2.0 * frame.face {
+    if style.width <= 2.0 * frame.face || style.height <= frame.face + sill.face {
         return Err(CalcError::Invalid(format!("{} × {} mm leaves no room inside the {} mm frame", style.width, style.height, frame.face)));
     }
     let mut members = Vec::new();
-    ring(&mut members, outer, frame, Role::Frame, None);
+    ring_on(&mut members, outer, frame, Role::Frame, Some((sill, Role::Threshold)), None);
 
     // Mullions and transoms. A divider stops at the inner face of the frame, or at the axis of a
     // divider less half that divider's face.
     let div: Vec<&Profile> = layout.dividers.iter().map(|d| if d.is_vertical() { mullion } else { transom }).collect();
-    let inset_for = |e: Edge| -> f64 {
+    // What bounds a light or a divider's end on `side`: the frame member there, or a divider.
+    let inset_for = |e: Edge, side: Side| -> f64 {
         match e {
-            Edge::Frame => frame.face,
+            Edge::Frame => frame_face.get(side),
             Edge::Divider(j) => div.get(j).map_or(0.0, |p| p.face / 2.0),
         }
     };
-    let bite_for = |e: Edge| -> f64 {
+    let bite_for = |e: Edge, side: Side| -> f64 {
         match e {
+            Edge::Frame if side == Side::Bottom => sill.glass_bite,
             Edge::Frame => frame.glass_bite,
             Edge::Divider(j) => div.get(j).map_or(0.0, |p| p.glass_bite),
         }
@@ -302,8 +401,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     for (i, d) in layout.dividers.iter().enumerate() {
         let Some(p) = div.get(i).copied() else { continue };
         let (role, what) = if d.is_vertical() { (Role::Mullion, "mullion") } else { (Role::Transom, "transom") };
-        let start = d.from + inset_for(d.ends.0);
-        let end = d.to - inset_for(d.ends.1);
+        let (near, far) = if d.is_vertical() { (Side::Top, Side::Bottom) } else { (Side::Left, Side::Right) };
+        let start = d.from + inset_for(d.ends.0, near);
+        let end = d.to - inset_for(d.ends.1, far);
         let length = end - start + 2.0 * p.engagement;
         if end <= start || length <= 0.0 {
             return Err(CalcError::Invalid(format!("the {what} at {} mm has no room between the members it meets", d.at)));
@@ -327,10 +427,10 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     for r in &layout.regions {
         let name = light_name(&r.path);
         let by = Sides {
-            top: inset_for(r.edge(Side::Top)),
-            right: inset_for(r.edge(Side::Right)),
-            bottom: inset_for(r.edge(Side::Bottom)),
-            left: inset_for(r.edge(Side::Left)),
+            top: inset_for(r.edge(Side::Top), Side::Top),
+            right: inset_for(r.edge(Side::Right), Side::Right),
+            bottom: inset_for(r.edge(Side::Bottom), Side::Bottom),
+            left: inset_for(r.edge(Side::Left), Side::Left),
         };
         let rect = Rect::new(r.rect.x0 + by.left, r.rect.y0 + by.top, r.rect.x1 - by.right, r.rect.y1 - by.bottom);
         if !has_room(rect) {
@@ -343,35 +443,14 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         let glass = catalog.infill(code)?;
         let opening = r.light.opening;
         let (sash_rect, visible, pane) = if opening.has_sash() {
-            let so = grow(rect, Sides::all(sash.overlap));
-            ring(&mut members, so, sash, Role::Sash, Some(&r.path));
-            let inner = Rect::new(so.x0 + sash.face, so.y0 + sash.face, so.x1 - sash.face, so.y1 - sash.face);
-            if !has_room(inner) {
-                return Err(CalcError::Invalid(format!("{name} is too small for a {} mm sash", sash.face)));
-            }
-            let [wmin, hmin] = series.sash_min;
-            let [wmax, hmax] = series.sash_max;
-            if so.width() < wmin || so.height() < hmin {
-                warnings.push(format!(
-                    "{name}: the {:.0} × {:.0} mm sash is smaller than the series allows ({wmin:.0} × {hmin:.0} mm)",
-                    so.width(),
-                    so.height()
-                ));
-            }
-            if so.width() > wmax || so.height() > hmax {
-                warnings.push(format!(
-                    "{name}: the {:.0} × {:.0} mm sash is larger than the series allows ({wmax:.0} × {hmax:.0} mm)",
-                    so.width(),
-                    so.height()
-                ));
-            }
-            (Some(so), inner, grow(inner, Sides::all(sash.glass_bite)))
+            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, opening, series, sash, &mut warnings)?;
+            (Some(so), inner, pane)
         } else {
             let bite = Sides {
-                top: bite_for(r.edge(Side::Top)),
-                right: bite_for(r.edge(Side::Right)),
-                bottom: bite_for(r.edge(Side::Bottom)),
-                left: bite_for(r.edge(Side::Left)),
+                top: bite_for(r.edge(Side::Top), Side::Top),
+                right: bite_for(r.edge(Side::Right), Side::Right),
+                bottom: bite_for(r.edge(Side::Bottom), Side::Bottom),
+                left: bite_for(r.edge(Side::Left), Side::Left),
             };
             (None, rect, grow(rect, bite))
         };
@@ -399,12 +478,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             (_, Some(so)) => {
                 let m = Measures::of(so, pane_perimeter);
                 kit_items.push((Applies::Sash, m));
-                let kind = match opening {
-                    Opening::Casement { .. } => Applies::Casement,
-                    Opening::TiltTurn { .. } => Applies::TiltTurn,
-                    Opening::Hopper | Opening::Awning | Opening::Fixed => Applies::Hung,
-                };
-                kit_items.push((kind, m));
+                kit_items.push((kit_kind(opening), m));
             }
         }
         lights.push(LightCalc { path: r.path.clone(), opening, rect, sash: sash_rect, visible, glass: glass.code.clone(), pane, bead });

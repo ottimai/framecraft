@@ -14,10 +14,10 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets and colour prices; not sized kit rows or doors (**alpha blocker**) | Supplier data | 9–20 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, colour prices and each series' door leaf, bottom rail, threshold and door kit; not sized kit rows (**alpha blocker**) | Supplier data | 9–20 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 4 | No sliding, folding, pivot or door styles; no threshold or bottom rail in a style (doors: **alpha blocker**, 12–20 h of this) | Feature | 30–60 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
 | 7 | Estimate depth: the customer offer, revisions, alternatives, pricing a job from a price list | Feature | 13–25 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~296–584 h. To alpha: gaps 1, 2 and the door part of 4, ~25–48 h.
+Total ~286–566 h. To alpha: gaps 1 and 2, ~13–28 h.
 
 ## Entries
 
@@ -63,8 +63,11 @@ its colours are made with, and a finish named like a colour prices it. Profiles 
 can't price a finish per kg, so some archives' finishes stay unpriced. Still missing: the kit rows left out (profiles,
 rows by size, other formulas), gaskets measured on the sash or glass rather than the window's
 outer size, the hardware makers' own kit files some archives carry,
-door profiles in a style, and the picked defaults compared with the
-supplier's own. Next:
+and the picked defaults compared with the supplier's own. Doors import: a series' door leaf is
+the first sash whose description names a door (*porta*, *portoncino*; a French window's
+*portafinestra* doesn't, and a double-action leaf comes last), the bottom rail the first profile
+with use code 8120 and the leaf's rebate, the threshold the first with 8130, and the door kit the
+shortest one-leaf door kit name (inward before outward, double-action not taken). Next:
 learn the remaining data files' layout from public catalog downloads (supplier data, never the incumbent's program),
 write each finding down in our own words, test with synthetic archives only, and import what
 maps onto `catalog::Series`. The importer keeps running nothing an archive contains. Wide range:
@@ -107,9 +110,12 @@ split tree working inside a shape.
 
 ### 4. Sliding, folding, pivot and doors
 
-Only fixed lights and hinged sashes exist. Doors need a threshold and a bottom rail placed in the
-style, a door leaf with its own profiles and kit rules, and the door's opening symbols. Sliding,
-lift-and-slide, folding and pivot styles each need their own overlaps, tracks and hardware rules.
+Fixed lights, hinged sashes and one-leaf hinged doors exist. A door opening (hinges left or
+right, inward or outward) takes the series' door leaf and door kit, a bottom rail across the
+leaf, and a threshold in place of the bottom frame member; `style.threshold` sets the threshold
+under a door (the default), always or never. Missing: two-leaf doors (a fixed and an active leaf,
+the meeting stile), side panels, double-action doors, and the sliding, lift-and-slide, folding and
+pivot styles, which each need their own overlaps, tracks and hardware rules.
 
 ### 5. Joints and compound members
 

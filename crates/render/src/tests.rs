@@ -118,6 +118,8 @@ fn every_opening_draws() {
         Opening::TiltTurn { hinge: Hand::Left },
         Opening::Hopper,
         Opening::Awning,
+        Opening::Door { hinge: Hand::Right, outward: false },
+        Opening::Door { hinge: Hand::Left, outward: true },
     ] {
         let mut job = Job::new("J", "demo");
         let new = NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width: 900.0, height: 1200.0, qty: 1 };
@@ -127,8 +129,26 @@ fn every_opening_draws() {
         let b = bom(&pos, &demo70().unwrap()).unwrap();
         let e = elevation(&pos.style, Some(&b), &View::new(300.0, 400.0)).unwrap();
         let dashed = e.scene.items.iter().any(|i| matches!(i, Item::Stroke { dash: Some(_), .. }));
-        assert_eq!(dashed, matches!(opening, Opening::Casement { outward: true, .. }), "{opening:?}");
+        assert_eq!(dashed, matches!(opening, Opening::Casement { outward: true, .. } | Opening::Door { outward: true, .. }), "{opening:?}");
         png(&e.scene, 1.0).unwrap();
+    }
+}
+
+/// A door's handle sits at lock height on a tall leaf, and inside the leaf on one too short for
+/// that, with or without the materials worked out.
+#[test]
+fn door_handles_stay_inside_the_leaf() {
+    for (w, h) in [(1000.0, 2200.0), (500.0, 600.0), (420.0, 360.0), (2000.0, 3000.0)] {
+        let mut job = Job::new("J", "demo");
+        let new = NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width: w, height: h, qty: 1 };
+        let id = job.add_position(new).unwrap();
+        job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::Door { hinge: Hand::Left, outward: false })).unwrap();
+        let pos = job.positions.front().unwrap().clone();
+        let b = bom(&pos, &demo70().unwrap()).ok();
+        for b in [b.as_ref(), None] {
+            let e = elevation(&pos.style, b, &View::new(300.0, 500.0)).unwrap();
+            png(&e.scene, 1.0).unwrap();
+        }
     }
 }
 

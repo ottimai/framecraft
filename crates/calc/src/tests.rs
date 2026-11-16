@@ -518,3 +518,66 @@ fn job_expenses_are_shared_or_counted_per_window() {
     assert_eq!(calc.costs.expenses, 0.0);
     assert_eq!(calc.warnings.len(), 1);
 }
+
+/// A 1000 × 2200 door in Demo 70: one inward leaf hinged on the left, on a threshold.
+fn door_job() -> Job {
+    let mut job = Job::new("J1", "demo");
+    let id = job.add_position(window(1000.0, 2200.0, 1)).unwrap();
+    job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::Door { hinge: Hand::Left, outward: false })).unwrap();
+    job
+}
+
+#[test]
+fn hand_checked_door() {
+    let b = bom(door_job().positions.front().unwrap(), &cat()).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let of = |role: Role| -> Vec<(&str, f64, [f64; 2])> {
+        b.members.iter().filter(|m| m.role == role).map(|m| (m.profile.as_str(), m.length, m.angles)).collect()
+    };
+    // The frame's jambs stand on the floor beside the 25 mm threshold, which butts square
+    // between them: 1000 − 2 × 50.
+    assert_eq!(of(Role::Frame), [("D70-100", 1000.0, [45.0, 45.0]), ("D70-100", 2200.0, [45.0, 90.0]), ("D70-100", 2200.0, [90.0, 45.0])]);
+    assert_eq!(of(Role::Threshold), [("D70-500", 900.0, [90.0, 90.0])]);
+    // The opening is 900 × 2125; the leaf overlaps it by 8 mm all round (916 × 2141), its
+    // stiles run past the 140 mm bottom rail, which fits between them: 916 − 2 × 80.
+    let door = &b.lights[0];
+    assert_rect(door.rect, 50.0, 50.0, 950.0, 2175.0);
+    assert_rect(door.sash.unwrap(), 42.0, 42.0, 958.0, 2183.0);
+    assert_eq!(of(Role::Sash), [("D70-400", 916.0, [45.0, 45.0]), ("D70-400", 2141.0, [45.0, 90.0]), ("D70-400", 2141.0, [90.0, 45.0])]);
+    assert_eq!(of(Role::BottomRail), [("D70-450", 756.0, [90.0, 90.0])]);
+    // Glass inside the leaf: 756 × 1921, and the pane bites 14 mm into each member.
+    assert_rect(door.visible, 122.0, 122.0, 878.0, 2043.0);
+    assert_rect(door.pane, 108.0, 108.0, 892.0, 2057.0);
+    // The door's own hardware: three hinges up to 2400 mm and a lock, and none of the casement's.
+    let acc = |code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    assert_close(acc("A-DHG"), 3.0);
+    assert_close(acc("A-LCK"), 1.0);
+    assert_close(acc("A-HNG"), 0.0);
+    // The rest of a sash's kit still applies: four corner cleats.
+    assert_close(acc("A-CLS"), 4.0);
+}
+
+#[test]
+fn a_door_threshold_follows_the_style() {
+    let mut job = door_job();
+    let pos = job.positions.front_mut().unwrap();
+    pos.style.threshold = Some(false);
+    let b = bom(pos, &cat()).unwrap();
+    assert!(b.members.iter().all(|m| m.role != Role::Threshold), "the frame goes all round");
+    assert_eq!(b.members.iter().filter(|m| m.role == Role::Frame).count(), 4);
+    // A window asked for a threshold gets one under its fixed light, and its glass bites into it.
+    let mut job = Job::new("J1", "demo");
+    let id = job.add_position(window(1200.0, 1400.0, 1)).unwrap();
+    job.update_position(id, |pos| {
+        pos.style.threshold = Some(true);
+        Ok(())
+    })
+    .unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    assert_eq!(b.members.iter().filter(|m| m.role == Role::Threshold).map(|m| m.length).collect::<Vec<_>>(), [1100.0]);
+    assert_rect(b.lights[0].rect, 50.0, 50.0, 1150.0, 1375.0);
+    // A door too short for its frame and threshold is an error, not a panic.
+    let mut job = door_job();
+    job.positions.front_mut().unwrap().style.height = 70.0;
+    assert!(bom(job.positions.front().unwrap(), &cat()).is_err());
+}

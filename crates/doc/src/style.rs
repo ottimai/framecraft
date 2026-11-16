@@ -56,6 +56,13 @@ pub enum Opening {
     Hopper,
     /// A sash hinged at the top that swings out at the bottom.
     Awning,
+    /// A door leaf hinged on one side: its own profiles, a bottom rail at its foot, and the
+    /// frame's threshold under it.
+    Door {
+        hinge: Hand,
+        #[serde(default)]
+        outward: bool,
+    },
 }
 
 impl Opening {
@@ -68,14 +75,19 @@ impl Opening {
     pub fn hinge_side(self) -> Option<Side> {
         match self {
             Opening::Fixed => None,
-            Opening::Casement { hinge, .. } | Opening::TiltTurn { hinge } => Some(hinge.side()),
+            Opening::Casement { hinge, .. } | Opening::TiltTurn { hinge } | Opening::Door { hinge, .. } => Some(hinge.side()),
             Opening::Hopper => Some(Side::Bottom),
             Opening::Awning => Some(Side::Top),
         }
     }
 
+    /// Whether the light is a door leaf.
+    pub fn is_door(self) -> bool {
+        matches!(self, Opening::Door { .. })
+    }
+
     /// The command-parameter spelling: `fixed`, `casement_left`, `casement_right_out`, `tilt_turn_left`,
-    /// `hopper`, `awning`.
+    /// `hopper`, `awning`, `door_left`, `door_right_out`.
     pub fn name(self) -> String {
         let hand = |h: Hand| if h == Hand::Left { "left" } else { "right" };
         match self {
@@ -84,6 +96,7 @@ impl Opening {
             Opening::TiltTurn { hinge } => format!("tilt_turn_{}", hand(hinge)),
             Opening::Hopper => "hopper".into(),
             Opening::Awning => "awning".into(),
+            Opening::Door { hinge, outward } => format!("door_{}{}", hand(hinge), if outward { "_out" } else { "" }),
         }
     }
 
@@ -98,12 +111,16 @@ impl Opening {
             "tilt_turn_right" => Opening::TiltTurn { hinge: Hand::Right },
             "hopper" => Opening::Hopper,
             "awning" => Opening::Awning,
+            "door_left" => Opening::Door { hinge: Hand::Left, outward: false },
+            "door_right" => Opening::Door { hinge: Hand::Right, outward: false },
+            "door_left_out" => Opening::Door { hinge: Hand::Left, outward: true },
+            "door_right_out" => Opening::Door { hinge: Hand::Right, outward: true },
             _ => return None,
         })
     }
 
     /// Every spelling [`Opening::parse`] accepts.
-    pub const NAMES: [&'static str; 9] = [
+    pub const NAMES: [&'static str; 13] = [
         "fixed",
         "casement_left",
         "casement_right",
@@ -113,6 +130,10 @@ impl Opening {
         "tilt_turn_right",
         "hopper",
         "awning",
+        "door_left",
+        "door_right",
+        "door_left_out",
+        "door_right_out",
     ];
 }
 
@@ -331,12 +352,16 @@ pub struct Style {
     /// Outer frame height, mm.
     pub height: f64,
     pub root: Cell,
+    /// Whether the frame's bottom is a threshold: `None` decides by the lights (a door standing
+    /// on the frame's bottom puts a threshold there), `Some` is the designer's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<bool>,
 }
 
 impl Style {
     /// One fixed light.
     pub fn new(width: f64, height: f64) -> Style {
-        Style { width, height, root: Cell::default() }
+        Style { width, height, root: Cell::default(), threshold: None }
     }
 
     pub fn cell(&self, path: &CellPath) -> Result<&Cell> {
@@ -463,6 +488,21 @@ impl Style {
         let rect = Rect::new(0.0, 0.0, self.width, self.height);
         lay_out(&self.root, CellPath::root(), rect, [Edge::Frame; 4], 0, &mut out)?;
         Ok(out)
+    }
+
+    /// The threshold choice by name: `auto` (under a door), `always` or `never`.
+    pub fn threshold_name(&self) -> &'static str {
+        match self.threshold {
+            None => "auto",
+            Some(true) => "always",
+            Some(false) => "never",
+        }
+    }
+
+    /// Whether the frame's bottom is a threshold, for this style laid out as `layout`: the
+    /// designer's choice, else whether a door stands on the frame's bottom.
+    pub fn has_threshold(&self, layout: &Layout) -> bool {
+        self.threshold.unwrap_or_else(|| layout.regions.iter().any(|r| r.light.opening.is_door() && r.edge(Side::Bottom) == Edge::Frame))
     }
 }
 

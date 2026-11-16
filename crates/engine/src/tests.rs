@@ -107,7 +107,8 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "height" => json!(1400),
         "to" => json!(0),
         "direction" => json!("vertical"),
-        "opening" => json!("casement_left"),
+        "opening" => json!(if cmd == "style.setOpening" { "door_left" } else { "casement_left" }),
+        "threshold" => json!("always"),
         "glass" => json!(""),
         "size" => json!(0),
         "status" => json!("order"),
@@ -472,6 +473,32 @@ fn split_merge_and_openings() {
     let info = ex(&mut s, "style.info", json!({}));
     assert_eq!((info["width"].as_f64(), info["height"].as_f64()), (Some(800.0), Some(1400.0)));
     assert_eq!(info["lights"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn doors_and_thresholds() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    ex(&mut s, "style.resize", json!({"width": 1000, "height": 2200}));
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!((info["threshold"].as_str(), info["hasThreshold"].as_bool()), (Some("auto"), Some(false)));
+    // A door on the frame's bottom stands on a threshold; its hinge side flips like a casement's.
+    ex(&mut s, "style.setOpening", json!({"opening": "door_left_out"}));
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!(info["hasThreshold"], true);
+    let r = ex(&mut s, "style.changeOpeningSide", json!({}));
+    assert_eq!(r["opening"], "door_right_out");
+    let roles = ex(&mut s, "calc.position", json!({})).to_string();
+    assert!(roles.contains("\"threshold\"") && roles.contains("\"bottom_rail\""), "{roles}");
+    // Asked for never, the frame goes all round; undo puts the threshold back.
+    let r = ex(&mut s, "style.threshold", json!({"threshold": "never"}));
+    assert_eq!((r["threshold"].as_str(), r["hasThreshold"].as_bool()), (Some("never"), Some(false)));
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(ex(&mut s, "style.info", json!({}))["hasThreshold"], true);
+    for bad in [json!({"threshold": "sometimes"}), json!({"threshold": 1}), json!({}), json!({"threshold": "always", "x": 1})] {
+        assert!(s.execute("style.threshold", &bad).is_err(), "{bad}");
+    }
+    assert_eq!(lights(&s, id), 1);
 }
 
 #[test]

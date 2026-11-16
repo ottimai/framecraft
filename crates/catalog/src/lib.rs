@@ -51,6 +51,8 @@ pub enum Role {
     Bead,
     /// The low sill of a door frame.
     Threshold,
+    /// The deep bottom member of a door leaf.
+    BottomRail,
     /// Anything else (couplers, extensions, covers).
     Other,
 }
@@ -64,6 +66,7 @@ impl Role {
             Role::Transom => "transom",
             Role::Bead => "bead",
             Role::Threshold => "threshold",
+            Role::BottomRail => "bottom_rail",
             Role::Other => "other",
         }
     }
@@ -77,6 +80,7 @@ impl Role {
             Role::Transom => "Transom",
             Role::Bead => "Glazing bead",
             Role::Threshold => "Threshold",
+            Role::BottomRail => "Bottom rail",
             Role::Other => "Other",
         })
     }
@@ -261,6 +265,8 @@ pub enum Applies {
     TiltTurn,
     /// Once per bottom-hung (tilt) or top-hung sash.
     Hung,
+    /// Once per door leaf.
+    Door,
 }
 
 /// What a quantity is measured on.
@@ -349,6 +355,15 @@ pub struct Defaults {
     /// The mullion dividing a sash; the series mullion when empty.
     #[serde(default)]
     pub sash_mullion: String,
+    /// The door leaf; the sash's when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub door: String,
+    /// The bottom member of a door leaf; the leaf's own profile when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bottom_rail: String,
+    /// The frame's bottom under a door; the frame's own profile when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub threshold: String,
     #[serde(default)]
     pub colour: String,
     #[serde(default)]
@@ -471,12 +486,27 @@ impl Series {
             Role::Sash => &d.sash,
             Role::Transom if !d.transom.is_empty() => &d.transom,
             Role::Mullion | Role::Transom => &d.mullion,
+            Role::Threshold if !d.threshold.is_empty() => &d.threshold,
+            Role::BottomRail if !d.bottom_rail.is_empty() => &d.bottom_rail,
             _ => return Err(CatalogError::Missing { kind: "default profile", code: role.name().into() }),
         };
         if code.is_empty() {
             return Err(CatalogError::Invalid(format!("series {} has no default {} profile", self.code, role.name())));
         }
         self.profile(code)
+    }
+
+    /// The door leaf's profiles: the leaf (the door default, else the sash) and its bottom member
+    /// (the bottom rail, else the leaf).
+    pub fn door_profiles(&self) -> Result<(&Profile, &Profile), CatalogError> {
+        let leaf = if self.defaults.door.is_empty() { self.default_profile(Role::Sash)? } else { self.profile(&self.defaults.door)? };
+        let rail = if self.defaults.bottom_rail.is_empty() { leaf } else { self.profile(&self.defaults.bottom_rail)? };
+        Ok((leaf, rail))
+    }
+
+    /// The frame's bottom member under a door: the threshold, else the frame.
+    pub fn threshold_profile(&self) -> Result<&Profile, CatalogError> {
+        if self.defaults.threshold.is_empty() { self.default_profile(Role::Frame) } else { self.profile(&self.defaults.threshold) }
     }
 
     /// The divider inside a sash (the sash mullion, else the series mullion).
@@ -837,8 +867,9 @@ impl Catalog {
         if !d.transom.is_empty() {
             s.profile(&d.transom)?;
         }
-        if !d.sash_mullion.is_empty() {
-            s.profile(&d.sash_mullion)?;
+        // The door profiles may have any role: archives list some leaves and thresholds as frames.
+        for code in [&d.sash_mullion, &d.door, &d.bottom_rail, &d.threshold].into_iter().filter(|c| !c.is_empty()) {
+            s.profile(code)?;
         }
         if !d.colour.is_empty() {
             self.colour(&d.colour)?;

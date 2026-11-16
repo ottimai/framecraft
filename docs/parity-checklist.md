@@ -1,10 +1,10 @@
 # Parity checklist
 
-> **Generated:** 2026-11-15 by `cargo xtask parity`. Do not edit by hand.
+> **Generated:** 2026-11-16 by `cargo xtask parity`. Do not edit by hand.
 
-FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (82 commands in the engine).
+FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (83 commands in the engine).
 
-**53 / 131 menu items (40.5%)**
+**54 / 131 menu items (41.2%)**
 
 ## Missing
 
@@ -34,7 +34,6 @@ FrameCraft commands registered for the incumbent's application menu, ribbon, job
 - `style.panes`
 - `style.separatingRail`
 - `style.bottomRail`
-- `style.threshold`
 - `style.pivotOverlap`
 - `style.guide`
 - `style.glazingBead`

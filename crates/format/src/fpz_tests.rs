@@ -137,6 +137,7 @@ fn role_guesses_take_the_first_whole_word() {
     assert_eq!(guess_role("Santa Lucia"), Role::Other);
     assert_eq!(guess_role("PVC 140X01 - R 229023"), Role::Other);
     assert_eq!(guess_role("Glazing BEAD 24"), Role::Bead);
+    assert_eq!(guess_role("Zoccolo porta 120"), Role::BottomRail);
     assert_eq!(guess_role(""), Role::Other);
 }
 
@@ -316,14 +317,25 @@ fn archive_with_rules() -> Vec<u8> {
         dxf("S70", "S70", "X1", section(20.0, 12.0, &["DESC:Telaio di servizio"])),
         dxf("S70", "S70", "T40", section(70.0, 40.0, &["DESC:Traverso"])),
         dxf("COM", "COM", "CB20", section(18.0, 14.0, &["DESC:Fermavetro comune"])),
+        dxf("S70", "S70", "S250", section(78.0, 80.0, &["DESC:Anta portafinestra"])),
+        dxf("S70", "S70", "S290", section(78.0, 95.0, &["DESC:Anta porta a ventola"])),
+        dxf("S70", "S70", "S300", section(78.0, 95.0, &["DESC:Anta porta"])),
+        dxf("S70", "S70", "Z05", section(78.0, 120.0, &["DESC:Zoccolo stretto"])),
+        dxf("S70", "S70", "Z10", section(78.0, 140.0, &["DESC:Zoccolo"])),
+        dxf("S70", "S70", "SG1", section(70.0, 20.0, &["DESC:Soglia"])),
         // F050 is listed first but its rebate has no beads; M30 is both mullion and transom;
         // B24 takes its use from the one-row table. X1 is not listed at all. T40, a transom with
         // another rebate, is not the default transom.
-        t("pru", "S70;F050;8050\nS70;F100;8050\nS70;S200;8090\nS70;S200;8410\nS70;M30;8070\nS70;M30;8060\nS70;T40;8070\nCOM;CB20;8180\nS70;BAD;x"),
+        t(
+            "pru",
+            "S70;F050;8050\nS70;F100;8050\nS70;S200;8090\nS70;S200;8410\nS70;M30;8070\nS70;M30;8060\nS70;T40;8070\nCOM;CB20;8180\nS70;BAD;x\n\
+             S70;S250;8090\nS70;S290;8090\nS70;S300;8090\nS70;Z05;8120\nS70;Z10;8110\nS70;Z10;8120\nS70;SG1;8050\nS70;SG1;8130",
+        ),
         t("pri", "S70;B24;0;;8270;0;0;0;0;0;0;0;0;0;;0.0000"),
         t(
             "prt",
-            "S70;F050;Telaio ridotto;1;0;25;0\nS70;F100;Telaio 70;1;0;41,6;0\nS70;S200;Anta;1;0;41.6;0\nS70;M30;Montante;1;0;41,6;0\nS70;T40;Traverso;1;0;32;0",
+            "S70;F050;Telaio ridotto;1;0;25;0\nS70;F100;Telaio 70;1;0;41,6;0\nS70;S200;Anta;1;0;41.6;0\nS70;M30;Montante;1;0;41,6;0\nS70;T40;Traverso;1;0;32;0\n\
+             S70;S250;Anta portafinestra;1;0;41.6;0\nS70;S300;Anta porta;1;0;41.6;0\nS70;Z05;Zoccolo stretto;1;0;32;0\nS70;Z10;Zoccolo;1;0;41.6;0",
         ),
         // 4 and 5 mm: the common bead; 6 mm: the series' own; 20-24 mm: the common one again;
         // the 25 mm rebate holds glass slid in without a bead.
@@ -356,6 +368,11 @@ fn the_use_and_glazing_tables_set_a_series_up() {
     let d = &s.defaults;
     assert_eq!(d.frame, "F100", "F050 is first but its rebate has no beads");
     assert_eq!((d.sash.as_str(), d.mullion.as_str(), d.transom.as_str()), ("S200", "M30", ""));
+    // Doors: the leaf names a door (a French window's doesn't, and a double-action one comes
+    // last), the rail has the leaf's rebate,
+    // and the threshold wins over the frame use it also has.
+    assert_eq!((d.door.as_str(), d.bottom_rail.as_str(), d.threshold.as_str()), ("S300", "Z10", "SG1"));
+    assert_eq!((role("Z05"), role("Z10"), role("SG1")), (Role::BottomRail, Role::BottomRail, Role::Threshold));
     assert_eq!(d.colour, "GR", "the mill finish every imported price is for");
     assert_eq!(d.glass, "4_16_4", "the first priced glass a bead holds (8/20/8 is too thick)");
     let beads: Vec<(f64, f64, &str)> = s.beads.iter().map(|b| (b.min, b.max, b.profile.as_str())).collect();
@@ -368,7 +385,7 @@ fn the_use_and_glazing_tables_set_a_series_up() {
     let colours: Vec<&str> = cat.colours.iter().map(|c| c.code.as_str()).collect();
     assert_eq!(colours, ["9010", "GR"]);
     let r = &import.report;
-    assert_eq!((r.tables.roles, r.tables.defaults, r.tables.beads), (7, 1, 1));
+    assert_eq!((r.tables.roles, r.tables.defaults, r.tables.beads), (13, 1, 1));
     for table in ["profile uses: 1 row", "glazing: 1 row"] {
         assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
     }
@@ -461,8 +478,12 @@ fn kits_take_their_plain_piece_rows_and_attach_by_name() {
         kit_row("S70 1ANTA FIN EXTRA", 1, "H5", "3", "", None),
         kit_row("S70 1AR", 1, "H5", "1", "", None),
         kit_row("S70 VASISTAS", 1, "A1", "4", "", None),
-        // A door, a two-sash window, another series and a gasket-only kit: no rule.
-        kit_row("S70 PORTA 1ANTA", 1, "H5", "1", "", None),
+        // One-leaf doors: the inward door's kit wins over a shorter outward one's, and a
+        // double-action door's is not taken.
+        kit_row("S70 1A PORTA EST", 1, "H5", "3", "", None),
+        kit_row("S70 PORTA 1ANTA INTERNA", 1, "H5", "3", "", None),
+        kit_row("S70 1ANTA PORTA VENTOLA", 1, "H5", "2", "", None),
+        // A two-sash window, another series and a gasket-only kit: no rule.
         kit_row("S70 2ANTE", 1, "H5", "2", "", None),
         kit_row("S700 1ANTA", 1, "H5", "1", "", None),
         kit_row("S70 TEL01", 4, "G7", "1", "", None),
@@ -502,12 +523,20 @@ fn kits_take_their_plain_piece_rows_and_attach_by_name() {
     let two = &kit("S70 2ANTE FIN").unwrap().items;
     assert_eq!((two.len(), two[0].qty, two[0].width, two[0].height), (1, 1.0, 4.0, 6.0));
     let rules: Vec<(Applies, &str)> = cat.series("S70").unwrap().kits.iter().map(|r| (r.applies, r.accessory.as_str())).collect();
-    assert_eq!(rules, [(Applies::Casement, "S70 1ANTA FIN"), (Applies::TiltTurn, "S70 1AR"), (Applies::Hung, "S70 VASISTAS")]);
+    assert_eq!(
+        rules,
+        [
+            (Applies::Door, "S70 PORTA 1ANTA INTERNA"),
+            (Applies::Casement, "S70 1ANTA FIN"),
+            (Applies::TiltTurn, "S70 1AR"),
+            (Applies::Hung, "S70 VASISTAS"),
+        ]
+    );
     assert!(cat.series("S70").unwrap().kits.iter().all(|r| r.qty == Qty::Each { n: 1.0 }));
     let r = &import.report;
-    assert_eq!((r.tables.kits, r.tables.kit_rows_left_out, r.tables.kit_series), (11, 7, 1));
+    assert_eq!((r.tables.kits, r.tables.kit_rows_left_out, r.tables.kit_series), (13, 7, 1));
     assert!(r.skipped.iter().any(|s| s.starts_with("kits: 1 row")), "{:?}", r.skipped);
-    assert!(r.notes.iter().any(|n| n.contains("11 kits") && n.contains("in 1 series")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("13 kits") && n.contains("in 1 series")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
 

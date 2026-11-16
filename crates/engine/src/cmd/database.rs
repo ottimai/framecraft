@@ -36,7 +36,7 @@ pub struct Table {
     template: fn() -> Value,
 }
 
-const ROLES: &[&str] = &["frame", "sash", "mullion", "transom", "bead", "threshold", "other"];
+const ROLES: &[&str] = &["frame", "sash", "mullion", "transom", "bead", "threshold", "bottom_rail", "other"];
 const JOINTS: &[&str] = &["mitre", "long", "short"];
 const PHASES: &[&str] = &["cutting", "machining", "assembly", "installation"];
 
