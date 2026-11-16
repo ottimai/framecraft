@@ -284,10 +284,14 @@ fn is_builtin(c: &Arc<Catalog>) -> bool {
     Arc::ptr_eq(c, &crate::demo_catalog())
 }
 
-/// The scalar text of a field for the grid; lists and tables as a short summary.
-fn cell(v: Option<&Value>) -> Value {
+/// The scalar text of field `key` for the grid; lists and tables as a short summary.
+fn cell(key: &str, v: Option<&Value>) -> Value {
     match v {
         None | Some(Value::Null) => Value::String(String::new()),
+        // A colour's red, green and blue, each listed (`230, 230, 230`), not as a size range.
+        Some(Value::Array(a)) if key == "rgb" => {
+            Value::String(a.iter().map(|x| x.as_f64().map(|f| format!("{f}")).unwrap_or_default()).collect::<Vec<_>>().join(", "))
+        }
         Some(Value::Array(a)) if a.iter().all(|x| x.is_string()) => Value::String(a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")),
         // Sizes: the first and last, and how many (`800–1600 (5)`).
         Some(Value::Array(a)) if !a.is_empty() && a.iter().all(Value::is_number) => {
@@ -358,7 +362,7 @@ pub(crate) fn open(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
     } else {
         (None, records(&cat, cmd, table, None)?)
     };
-    let rows: Vec<Value> = list.iter().map(|r| Value::Array(table.columns.iter().map(|k| cell(r.get(*k))).collect())).collect();
+    let rows: Vec<Value> = list.iter().map(|r| Value::Array(table.columns.iter().map(|k| cell(k, r.get(*k))).collect())).collect();
     // A series' profiles are a table of their own.
     let records: Vec<Value> = list
         .iter()

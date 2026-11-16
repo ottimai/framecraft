@@ -330,7 +330,7 @@ pub fn column(name: &str) -> String {
         "min_area_m2" => tr("Minimum area (m²)"),
         "treatment" => tr("Surface treatment"),
         "rgb" => tr("Colour (RGB)"),
-        "items" => tr("Items"),
+        "items" => tr("Kit items"),
         "waste_pct" => tr("Waste %"),
         "general_pct" => tr("General expenses %"),
         "profit_pct" => tr("Profit %"),
