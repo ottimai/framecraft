@@ -298,7 +298,8 @@ fn cell(key: &str, v: Option<&Value>) -> Value {
             let n = |x: Option<&Value>| x.and_then(Value::as_f64).map(|f| format!("{f}")).unwrap_or_default();
             Value::String(if a.len() == 1 { n(a.first()) } else { format!("{}–{} ({})", n(a.first()), n(a.last()), a.len()) })
         }
-        Some(Value::Array(a)) => Value::String(format!("[{}]", a.len())),
+        // Records (a kit's items, a series' bead rules): how many.
+        Some(Value::Array(a)) => Value::from(a.len()),
         Some(Value::Object(_)) => Value::String("{…}".into()),
         Some(v) => v.clone(),
     }

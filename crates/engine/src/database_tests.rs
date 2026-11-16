@@ -40,6 +40,8 @@ fn every_menu_table_opens_with_its_columns() {
     let c = ex(&mut s, "database.colours", json!({}));
     let rgb = c["columns"].as_array().unwrap().iter().position(|k| k == "rgb").unwrap();
     assert!(c["rows"].as_array().unwrap().iter().any(|r| r[rgb] == "244, 244, 236"), "a colour's red, green and blue, not a size range");
+    let k = ex(&mut s, "database.kits", json!({}));
+    assert_eq!(k["rows"][0][2], 2, "a kit's items: how many");
 }
 
 #[test]
@@ -235,4 +237,23 @@ fn a_price_list_needs_sizes_a_position_and_an_editable_catalog() {
         assert!(s.execute("catalog.createPriceList", &p).is_err(), "{p}");
     }
     assert!(s.catalog("mine").unwrap().price_lists.is_empty());
+}
+
+/// An edit refused because it names a record that isn't there reads in Italian whole, kind
+/// included, for every kind of record the catalog can say is missing.
+#[test]
+fn a_missing_record_reads_in_italian_for_every_kind() {
+    let source = include_str!("../../catalog/src/lib.rs");
+    let kinds: Vec<&str> = source.split("kind: \"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+    assert!(kinds.len() >= 10, "{kinds:?}");
+    for kind in kinds {
+        let en = framecraft_catalog::CatalogError::Missing { kind, code: "C1".into() }.to_string();
+        let it = framecraft_i18n::message_in(framecraft_i18n::Lang::It, &en);
+        assert!(it.ends_with(" `C1` non è nel catalogo") && !it.starts_with(kind), "{kind}: {it}");
+    }
+    let mut s = copy();
+    // The window shows a refused edit's reason, translated (`ui-egui::errors`).
+    let e = s.execute("catalog.addRecord", &json!({"catalog": "mine", "table": "glass_thermal", "record": {"code": "NONE", "ug": 1.1}})).unwrap_err();
+    let crate::EngineError::BadParams { msg, .. } = e else { panic!("{e}") };
+    assert_eq!(framecraft_i18n::message_in(framecraft_i18n::Lang::It, &msg), "il vetro o pannello `NONE` non è nel catalogo");
 }

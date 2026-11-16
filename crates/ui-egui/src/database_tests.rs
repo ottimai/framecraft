@@ -227,3 +227,65 @@ fn a_profile_shows_its_section_drawing() {
     // A single point repeated: a degenerate box still gets a finite scale.
     assert!(section_fit(&[vec![[5.0, 5.0], [5.0, 5.0]]], [240.0, 150.0]).is_some_and(|f| f.0.is_finite()));
 }
+
+/// List fields read as text a fabricator types, a value per `;` and a row per line, in Italian
+/// too (decimal commas), and save back as the same record; a line that doesn't read says which.
+#[test]
+fn list_fields_are_written_as_text_not_json() {
+    framecraft_i18n::scoped(framecraft_i18n::Lang::It, || {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.run("catalog.duplicate", json!({"new_id": "mine"})).unwrap();
+        set(&mut app, &json!({"table": "kits", "catalog": "mine"})).unwrap();
+        let v = view(&mut app).unwrap();
+        let code = v["records"][0]["code"].as_str().unwrap().to_string();
+        set(&mut app, &json!({"record": code})).unwrap();
+        let items = |app: &FrameApp| app.database.editor.as_ref().unwrap().fields.iter().find(|f| f.name == "items").unwrap().clone();
+        assert_eq!(items(&app).kind, FieldKind::List(SHAPES[7].1));
+        assert_eq!(items(&app).value, "A-TTG; 1\nA-HDL; 1");
+        frame(&mut app, &ctx);
+        set(&mut app, &json!({"fields": {"items": "A-TTG; 2,5\n\n  A-HDL ; 1  \n"}, "press": "save"})).unwrap();
+        frame(&mut app, &ctx);
+        assert!(app.database.error.is_none(), "{:?}", app.database.error);
+        let v = view(&mut app).unwrap();
+        assert_eq!(v["records"][0]["items"], json!([{"accessory": "A-TTG", "qty": 2.5}, {"accessory": "A-HDL", "qty": 1.0}]));
+        // A line without its quantity, or a quantity that isn't a number: refused, saying where.
+        let mut ed = app.database.editor.clone().unwrap();
+        for (text, says) in [("A-TTG; 1\nA-HDL", "riga 2: scrivi Accessorio; Quantità"), ("A-TTG; uno", "`uno` non è un numero"), ("; 1", "riga 1")]
+        {
+            ed.fields.iter_mut().find(|f| f.name == "items").unwrap().value = text.into();
+            let e = record_of(&ed).unwrap_err();
+            assert!(e.contains(says), "{text}: {e}");
+        }
+        // The other shapes, each read back as written.
+        let series = table("series").unwrap();
+        let s = &app.session.execute("database.series", &json!({"catalog": "mine"})).unwrap()["records"][0];
+        let ed = editor(series, s["code"].as_str().map(str::to_string), s);
+        let kind = |name: &str| ed.fields.iter().find(|f| f.name == name).map(|f| (f.kind.clone(), f.value.clone()));
+        assert!(matches!(kind("defaults"), Some((FieldKind::List(Shape::Pairs), t)) if t.contains("frame = ")));
+        assert!(matches!(kind("sash_min"), Some((FieldKind::List(Shape::Numbers), _))));
+        // A kit rule's quantity is a choice of formulas: still JSON.
+        assert!(matches!(kind("kits"), Some((FieldKind::Json, _))));
+        let back = record_of(&ed).unwrap();
+        for k in ["defaults", "sash_min", "sash_max", "beads"] {
+            assert_eq!(back.get(k), s.get(k), "{k}");
+        }
+        let colour = &app.session.execute("database.colours", &json!({"catalog": "mine"})).unwrap()["records"][0];
+        let ed = editor(table("colours").unwrap(), None, colour);
+        assert_eq!(ed.fields.iter().find(|f| f.name == "rgb").map(|f| f.kind.clone()), Some(FieldKind::List(Shape::Whole)));
+        assert_eq!(record_of(&ed).unwrap()["rgb"], colour["rgb"]);
+        for (shape, text, json) in [
+            (Shape::Numbers, "1000; 1.200,5", json!([1000.0, 1200.5])),
+            (Shape::Codes, "L-CUT;L-ASM; ", json!(["L-CUT", "L-ASM"])),
+            (Shape::Grid, "1; 2\n3; 4", json!([[1.0, 2.0], [3.0, 4.0]])),
+            (Shape::Numbers, "", json!([])),
+            (Shape::Whole, "230; 230;230", json!([230, 230, 230])),
+        ] {
+            assert_eq!(list_value(shape, "x", text).unwrap(), json, "{text}");
+            assert_eq!(list_text(shape, &json).map(|t| list_value(shape, "x", &t).unwrap()), Some(json));
+        }
+        assert!(list_value(Shape::Pairs, "defaults", "frame").is_err());
+        assert!(list_value(Shape::Grid, "prices", "1; x").is_err());
+        assert!(list_value(Shape::Whole, "rgb", "230,5").is_err());
+    });
+}

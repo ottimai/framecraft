@@ -168,7 +168,8 @@ pub fn message(text: &str) -> String {
 /// `{name}` placeholders it was made from (the one with most fixed text, when several fit),
 /// translated, with the values put back. A value named `why`, `name` or `what` is itself
 /// translated the same way, so "position P1: light 0: the series has no …" translates at every
-/// level. Text that fits no key shows as written.
+/// level. A value named `kind` (a kind of catalog record) is looked up as `kind: <value>`. Text
+/// that fits no key shows as written.
 pub fn message_in(lang: Lang, text: &str) -> String {
     message_depth(lang, text, 0)
 }
@@ -197,7 +198,12 @@ fn message_depth(lang: Lang, text: &str, depth: u8) -> String {
     let owned: Vec<(&str, String)> = values
         .into_iter()
         .map(|(name, v)| {
-            let v = if matches!(name, "why" | "name" | "what") && depth < 4 { message_depth(lang, v, depth + 1) } else { v.to_string() };
+            let v = match name {
+                "why" | "name" | "what" if depth < 4 => message_depth(lang, v, depth + 1),
+                // A kind of catalog record, with its article where the language has one.
+                "kind" => lookup(lang, &format!("kind: {v}")).map_or_else(|| v.to_string(), str::to_string),
+                _ => v.to_string(),
+            };
             (name, v)
         })
         .collect();

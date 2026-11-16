@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~27–52 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.p: colour prices from `.fpz` finish and colour-group tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.r: Database list fields as text) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -82,6 +82,11 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-16** · M1.r: the Database window's list fields read as text, not JSON: a kit's items
+  and a series' bead rules one per line (`A-TTG; 1`), sizes, codes and colours with `;` between
+  values, a price grid a row per line and a series' default profiles as `frame = …`. A record
+  the catalog lacks reads whole in Italian ("il vetro o pannello `X` non è nel catalogo"). In
+  the VM, every table took an added, changed and deleted record through its form in Italian.
 - **2026-11-16** · M1.p: the `.fpz` import prices finishes. Each finish and colour group gets a
   price per kg over the mill finish: the median of (finish price − mill price) / kg per metre over
   the profiles priced both ways. A colour group becomes a surface treatment and its colours are
@@ -156,6 +161,7 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Revision history
 
+- 2026-11-16: M1.r, Database list fields as text; grades unchanged.
 - 2026-11-16: M1.p, `.fpz` colour prices; supplier data 41%, ready ~31%, gap 1 11–24 h, alpha 27–52 h.
 - 2026-11-16: M1.o, `.fpz` kits; supplier data 38%, ready ~31%, gap 1 13–27 h, alpha 29–55 h.
 - 2026-11-16: M1.n, series defaults and beads from `.fpz`; supplier data 35%, ready ~30%, gap 1 15–30 h, alpha 31–58 h.

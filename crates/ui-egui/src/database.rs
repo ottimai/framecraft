@@ -64,9 +64,153 @@ pub enum FieldKind {
     Text,
     Number,
     Switch,
-    /// A list or a table, typed as JSON.
+    /// A list or a table written as text (`Shape`).
+    List(Shape),
+    /// Anything else structured (a cross-section, a kit rule's quantity), typed as JSON.
     Json,
     Choice(&'static [&'static str]),
+}
+
+/// How a list field is written in the form: `;` between values, since `,` is a decimal comma in
+/// some languages, and a line per row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shape {
+    /// Numbers (`1000; 1200,5`).
+    Numbers,
+    /// Whole numbers (a colour's `230; 230; 230`).
+    Whole,
+    /// Codes (`L-CUT; L-ASM`).
+    Codes,
+    /// Records, one per line, their fields in this order; `true` marks a number.
+    Rows(&'static [(&'static str, bool)]),
+    /// Rows of numbers, one per line (a price list's prices, a row per height).
+    Grid,
+    /// `name = text`, one per line (a series' default profiles).
+    Pairs,
+}
+
+/// The list fields of the tables and how each is written.
+const SHAPES: &[(&str, Shape)] = &[
+    ("rgb", Shape::Whole),
+    ("sash_min", Shape::Numbers),
+    ("sash_max", Shape::Numbers),
+    ("widths", Shape::Numbers),
+    ("heights", Shape::Numbers),
+    ("labour", Shape::Codes),
+    ("expenses", Shape::Codes),
+    ("items", Shape::Rows(&[("accessory", false), ("qty", true)])),
+    ("beads", Shape::Rows(&[("profile", false), ("min", true), ("max", true)])),
+    ("prices", Shape::Grid),
+    ("defaults", Shape::Pairs),
+];
+
+/// The most lines or values a list field reads.
+const MAX_LIST: usize = 10_000;
+
+/// `v` written as `shape`; `None` when it doesn't have that shape (it is then typed as JSON).
+fn list_text(shape: Shape, v: &Value) -> Option<String> {
+    let join = |a: &[Value], f: &dyn Fn(&Value) -> Option<String>| a.iter().map(f).collect::<Option<Vec<String>>>().map(|t| t.join("; "));
+    let num = |x: &Value| x.as_f64().map(number);
+    let code = |x: &Value| x.as_str().map(str::to_string);
+    match shape {
+        Shape::Numbers => join(v.as_array()?, &num),
+        Shape::Whole => join(v.as_array()?, &|x: &Value| x.as_i64().map(|i| i.to_string())),
+        Shape::Codes => join(v.as_array()?, &code),
+        Shape::Grid => v.as_array()?.iter().map(|r| join(r.as_array()?, &num)).collect::<Option<Vec<_>>>().map(|l| l.join("\n")),
+        Shape::Rows(keys) => v
+            .as_array()?
+            .iter()
+            .map(|r| {
+                let o = r.as_object()?;
+                if o.keys().any(|k| keys.iter().all(|(key, _)| key != k)) {
+                    return None;
+                }
+                let cells: Option<Vec<String>> = keys
+                    .iter()
+                    .map(|(k, n)| if *n { o.get(*k).map_or(Some(String::new()), num) } else { Some(o.get(*k).and_then(code).unwrap_or_default()) })
+                    .collect();
+                cells.map(|c| c.join("; "))
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|l| l.join("\n")),
+        Shape::Pairs => v.as_object()?.iter().map(|(k, x)| Some(format!("{k} = {}", x.as_str()?))).collect::<Option<Vec<_>>>().map(|l| l.join("\n")),
+    }
+}
+
+/// The JSON `text` written as `shape` stands for; an error says what doesn't read.
+fn list_value(shape: Shape, name: &str, text: &str) -> Result<Value, String> {
+    let field = column(name);
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).take(MAX_LIST).collect();
+    let split = |t: &str| -> Vec<String> { t.split(';').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).take(MAX_LIST).collect() };
+    let nums = |t: &str| -> Result<Vec<Value>, String> {
+        split(t)
+            .iter()
+            .map(|x| {
+                fmt::parse_num(x).map(Value::from).ok_or_else(|| trf("`{field}`: `{value}` is not a number", &[("field", &field), ("value", x)]))
+            })
+            .collect()
+    };
+    Ok(match shape {
+        Shape::Numbers => Value::Array(nums(&lines.join(";"))?),
+        Shape::Whole => Value::Array(
+            split(&lines.join(";"))
+                .iter()
+                .map(|x| {
+                    x.parse::<i64>()
+                        .map(Value::from)
+                        .map_err(|_| trf("`{field}`: `{value}` is not a whole number", &[("field", &field), ("value", x)]))
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+        Shape::Codes => Value::Array(split(&lines.join(";")).into_iter().map(Value::String).collect()),
+        Shape::Grid => Value::Array(lines.iter().map(|l| nums(l).map(Value::Array)).collect::<Result<_, _>>()?),
+        Shape::Rows(keys) => {
+            let heads: Vec<String> = keys.iter().map(|(k, _)| column(k)).collect();
+            let mut rows = Vec::new();
+            for (i, line) in lines.iter().enumerate() {
+                let cells: Vec<&str> = line.split(';').map(str::trim).collect();
+                if cells.len() != keys.len() || cells.first().is_some_and(|c| c.is_empty()) {
+                    let n = i + 1;
+                    return Err(trf("`{field}` line {n}: write {columns}", &[("field", &field), ("n", &n), ("columns", &heads.join("; "))]));
+                }
+                let mut o = Map::new();
+                for ((k, numeric), cell) in keys.iter().zip(cells) {
+                    let v = if *numeric {
+                        Value::from(
+                            fmt::parse_num(cell)
+                                .ok_or_else(|| trf("`{field}`: `{value}` is not a number", &[("field", &field), ("value", &cell)]))?,
+                        )
+                    } else {
+                        Value::String(cell.to_string())
+                    };
+                    o.insert((*k).to_string(), v);
+                }
+                rows.push(Value::Object(o));
+            }
+            Value::Array(rows)
+        }
+        Shape::Pairs => {
+            let mut o = Map::new();
+            for line in lines {
+                let (k, v) = line.split_once('=').ok_or_else(|| trf("`{field}`: write one `name = value` per line", &[("field", &field)]))?;
+                o.insert(k.trim().to_string(), Value::String(v.trim().to_string()));
+            }
+            Value::Object(o)
+        }
+    })
+}
+
+/// What to write in a list field, shown while it is empty and on hover.
+fn list_hint(shape: Shape) -> String {
+    match shape {
+        Shape::Numbers | Shape::Whole | Shape::Codes => tr("values separated by ;").to_string(),
+        Shape::Grid => tr("one row per line, values separated by ;").to_string(),
+        Shape::Rows(keys) => {
+            let heads: Vec<String> = keys.iter().map(|(k, _)| column(k)).collect();
+            trf("one per line: {columns}", &[("columns", &heads.join("; "))])
+        }
+        Shape::Pairs => tr("one `name = value` per line").to_string(),
+    }
 }
 
 impl DatabaseWindow {
@@ -266,7 +410,13 @@ pub fn editor(table: &Table, code: Option<String>, record: &Value) -> Editor {
                 (Some(c), v) => (FieldKind::Choice(c), v.and_then(Value::as_str).unwrap_or_default().to_string()),
                 (None, Some(Value::Number(n))) => (FieldKind::Number, n.as_f64().map(number).unwrap_or_default()),
                 (None, Some(Value::Bool(b))) => (FieldKind::Switch, b.to_string()),
-                (None, Some(Value::Array(_) | Value::Object(_))) => (FieldKind::Json, v.map(Value::to_string).unwrap_or_default()),
+                (None, Some(x @ (Value::Array(_) | Value::Object(_)))) => {
+                    let shape = SHAPES.iter().find(|(k, _)| *k == name).map(|(_, s)| *s);
+                    match shape.and_then(|s| Some((s, list_text(s, x)?))) {
+                        Some((s, text)) => (FieldKind::List(s), text),
+                        None => (FieldKind::Json, x.to_string()),
+                    }
+                }
                 (None, Some(Value::String(s))) => (FieldKind::Text, s.clone()),
                 (None, _) => (FieldKind::Text, String::new()),
             };
@@ -285,6 +435,7 @@ pub fn record_of(ed: &Editor) -> Result<Map<String, Value>, String> {
                 Value::from(fmt::parse_num(&f.value).ok_or_else(|| trf("`{field}` must be a number", &[("field", &column(&f.name))]))?)
             }
             FieldKind::Switch => Value::Bool(f.value == "true"),
+            FieldKind::List(shape) => list_value(shape, &f.name, &f.value)?,
             FieldKind::Json => {
                 serde_json::from_str(&f.value).map_err(|_| trf("`{field}` is not valid: write it as JSON", &[("field", &column(&f.name))]))?
             }
@@ -363,6 +514,11 @@ pub fn column(name: &str) -> String {
         "customer" => tr("Customer"),
         "source" => tr("Priced from"),
         "prices" => tr("Prices"),
+        "accessory" => tr("Accessory"),
+        "qty" => tr("Quantity"),
+        "profile" => tr("Profile"),
+        "min" => tr("Glass from (mm)"),
+        "max" => tr("Glass to (mm)"),
         other => return other.replace('_', " "),
     };
     shown.to_string()
@@ -784,7 +940,13 @@ pub type PriceGrid = (Vec<f64>, Vec<f64>, Vec<Vec<f64>>);
 
 /// The sizes and prices of a price list being looked at: widths across, heights down.
 pub fn price_rows(ed: &Editor) -> Option<PriceGrid> {
-    let get = |name: &str| ed.fields.iter().find(|f| f.name == name).and_then(|f| serde_json::from_str::<Value>(&f.value).ok());
+    let get = |name: &str| {
+        let f = ed.fields.iter().find(|f| f.name == name)?;
+        match f.kind {
+            FieldKind::List(shape) => list_value(shape, name, &f.value).ok(),
+            _ => serde_json::from_str::<Value>(&f.value).ok(),
+        }
+    };
     let nums = |v: &Value| v.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<f64>>());
     let widths = nums(&get("widths")?)?;
     let heights = nums(&get("heights")?)?;
@@ -823,6 +985,21 @@ fn price_grid(ui: &mut egui::Ui, ed: &Editor) {
 fn field(ui: &mut egui::Ui, f: &mut EditField) {
     const WIDTH: f32 = 220.0;
     match f.kind {
+        FieldKind::List(shape) if matches!(shape, Shape::Rows(_) | Shape::Grid | Shape::Pairs) => {
+            let lines = f.value.lines().count().clamp(2, 8);
+            let hint = list_hint(shape);
+            ui.add_sized(
+                [WIDTH, ui.spacing().interact_size.y * lines as f32],
+                TextEdit::multiline(&mut f.value).id_salt(("database-field", f.name.as_str())).hint_text(hint.as_str()),
+            )
+            .on_hover_text(hint);
+        }
+        FieldKind::List(shape) => {
+            let h = ui.spacing().interact_size.y;
+            let hint = list_hint(shape);
+            ui.add_sized([WIDTH, h], TextEdit::singleline(&mut f.value).id_salt(("database-field", f.name.as_str())).hint_text(hint.as_str()))
+                .on_hover_text(hint);
+        }
         FieldKind::Text | FieldKind::Number | FieldKind::Json => {
             // Sized, not just a desired width: a grid cell would squeeze it to the last frame's.
             let h = ui.spacing().interact_size.y;
