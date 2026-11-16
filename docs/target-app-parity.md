@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.o: accessory kits from `.fpz` kit tables) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.p: colour prices from `.fpz` finish and colour-group tables) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -13,8 +13,8 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Menu/command breadth | **40.5%** (53 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-15) |
 | Feature breadth (does each feature exist, weighted) | **~35%** | estimated from the area table below |
 | Ready for real work | **~31%** | estimated (dimension table below) |
-| Remaining to alpha | **~29–55 h** one agent | estimated |
-| Remaining to full parity | **~298–592 h** one agent | estimated |
+| Remaining to alpha | **~27–52 h** one agent | estimated |
+| Remaining to full parity | **~296–589 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data and doors | |
 
 ## What was measured, and how
@@ -66,14 +66,14 @@ Weighted: 6.75 + 5 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **34.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 28% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 38% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults, glazing beads and the plain rows of kits import, and an imported series calculates as it is; kit gaskets and colour prices do not |
+| Supplier data | 20% | 41% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults, glazing beads, the plain rows of kits and colour prices per kg import, and an imported series calculates as it is; kit gaskets do not |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 9.8 + 7.6 + 3 + 1.5 + 5 + 1.75 + 2.5 = **31.15, ~31%** after rounding down.
+Weighted: 9.8 + 8.2 + 3 + 1.5 + 5 + 1.75 + 2.5 = **31.75, ~31%** after rounding down.
 
 ## Alpha gate
 
@@ -121,6 +121,8 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-16: M1.p, finish and colour-group prices per kg from the `.fpz` tables. Supplier data 38 → 41%,
+  ready ~31%; gap 1 11–24 h, alpha 27–52 h, total 296–589 h.
 - 2026-11-16: M1.o, accessory kits from the `.fpz` kit table, attached by name. Supplier data 35 → 38%,
   ready ~31%; gap 1 13–27 h, alpha 29–55 h, total 298–592 h.
 - 2026-11-16: M1.n, profile roles, series defaults and glazing beads from the `.fpz` use and

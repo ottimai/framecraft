@@ -261,22 +261,24 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
     assert_eq!((g.thickness, g.kg_m2, g.price_m2), (6.0, 15.5, 0.0));
 
     let colours: Vec<(&str, &str)> = cat.colours.iter().map(|c| (c.code.as_str(), c.name.as_str())).collect();
-    assert_eq!(colours, [("9010", "Pure white"), ("ANOD", "ANOD")], "the first row of a code stays; no name: the code");
+    assert_eq!(colours, [("9010", "Pure white"), ("ANOD", "ANOD"), ("RAL 9010", "RAL 9010")], "the first row of a code stays; no name: the code");
+    // F100's coloured row: (14.50 − 12.25) / 1.25 kg/m over the mill price.
+    assert_eq!(cat.colour("RAL 9010").unwrap().price_kg, 1.8, "a priced finish becomes a colour");
 
     let r = &import.report;
-    assert_eq!((r.tables.priced_profiles, r.tables.accessories, r.tables.glass, r.tables.colours), (3, 4, 2, 2));
+    assert_eq!((r.tables.priced_profiles, r.tables.accessories, r.tables.glass, r.tables.colours), (3, 4, 2, 3));
     for table in ["profile prices: 2 rows", "accessories: 2 rows", "glass: 2 rows", "colours: 1 row "] {
         assert!(r.skipped.iter().any(|s| s.starts_with(table)), "{table} in {:?}", r.skipped);
     }
     assert_eq!(r.ignored.get(".ktl"), Some(&1));
-    assert!(r.notes.iter().any(|n| n.contains("prices for 3 of 4 profiles, 4 accessories, 2 glass types and 2 colours")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("prices for 3 of 4 profiles, 4 accessories, 2 glass types and 3 colours")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
 
 #[test]
 fn damaged_tables_never_panic() {
     let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
-    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit"] {
+    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit", "cls", "CCP"] {
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
         let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
         let import = import("acme.fpz", &z).unwrap();
@@ -446,4 +448,51 @@ fn without_use_tables_nothing_is_picked() {
     let s = import.catalog.series("S70").unwrap();
     assert!(s.defaults.frame.is_empty() && s.beads.is_empty());
     assert!(import.catalog.colours.iter().all(|c| c.code != "GR"));
+}
+
+#[test]
+fn finishes_and_colour_groups_are_priced_per_kg_over_the_mill_finish() {
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70", "DENS:1.0"])),
+        dxf("S70", "S70", "F200", section(70.0, 60.0, &["DESC:Telaio 90", "DENS:2.0"])),
+        dxf("S70", "S70", "F300", section(70.0, 60.0, &["DESC:Telaio 50", "DENS:1.0"])),
+        // Group A costs 2 a kg more than mill on both profiles; F300's mill row is spelled out.
+        // A colour code, a finish of its own and a finish cheaper than mill.
+        t(
+            "pro",
+            "S70;F100;10.00;GR;;0;;0\nS70;F100;12.00;ACME GROUP A;;0;;0\nS70;F200;20.00;GR;;0;;0\nS70;F200;24.00;ACME GROUP A;;0;;0\n\
+             S70;F300;7.00;MILL FINISH;;0;;0\nS70;F300;9.00;ACME GROUP A;;0;;0\n\
+             S70;F100;11.00;RAL9010;;0;;0\nS70;F100;15.00;WOOD OAK;;0;;0\nS70;F100;9.00;CHEAP;;0;;0",
+        ),
+        t("clr", "RAL9010;White;1;0;0;0\nRAL9016;Traffic white;1;0;0;0"),
+        // RAL9016 is in groups A and C (C has no prices); RAL7016 is not in the colour list; a
+        // thermal class row is not a colour group; one group row lacks its colour.
+        t(
+            "cls",
+            ";;RAL9016;5;ACME GROUP C;gid-c\n;;RAL9016;5;ACME GROUP A;gid-a\n;;RAL7016;5;ACME GROUP B;gid-b\n;;RAL9010;5;ACME GROUP B;gid-b\n\
+             ;S70;F100;2;THERMAL BREAK;gid-t\n;;;5;ACME GROUP A;gid-a",
+        ),
+        // Group B priced only per group: 3 a kg over mill. A row without a code.
+        t("CCP", "S70;F100;13,00;gid-b;;0;;0\nS70;;1;gid-b;;0;;0"),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let treatments: Vec<(&str, f64)> = cat.treatments.iter().map(|t| (t.code.as_str(), t.price_kg)).collect();
+    assert_eq!(treatments, [("ACME GROUP A", 2.0), ("ACME GROUP B", 3.0)]);
+    assert_eq!(cat.series("S70").unwrap().profile("F300").unwrap().price_m, 7.0, "MILL FINISH is the mill price");
+    let colour = |code: &str| cat.colour(code).unwrap();
+    assert_eq!((colour("RAL9016").treatment.as_str(), colour("RAL9016").name.as_str()), ("ACME GROUP A", "Traffic white"));
+    assert_eq!(colour("RAL7016").treatment, "ACME GROUP B");
+    assert_eq!((colour("RAL9010").price_kg, colour("RAL9010").treatment.as_str()), (1.0, ""), "its own price, not its group's");
+    assert_eq!(colour("WOOD OAK").price_kg, 5.0);
+    assert!(cat.colour("CHEAP").is_err() && cat.colour("ACME GROUP A").is_err());
+    assert_eq!(cat.colour_price_kg("RAL9016").unwrap(), 2.0);
+    let r = &import.report.tables;
+    assert_eq!((r.priced_finishes, r.unpriced_finishes, r.treatments, r.grouped_colours), (4, 1, 2, 2));
+    let skipped = &import.report.skipped;
+    assert!(skipped.iter().any(|s| s.starts_with("colour groups: 1 row")), "{skipped:?}");
+    assert!(skipped.iter().any(|s| s.starts_with("colour-group prices: 1 row")), "{skipped:?}");
+    assert!(import.report.notes.iter().any(|n| n.contains("4 finishes priced per kg")), "{:?}", import.report.notes);
+    cat.validate().unwrap();
 }

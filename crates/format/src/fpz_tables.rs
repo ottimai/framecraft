@@ -14,26 +14,29 @@
 //! - `.PRT`: the profile list: series; code; description; …; the glazing rebate (mm) in the sixth
 //!   field, which keys the glazing table.
 //! - `.kit`: accessory kits, read by the `kits` module.
+//! - `.cls` and `.CCP`: colour groups and profile prices per group, read by the `colours` module
+//!   with the `.pro` rows in other finishes.
 //! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
 //!   `series|code`; … (one row per thickness and rebate).
 //!
 //! What the uses, rebates and glazing rows make of a series is in the `setup` module.
 //!
-//! A table lists an item once per finish. The mill finish (`GR`, *grezzo*) is the base price, so
-//! its row wins; an item without one takes its first row. Fields that don't parse, prices outside
+//! A table lists an item once per finish. The mill finish (`GR`, *grezzo*, or `MILL FINISH`) is
+//! the base price, so its row wins; an item without one takes its first row. Fields that don't parse, prices outside
 //! the catalog's limits and glass without a usable thickness are skipped and reported.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{Accessory, Colour, Glass, Kit, Series, Unit};
+use framecraft_catalog::{Accessory, Colour, Glass, Kit, Series, Treatment, Unit};
 use framecraft_geom::limits;
 
+use super::colours::Finishes;
 use super::kits::{self, Kits};
 use super::setup::{self, Glazing, SetupCounts};
 use super::{ImportReport, clip};
 
-/// The mill finish: the base price of an item listed per finish.
-const MILL: &str = "GR";
+/// The names of the mill finish (*grezzo*), the base price of an item listed per finish.
+const MILL: [&str; 4] = ["GR", "GREZZO", "MILL", "MILL FINISH"];
 /// The thickest glass taken from a table (mm).
 const MAX_GLASS_MM: f64 = 200.0;
 /// The heaviest glass taken from a table (kg/m²).
@@ -44,7 +47,7 @@ const MAX_REBATE_MM: f64 = 1000.0;
 const MAX_USES: usize = 32;
 
 /// A value and whether it came from a mill-finish row.
-type Picked<T> = (bool, T);
+pub(super) type Picked<T> = (bool, T);
 
 /// What the tables hold, gathered over every table file in the archive.
 #[derive(Default)]
@@ -63,13 +66,14 @@ pub(super) struct Tables {
     rebates: BTreeMap<(String, String), f64>,
     glazing: Glazing,
     kits: Kits,
+    finishes: Finishes,
     /// Rows that didn't parse, by table.
     bad_rows: BTreeMap<&'static str, usize>,
 }
 
 /// A profile's price as a table gives it: per metre, else per kg.
 #[derive(Clone, Copy)]
-enum ProfilePrice {
+pub(super) enum ProfilePrice {
     Metre(f64),
     Kg(f64),
 }
@@ -92,6 +96,15 @@ pub struct TableCounts {
     pub kit_rows_left_out: usize,
     /// Series given kit rules by their kits' names.
     pub kit_series: usize,
+    /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
+    pub priced_finishes: usize,
+    /// Finishes listed with no usable price: no profile priced both ways, or a median below the
+    /// mill finish.
+    pub unpriced_finishes: usize,
+    /// Colour groups made surface treatments.
+    pub treatments: usize,
+    /// Colours made with one of them.
+    pub grouped_colours: usize,
 }
 
 /// What the tables add to a catalog.
@@ -100,6 +113,7 @@ pub(super) struct Added {
     pub glass: Vec<Glass>,
     pub colours: Vec<Colour>,
     pub kits: Vec<Kit>,
+    pub treatments: Vec<Treatment>,
     pub counts: TableCounts,
 }
 
@@ -110,6 +124,11 @@ pub(super) fn num(s: &str) -> Option<f64> {
         return None;
     }
     s.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// Whether `finish` names the mill finish.
+fn is_mill(finish: &str) -> bool {
+    MILL.iter().any(|m| finish.eq_ignore_ascii_case(m))
 }
 
 /// A price: a number from 0 up to the catalog's limit.
@@ -132,7 +151,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "cls" | "ccp")
     }
 
     /// Reads one table file.
@@ -154,6 +173,8 @@ impl Tables {
                 "prt" => self.rebate(field(0), field(1), field(5)),
                 "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
                 "kit" => self.kits.row(&f),
+                "cls" => self.finishes.class(&f),
+                "ccp" => self.finishes.group_price(&f),
                 _ => true,
             };
             if !ok {
@@ -166,6 +187,8 @@ impl Tables {
                     "prt" => "profile list",
                     "pns" => "glazing",
                     "kit" => "kits",
+                    "cls" => "colour groups",
+                    "ccp" => "colour-group prices",
                     _ => "colours",
                 };
                 *self.bad_rows.entry(table).or_default() += 1;
@@ -183,7 +206,10 @@ impl Tables {
             // Listed without a price: nothing to take.
             (false, false) => return true,
         };
-        let mill = finish.eq_ignore_ascii_case(MILL);
+        let mill = is_mill(finish);
+        if !mill {
+            self.finishes.price(finish, series, code, p);
+        }
         pick(&mut self.prices, (series.to_string(), code.to_string()), mill, p);
         pick(&mut self.by_code, code.to_string(), mill, p);
         true
@@ -202,7 +228,7 @@ impl Tables {
             unit: if matches!(unit, "2" | "4") { Unit::Metre } else { Unit::Piece },
             price: p,
         };
-        pick(&mut self.accessories, a.code.clone(), finish.eq_ignore_ascii_case(MILL), a);
+        pick(&mut self.accessories, a.code.clone(), is_mill(finish), a);
         true
     }
 
@@ -227,7 +253,7 @@ impl Tables {
 
     fn glass_price(&mut self, finish: &str, code: &str, value: &str) -> bool {
         let (Some(p), false) = (price(value), code.is_empty()) else { return false };
-        pick(&mut self.glass_prices, clip(code), finish.eq_ignore_ascii_case(MILL), p);
+        pick(&mut self.glass_prices, clip(code), is_mill(finish), p);
         true
     }
 
@@ -348,9 +374,10 @@ impl Tables {
         let kits = self.kits.build(&accessories);
         counts.kit_series = kits::attach(series, &kits);
         counts.kits = kits.len();
+        let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);
         counts.accessories = accessories.len();
         counts.glass = glass.len();
         counts.colours = colours.len();
-        Added { accessories, glass, colours, kits, counts }
+        Added { accessories, glass, colours, kits, treatments, counts }
     }
 }

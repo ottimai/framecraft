@@ -9,8 +9,8 @@
 //! code, description, a guessed [`Role`], its face and depth (from the drawing's extent), stock
 //! bar length, weight and the section drawing itself. The text tables in `Accessori/<maker>/`
 //! add profile prices, accessories, glass and colours (see the `tables` module), the profile
-//! roles, series defaults and glazing beads (the `setup` module) and accessory kits (the `kits`
-//! module). Everything else in the archive (node, structure and block
+//! roles, series defaults and glazing beads (the `setup` module), accessory kits (the `kits`
+//! module) and what each finish and colour group costs per kg (the `colours` module). Everything else in the archive (node, structure and block
 //! files, the other tables, `.ADD` files, the binary `SHAPES.DAT`) is counted in the
 //! [`ImportReport`] and left alone; nothing in an archive is ever run.
 //!
@@ -26,6 +26,8 @@ use framecraft_geom::{Joint, limits};
 
 use crate::{FormatError, dxf};
 
+#[path = "fpz_colours.rs"]
+mod colours;
 #[path = "fpz_kits.rs"]
 mod kits;
 #[path = "fpz_setup.rs"]
@@ -38,7 +40,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 6;
+pub const IMPORT_VERSION: u32 = 7;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -166,7 +168,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     }
     report.series = series.len();
     report.profiles = series.iter().map(|s| s.profiles.len()).sum();
-    let tables::Added { accessories, glass, colours, kits, counts } = tables.apply(&mut series, &mut report);
+    let tables::Added { accessories, glass, colours, kits, treatments, counts } = tables.apply(&mut series, &mut report);
     report.tables = counts;
     report.notes.push(format!(
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
@@ -180,6 +182,10 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         "From the archive's kit table: {} kits from their rows of accessories by the piece; {} rows with gaskets, profiles, formulas or size conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
         counts.kits, counts.kit_rows_left_out, counts.kit_series
     ));
+    report.notes.push(format!(
+        "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them.",
+        counts.priced_finishes, counts.unpriced_finishes, counts.treatments, counts.grouped_colours
+    ));
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
     );
@@ -190,7 +196,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     if id.is_empty() {
         id = "imported".into();
     }
-    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, kits, ..Catalog::default() };
+    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, kits, treatments, ..Catalog::default() };
     catalog.validate()?;
     Ok(Import { catalog, report })
 }
