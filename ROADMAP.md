@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~8–19 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.x: optional fittings per item) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.y: kit rules checked against the kits' descriptions) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -81,6 +81,13 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-26** · M1.y: kit rules checked against the kits' descriptions. The `.fpz` import no
+  longer takes a sliding window's kit by its description (`scorrevole`, `alzante`, `1 binario`), a
+  kit for a sash's sizing errors, a handle's kit or one named after a longer series code
+  (`DSLIDE_PA80 1 ANTA` for `DSLIDE`), and a kit named like a casement's but described as a door's
+  is the door's. Over the 90 public archives 596 series get kit rules (707): the 111 that lost them
+  are five sliding series across the archives' versions (`DASTB65`, `DSLIDE`, `SL1300TT`,
+  `SL1600TT`, `SLTB65`), each kit checked by hand, and door rules went from 343 to 389.
 - **2026-11-26** · M1.x: optional fittings per item. An item picks the alternatives of its kits'
   choice groups (`position.pickKit`, read with `position.kitChoices`) in the Optional fittings
   section of Properties; a stale pick is warned about and its group takes the defaults. The Demo 70

@@ -57,7 +57,12 @@
 //! for a side-hung casement, a tilt-turn, a hopper sash and a one-leaf door: the shortest kit name
 //! with the series' code and that one-sash window, once per sash of that kind. An inward door's
 //! kit comes before an outward one's (`EST`), and a double-action door's (`VENTOLA`) and a French
-//! window's (`PF`) are not taken.
+//! window's (`PF`) are not taken. Nor is a sliding window's kit, by its name or by its description
+//! (`… scorrevole …`, `alzante`, `1 binario`), a kit that handles a sash's sizing errors
+//! (`ERRORI`), a handle's kit (`MARTELLINA 1A IN`), or a kit named after another series whose code
+//! starts with this one's (`DSLIDE_PA80 1 ANTA` is not series `DSLIDE`'s). A kit named like a
+//! casement's but described as a door's (`Porta 1 anta…`) is the door's, and one described as a
+//! tilt-turn's (`1 anta ribalta`) is neither.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -466,6 +471,12 @@ fn after_series(kit: &str, series: &str) -> Option<Vec<String>> {
 /// to an inward one's.
 fn window(words: &[String]) -> Option<(Applies, u8)> {
     let has = |w: &str| words.iter().any(|x| x == w);
+    // A kit that only handles a sash's sizing errors carries no hardware for it, and one named
+    // for a handle first (`MARTELLINA 1A IN`) is that handle's.
+    let handle = words.first().is_some_and(|w| ["MARTELL", "MANIGLI", "CREMONES", "POMELL"].iter().any(|h| w.starts_with(h)));
+    if has("ERRORI") || has("ERRORE") || handle {
+        return None;
+    }
     let pair = |a: &str, b: &str| words.windows(2).any(|p| matches!(p, [x, y] if x == a && y == b));
     if words.iter().any(|w| w.starts_with("VASISTAS")) {
         return Some((Applies::Hung, 0));
@@ -489,14 +500,46 @@ fn window(words: &[String]) -> Option<(Applies, u8)> {
     (one && !other).then_some((Applies::Casement, 0))
 }
 
+/// A description's words, upper case.
+fn words(description: &str) -> Vec<String> {
+    description.to_uppercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// Whether a kit's description says it is for a sliding window (`1 anta scorrevole`, `alzante`,
+/// `1 binario`, `slide`).
+fn sliding(description: &str) -> bool {
+    words(description).iter().any(|w| ["SCORREVOL", "ALZANT", "BINARI"].iter().any(|s| w.starts_with(s)) || w == "SLIDE" || w == "SLIDING")
+}
+
+/// What a kit's description changes in the window its name gives: a door's kit named like a
+/// casement's (`Porta 1 anta…`, `1 anta porta interna`) is the door's, an outward one
+/// (`apertura esterna`) after an inward; one described as a tilt-turn's (`1 anta ribalta`) is
+/// neither.
+fn described(applies: Applies, rank: u8, description: &str) -> Option<(Applies, u8)> {
+    if applies != Applies::Casement {
+        return Some((applies, rank));
+    }
+    let w = words(description);
+    let at = |i: usize| w.get(i).map(String::as_str);
+    let door = (0..w.len()).any(|i| matches!(at(i), Some("PORTA" | "PORTE" | "PORTONCINO")) && !matches!(at(i + 1), Some("FINESTRA" | "FINESTRE")));
+    if door {
+        return Some((Applies::Door, u8::from(w.iter().any(|x| x == "ESTERNA"))));
+    }
+    (!w.iter().any(|x| x.starts_with("RIBALT"))).then_some((applies, rank))
+}
+
 /// Adds a kit rule per one-sash window a series' kits are named for; returns how many series got
 /// one.
 pub(super) fn attach(series: &mut [Series], kits: &[Kit]) -> usize {
+    let codes: Vec<String> = series.iter().map(|s| s.code.clone()).collect();
     let mut n = 0;
     for s in series.iter_mut() {
+        // A kit named after a longer series code that starts with this one's is that series'.
+        let other = |kit: &str| codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some());
         let mut best: Vec<(Applies, u8, &str)> = Vec::new();
-        for k in kits {
-            let Some((applies, rank)) = after_series(&k.code, &s.code).and_then(|w| window(&w)) else { continue };
+        for k in kits.iter().filter(|k| !sliding(&k.description) && !other(&k.code)) {
+            let named = after_series(&k.code, &s.code).and_then(|w| window(&w));
+            let Some((applies, rank)) = named.and_then(|(a, r)| described(a, r, &k.description)) else { continue };
             match best.iter_mut().find(|(a, ..)| *a == applies) {
                 Some((_, r, slot)) if (rank, k.code.len(), k.code.as_str()) < (*r, slot.len(), *slot) => (*r, *slot) = (rank, &k.code),
                 Some(_) => {}

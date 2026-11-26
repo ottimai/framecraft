@@ -64,8 +64,11 @@ counted. A row can also be one of a choice group's alternatives (the 7.0 manual'
 and fittings: a handle in one of two finishes, corner cleats or a welded corner). The groups are
 listed in `.kgo` with how many to pick (exactly one, one or none, or any), and a window takes the
 alternatives the archive picks by default; of a group of exactly one with none picked, the first
-that fits the window's size. Each series gets a kit rule for its one-sash casement, tilt-turn and hopper window, matched by the kits' names
-(archives don't say which kit a window takes; sliding kits are not taken for a casement). The profile prices in other finishes (`.pro`) and per
+that fits the window's size. Each series gets a kit rule for its one-sash casement, tilt-turn and hopper window and its one-leaf
+door, matched by the kits' names and checked against their descriptions (archives don't say which
+kit a window takes): a sliding window's kit, one for a sash's sizing errors, a handle's and one
+named after a longer series code are not taken, and one named like a casement's but described as a
+door's is the door's. The profile prices in other finishes (`.pro`) and per
 colour group (`.CCP`, with the groups in `.cls`) give each finish a price per kg over the mill
 finish, the median over the profiles priced both ways: a colour group becomes a surface treatment
 its colours are made with, and a finish named like a colour prices it. Profiles without a weight
@@ -100,8 +103,8 @@ the rest lack a frame or sash in the use tables or a glazing table. Checked in t
 imported aluminium series with nothing entered by hand: a new 1200 × 1400 mm two-light window
 (one fixed light, one casement) took the picked frame, sash, mullion, beads, colour and glass and
 calculated from the archive's own profile and glass prices. On the 90 archives the import reads
-today, 49,858 kits import (47,272 before sized rows were read) and 707 series get kit rules
-(684). 149,916 of their 499,156 items hang on the window's size: 138,543 on conditions (92,894 on
+today, 49,858 kits import (47,272 before sized rows were read) and 596 series get kit rules (707
+before sliding, sizing-error, handle and other series' kits were left out; 389 of them a door's). 149,916 of their 499,156 items hang on the window's size: 138,543 on conditions (92,894 on
 the height, 29,938 on the width, 11,763 on the first sash's width) and 11,377 counted by
 distance. 12,028 kits have choice groups, 20,964 in all (5,639 of exactly one, 8,613 of one or
 none, 6,712 of any) with 72,171 alternatives, 15,878 picked by default; before they were read

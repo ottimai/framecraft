@@ -805,6 +805,51 @@ fn kits_take_their_plain_piece_rows_and_attach_by_name() {
 }
 
 #[test]
+fn kit_rules_skip_sliding_error_and_other_series_kits() {
+    use framecraft_catalog::Applies;
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let desc = |text: &'static str| Some((2, text));
+    let kits = [
+        // Sliding windows' kits, by their description only, a handle's kit and one described as a
+        // tilt-turn's lose to a longer casement kit.
+        kit_row("S70 1A", 1, "H5", "1", "", desc("1 anta scorrevole su 1 binario")),
+        kit_row("S70 1A 1B", 1, "H5", "1", "", desc("Accessori base per telaio 1 anta 1 binario")),
+        kit_row("S70 MARTELLINA 1A", 1, "H5", "1", "", desc("Martellina interna")),
+        kit_row("S70 A-R 1 A", 1, "H5", "1", "", desc("Kit base per 1 anta ribalta")),
+        kit_row("S70 1ANTA FIN", 1, "H5", "1", "", desc("1 anta a battente")),
+        kit_row("S70 1ANTA PORTA", 1, "H5", "1", "", desc("Porta alzante")),
+        // A door's kit named like a casement's is the door's; a French window's (`Porta finestra`) isn't.
+        kit_row("S70 1ANTA BATTENTE", 1, "H5", "1", "", desc("1 anta porta interna a battente")),
+        kit_row("S70 1A PF", 1, "H5", "1", "", desc("Porta finestra 1 anta")),
+        // A kit for a sash's sizing errors is no hopper's hardware.
+        kit_row("S70 VASISTAS ERRORI", 1, "H5", "1", "", desc("Kit per gestione errori dimensionamento anta")),
+        kit_row("S70 VASISTAS MARTELLINA", 1, "H5", "1", "", None),
+        // Named after series S70_X, so not series S70's; an outward door's kit named like a
+        // casement's is S70_X's door.
+        kit_row("S70_X 1AR", 1, "H5", "1", "", None),
+        kit_row("S70_X P 1AE", 1, "H5", "1", "", desc("Porta 1 anta apertura esterna")),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        dxf("S70_X", "S70_X", "F200", section(70.0, 60.0, &["DESC:Telaio 70 X"])),
+        t("fit", "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;"),
+        t("kit", &kits),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let rules =
+        |series: &str| -> Vec<(Applies, String)> { cat.series(series).unwrap().kits.iter().map(|r| (r.applies, r.accessory.clone())).collect() };
+    let rule = |a: Applies, k: &str| (a, k.to_string());
+    assert_eq!(
+        rules("S70"),
+        [rule(Applies::Door, "S70 1ANTA BATTENTE"), rule(Applies::Casement, "S70 1ANTA FIN"), rule(Applies::Hung, "S70 VASISTAS MARTELLINA")]
+    );
+    assert_eq!(rules("S70_X"), [rule(Applies::TiltTurn, "S70_X 1AR"), rule(Applies::Door, "S70_X P 1AE")]);
+    cat.validate().unwrap();
+}
+
+#[test]
 fn without_use_tables_nothing_is_picked() {
     let import = import("acme.fpz", &archive_with_tables()).unwrap();
     let s = import.catalog.series("S70").unwrap();
