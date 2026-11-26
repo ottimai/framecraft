@@ -850,6 +850,67 @@ fn kit_rules_skip_sliding_error_and_other_series_kits() {
 }
 
 #[test]
+fn kits_named_by_the_name_an_eight_character_code_was_cut_from_are_the_series() {
+    use framecraft_catalog::{Applies, OptionalKits, Pick};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let desc = |text: &'static str| Some((2, text));
+    let kits = [
+        // AL_CONCE's kits keep the whole name, `-` for `_`: a side-hung sash (`1AB`), a tilt-turn,
+        // a concealed-hinge alternative of the side-hung one, a two-sash kit and a lock.
+        kit_row("AL-CONCEPT 1AB", 1, "H5", "1", "", desc("1 anta battente")),
+        kit_row("AL-CONCEPT 1AB SCOMPARSA", 1, "H5", "1", "", desc("1 anta battente cerniere a scomparsa")),
+        kit_row("AL-CONCEPT 1AR", 1, "H5", "1", "", desc("Concept 1 anta ribalta")),
+        kit_row("AL-CONCEPT 2AB", 1, "H5", "1", "", desc("2 ante battente")),
+        kit_row("AL-CONCEPT SERRATURA", 1, "H5", "1", "", None),
+        // PNT75TTH's: a kit named by the code itself comes before a shorter one by the whole name.
+        kit_row("PNT75TTHI 1ANTA FIN", 1, "H5", "1", "", desc("1 anta battente")),
+        kit_row("PNT75TTHI 1AR", 1, "H5", "1", "", desc("1 anta ribalta")),
+        kit_row("PNT75TTH 1AR TOPLINE", 1, "H5", "1", "", desc("1 anta ribalta")),
+        kit_row("PNT75TTHI 1ANTA PORTA EST", 1, "H5", "1", "", desc("1 anta porta apertura esterna")),
+        // A shorter code is a whole name: PNT50PI is another series than PNT50P.
+        kit_row("PNT50PI 1ANTA", 1, "H5", "1", "", desc("1 anta porta interna")),
+        // A name another series' code fits is that series': WS75THICK's, not WS75THIC's cut short
+        // (as `AL-CONCEPT …` is not series AL's).
+        kit_row("WS75THICK 1ANTA FIN", 1, "H5", "1", "", None),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("AL", "AL", "F050", section(45.0, 50.0, &["DESC:Telaio"])),
+        dxf("AL_CONCE", "AL_CONCE", "F100", section(70.0, 60.0, &["DESC:Telaio Concept"])),
+        dxf("PNT75TTH", "PNT75TTH", "F200", section(75.0, 60.0, &["DESC:Telaio 75"])),
+        dxf("PNT50P", "PNT50P", "F300", section(50.0, 60.0, &["DESC:Telaio porta 50"])),
+        dxf("WS75THIC", "WS75THIC", "F400", section(75.0, 60.0, &["DESC:Telaio WS"])),
+        dxf("WS75THICK", "WS75THICK", "F500", section(75.0, 60.0, &["DESC:Telaio WS"])),
+        t("fit", "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;"),
+        t("kit", &kits),
+        t("kgo", "Ferramenta;0;g1\nChiusure;1;g2"),
+        t("KNF", "ACME;AL-CONCEPT 1AB;g1\nACME;AL-CONCEPT 1AB SCOMPARSA;g1\nACME;AL-CONCEPT 2AB;g1\nACME;AL-CONCEPT SERRATURA;g2"),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let rules =
+        |series: &str| -> Vec<(Applies, String)> { cat.series(series).unwrap().kits.iter().map(|r| (r.applies, r.accessory.clone())).collect() };
+    let rule = |a: Applies, k: &str| (a, k.to_string());
+    assert_eq!(rules("AL_CONCE"), [rule(Applies::Casement, "AL-CONCEPT 1AB"), rule(Applies::TiltTurn, "AL-CONCEPT 1AR")]);
+    let concept = cat.series("AL_CONCE").unwrap();
+    assert_eq!(concept.kits[0].alternatives.as_ref().map(|a| a.kits.clone()), Some(vec!["AL-CONCEPT 1AB SCOMPARSA".to_string()]));
+    assert_eq!(concept.optional_kits, [OptionalKits { group: "Chiusure".into(), pick: Pick::UpToOne, kits: vec!["AL-CONCEPT SERRATURA".into()] }]);
+    assert_eq!(
+        rules("PNT75TTH"),
+        [
+            rule(Applies::TiltTurn, "PNT75TTH 1AR TOPLINE"),
+            rule(Applies::Casement, "PNT75TTHI 1ANTA FIN"),
+            rule(Applies::Door, "PNT75TTHI 1ANTA PORTA EST")
+        ]
+    );
+    assert_eq!(rules("AL"), []);
+    assert_eq!(rules("PNT50P"), []);
+    assert_eq!(rules("WS75THIC"), []);
+    assert_eq!(rules("WS75THICK"), [rule(Applies::Casement, "WS75THICK 1ANTA FIN")]);
+    cat.validate().unwrap();
+}
+
+#[test]
 fn kits_linked_to_a_series_attach_when_none_is_named_for_it() {
     use framecraft_catalog::Applies;
     let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());

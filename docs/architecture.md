@@ -92,7 +92,8 @@ does the same for every label the window builds from the engine's tables.
   threshold included) and bead rules; `format::fpz_kits`
   keeps the kits' piece rows and gaskets by the metre (measured on the window by a code or a
   formula of its width and height), with their size conditions, counts by distance and choice
-  groups (`.kgo`), and attaches kits to series by name or by the archive's kit–series links
+  groups (`.kgo`), and attaches kits to series by name (the series' code, or the longer name an
+  older archive cut a code of eight characters from) or by the archive's kit–series links
   (`.KPS`), checked against the kit's description (one-sash windows and one-leaf doors), each
   rule with the other kits of its kit group (`.KNF`) for the same window as alternatives, and the
   groups that take one or none, or any, as the series' optional kits; `format::fpz_colours` prices

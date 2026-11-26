@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~7–17 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ac: optional kits) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ad: kits of series codes cut short) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -75,12 +75,22 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: hardware makers' kits, the kit rows left out, and one real series checked by hand end to end: 3–9 h.
+1. Supplier catalogs: the hardware makers' selection tables (`.roto`, `.gu`), the kit rows left out, and one real series checked by hand end to end: 3–9 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ad: kits of series codes cut short. The older `.fpz` archives cut a series'
+  code to eight characters (`PNT75TTH`, `AL_CONCE`) while its kits keep the whole name
+  (`PNT75TTHI 1AR`, `AL-CONCEPT 1AR`), so those series got no kit rule. Now a kit whose first word
+  starts with such a code and goes on is the series', when no other series' code as long fits it
+  (`AL-CONCEPT` is not series `AL`'s), a kit named by the code itself first. Over the 90 public
+  archives 848 series get kit rules (818 before) and 585 a door kit (564); no rule changed.
+  Ponzio's `PNT75TTH` (21 archives) now calculates with its casement, tilt-turn, hopper and door
+  kits: a 1000 × 1400 mm tilt-turn's gaskets and fittings come to 37.98, checked by hand against
+  the kit's rows. The hardware makers' kits of gap 1 turn out to be their selection tables
+  (`.roto`, `.gu`, 24 archives), next. Grades unchanged.
 - **2026-11-27** · M1.ac: optional kits. The `.fpz` import reads the kit groups that take one
   or none, or any (`.KNF`, the 7.0 manual's optional kits pages of the wizard that adds a style
   to a job): each is a series' optional add-ons (locks, burglar-resistance kits, handles,

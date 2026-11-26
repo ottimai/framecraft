@@ -62,7 +62,14 @@
 //! (`ERRORI`), a handle's kit (`MARTELLINA 1A IN`), or a kit named after another series whose code
 //! starts with this one's (`DSLIDE_PA80 1 ANTA` is not series `DSLIDE`'s). A kit named like a
 //! casement's but described as a door's (`Porta 1 anta…`) is the door's, and one described as a
-//! tilt-turn's (`1 anta ribalta`) is neither.
+//! tilt-turn's (`1 anta ribalta`) is neither. `1AB` is a side-hung sash (*1 anta battente*).
+//!
+//! The older archives cut a series' code to eight characters (`AL_CONCE`, `PNT75TTH`) while its
+//! kits keep the whole name (`AL-CONCEPT 1AB`, `PNT75TTHI 1AR`). So a kit whose first word starts
+//! with a code of eight characters (`_` and `-` alike) and goes on is that series' as well, read
+//! from the words after that first word, when no other series' code as long or longer fits it
+//! (`AL-CONCEPT 1AR` is not series `AL`'s); a kit named by the code itself comes first. A shorter
+//! code is a whole name: `PNT50PI 1ANTA` is not `PNT50P`'s.
 //!
 //! Some makers name their kits after a hardware line instead (`PLANET 1ANTA FIN`) and list the
 //! series each kit is for in the `.KPS` table, one row per kit and series: maker; kit name; id;
@@ -87,10 +94,11 @@
 //! anti-burglary set, a gasket on three sides or four. They are the series' optional kits (the
 //! incumbent asks for them when a style goes into a job), none taken unless the item picks one
 //! (`position.pickOptionalKit`). A series is offered a group's imported kits that are named after
-//! it (and not after a longer code that starts with its own) or that the `.KPS` table links to
-//! it, other than its own rules' kits and their alternatives; the archives name most add-ons
-//! after their series, and link the shared ones (a gasket kit of a whole range). A group of
-//! exactly one that no rule's kit is in is still left out: which window it is for is not read.
+//! it (by its code or the longer name the code was cut from, and not after a longer code that
+//! starts with its own) or that the `.KPS` table links to it, other than its own rules' kits and
+//! their alternatives; the archives name most add-ons after their series, and link the shared
+//! ones (a gasket kit of a whole range). A group of exactly one that no rule's kit is in is still
+//! left out: which window it is for is not read.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -565,6 +573,51 @@ fn after_series(kit: &str, series: &str) -> Option<Vec<String>> {
     Some(name_words(rest))
 }
 
+/// How long a series code can be in the older archives: most cut a longer name short there
+/// (`AL_CONCE` for Alsistem's Concept, `PNT75TTH` for Ponzio's PNT75TTHI), while their kits keep
+/// the whole name (`AL-CONCEPT 1AR`, `PNT75TTHI 1AR`). Of the 2,795 series in the 90 public
+/// archives, 836 have codes of exactly eight characters and 12 have codes of nine.
+const CUT_CODE: usize = 8;
+
+/// The words of a kit name after its first word, upper case, when that word is a longer name the
+/// series' code of `CUT_CODE` characters was cut from: it starts with the code (`_` and `-`
+/// alike) and goes on without a separator. `None` otherwise, and for a shorter code, which is a
+/// whole name (`PNT50PI` is not `PNT50P`'s).
+fn cut_short(kit: &str, series: &str) -> Option<Vec<String>> {
+    if series.chars().count() != CUT_CODE {
+        return None;
+    }
+    let (kit, series) = (kit.to_uppercase(), series.to_uppercase());
+    let dash = |c: char| matches!(c, '_' | '-');
+    let mut rest = kit.chars();
+    for c in series.chars() {
+        let k = rest.next()?;
+        if k != c && !(dash(k) && dash(c)) {
+            return None;
+        }
+    }
+    let rest = rest.as_str();
+    if !rest.chars().next().is_some_and(char::is_alphanumeric) {
+        return None;
+    }
+    let at = rest.find([' ', '_', '-'])?;
+    rest.get(at..).map(name_words)
+}
+
+/// The words of a kit name after the series' code when the kit is named after the series `code`,
+/// and whether the name is the longer one the code was cut from (`cut_short`): `None` when the
+/// name fits another code of the archive's `codes` at least as long, either way (`DSLIDE_PA80 1
+/// ANTA` is series `DSLIDE_PA80`'s, not `DSLIDE`'s, and `AL-CONCEPT 1AR` is `AL_CONCE`'s, not
+/// `AL`'s).
+fn named_after(kit: &str, code: &str, codes: &[String]) -> Option<(Vec<String>, bool)> {
+    let (words, cut) = match after_series(kit, code) {
+        Some(words) => (words, false),
+        None => (cut_short(kit, code)?, true),
+    };
+    let fits = |c: &String| after_series(kit, c).is_some() || cut_short(kit, c).is_some();
+    (!codes.iter().any(|c| c != code && c.len() >= code.len() && fits(c))).then_some((words, cut))
+}
+
 /// The one-sash window or one-leaf door a kit name describes, if any, and how far down it comes
 /// among the kits for the same kind (0 first): an outward door's kit (`EST`, `ESTERNA`) gives way
 /// to an inward one's.
@@ -588,7 +641,8 @@ fn window(words: &[String]) -> Option<(Applies, u8)> {
     if sliding || french {
         return None;
     }
-    let one = ["1ANTA", "F1A", "1A", "1AE"].iter().any(|w| has(w)) || pair("1", "ANTA") || pair("1", "AE") || pair("1", "A");
+    // `1AB`: one side-hung sash (*1 anta battente*).
+    let one = ["1ANTA", "F1A", "1A", "1AE", "1AB"].iter().any(|w| has(w)) || pair("1", "ANTA") || pair("1", "AE") || pair("1", "A");
     if has("PORTA") || has("PORTE") {
         // A double-action door (`VENTOLA`) swings both ways on other hinges.
         let outward = has("EST") || has("ESTERNA");
@@ -637,8 +691,8 @@ fn alternative_window(words: &[String]) -> Option<(Applies, u8)> {
     let many = words.iter().any(|w| {
         let mut c = w.chars();
         c.next().is_some_and(|d| ('2'..='9').contains(&d))
-            && ["A", "AE", "AR", "ANTA", "ANTE"].iter().any(|s| c.as_str().trim_end_matches(|x: char| x.is_ascii_digit()) == *s)
-    }) || words.windows(2).any(|p| matches!(p, [x, y] if sashes(x) && ["A", "AE", "AR", "ANTA", "ANTE"].contains(&y.as_str())));
+            && ["A", "AE", "AR", "AB", "ANTA", "ANTE"].iter().any(|s| c.as_str().trim_end_matches(|x: char| x.is_ascii_digit()) == *s)
+    }) || words.windows(2).any(|p| matches!(p, [x, y] if sashes(x) && ["A", "AE", "AR", "AB", "ANTA", "ANTE"].contains(&y.as_str())));
     if many {
         return None;
     }
@@ -674,10 +728,8 @@ pub(super) fn group_alternatives(series: &mut [Series], kits: &[Kit], groups: &K
     }
     let mut n = Grouped::default();
     for s in series.iter_mut() {
-        // Named after this series, and not after a longer code that starts with its own.
-        let named =
-            |kit: &str| after_series(kit, &s.code).filter(|_| !codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some()));
-        let elsewhere = |kit: &str| codes.iter().any(|c| *c != s.code && after_series(kit, c).is_some());
+        let named = |kit: &str| named_after(kit, &s.code, &codes).map(|(words, _)| words);
+        let elsewhere = |kit: &str| codes.iter().any(|c| *c != s.code && named_after(kit, c, &codes).is_some());
         for rule in &mut s.kits {
             let rule_kit = rule.accessory.to_uppercase();
             let Some(id) = groups.of.get(&rule_kit) else { continue };
@@ -725,10 +777,9 @@ pub(super) struct Optional {
 }
 
 /// Gives each series the kit groups that pick one or none, or any, as optional kits: of each, the
-/// imported kits named after the series (and not after a longer code that starts with its own) or
-/// linked to it by the `.KPS` table, other than the series' own kits and their alternatives. A
-/// group with none of them is not the series'. Two groups with the same name are told apart by a
-/// number.
+/// imported kits named after the series (`named_after`) or linked to it by the `.KPS` table,
+/// other than the series' own kits and their alternatives. A group with none of them is not the
+/// series'. Two groups with the same name are told apart by a number.
 pub(super) fn optional_kits(series: &mut [Series], kits: &[Kit], groups: &KitGroups, links: &Links) -> Optional {
     let codes: Vec<String> = series.iter().map(|s| s.code.clone()).collect();
     let mut by_upper: BTreeMap<String, &Kit> = BTreeMap::new();
@@ -739,8 +790,7 @@ pub(super) fn optional_kits(series: &mut [Series], kits: &[Kit], groups: &KitGro
     let mut n = Optional::default();
     for s in series.iter_mut() {
         let linked = links.get(&s.code.to_uppercase()).unwrap_or(&none);
-        let named =
-            |kit: &str| after_series(kit, &s.code).is_some() && !codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some());
+        let named = |kit: &str| named_after(kit, &s.code, &codes).is_some();
         let own: BTreeSet<&str> = s
             .kits
             .iter()
@@ -785,25 +835,26 @@ pub(super) struct Attached {
 }
 
 /// How far down a kit comes among a series' kits for the same window (lower first): whether the
-/// archive only links it to the series, its rank by name, and whether a linked one has no
-/// description.
-type Key = (bool, u8, bool);
+/// archive only links it to the series, whether it is named by the longer name the series' code
+/// was cut from, its rank by name, and whether a linked one has no description.
+type Key = (bool, bool, u8, bool);
 
-/// The window a kit is for and how far down it comes for the series `code`: a kit named after the
-/// series (and not after a longer code that starts with it) before one the archive only links to
-/// it, and of those a described one first (`PLANET VASISTAS` before a bare `VASISTAS`); `None`
-/// when it is neither, or for no one-sash window.
-fn candidate(k: &Kit, code: &str, linked: bool, other: bool) -> Option<(Applies, Key)> {
+/// The window a kit is for and how far down it comes for a series, given the words its name has
+/// after the series' code when it is named after the series (`named_after`): a kit named after
+/// the series by its code before one named by the longer name the code was cut from, and those
+/// before one the archive only links to it, of which a described one comes first (`PLANET
+/// VASISTAS` before a bare `VASISTAS`); `None` when it is none of them, or for no one-sash window.
+fn candidate(k: &Kit, named: Option<(Vec<String>, bool)>, linked: bool) -> Option<(Applies, Key)> {
     if sliding(&k.description) {
         return None;
     }
-    let (words, by_link) = match after_series(&k.code, code) {
-        Some(w) if !other => (w, false),
-        _ if linked => (name_words(&k.code), true),
-        _ => return None,
+    let (words, cut, by_link) = match named {
+        Some((w, cut)) => (w, cut, false),
+        None if linked => (name_words(&k.code), false, true),
+        None => return None,
     };
     let (applies, rank) = window(&words).and_then(|(a, r)| described(a, r, &k.description))?;
-    Some((applies, (by_link, rank, by_link && k.description.trim().is_empty())))
+    Some((applies, (by_link, cut, rank, by_link && k.description.trim().is_empty())))
 }
 
 /// Adds a kit rule per one-sash window a series' kits are named for, or the archive links to it.
@@ -813,11 +864,9 @@ pub(super) fn attach(series: &mut [Series], kits: &[Kit], links: &Links) -> Atta
     let mut n = Attached::default();
     for s in series.iter_mut() {
         let linked = links.get(&s.code.to_uppercase()).unwrap_or(&none);
-        // A kit named after a longer series code that starts with this one's is that series'.
-        let other = |kit: &str| codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some());
         let mut best: Vec<(Applies, Key, &str)> = Vec::new();
         for k in kits {
-            let Some((applies, key)) = candidate(k, &s.code, linked.contains(&k.code), other(&k.code)) else { continue };
+            let Some((applies, key)) = candidate(k, named_after(&k.code, &s.code, &codes), linked.contains(&k.code)) else { continue };
             match best.iter_mut().find(|(a, ..)| *a == applies) {
                 Some((_, r, slot)) if (key, k.code.len(), k.code.as_str()) < (*r, slot.len(), *slot) => (*r, *slot) = (key, &k.code),
                 Some(_) => {}
