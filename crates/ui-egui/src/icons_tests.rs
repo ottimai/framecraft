@@ -10,6 +10,7 @@ fn every_command_has_a_glyph() {
     }
     assert!(missing.is_empty(), "commands without an icon: {missing:?}");
     assert_eq!(glyph("app.quit"), Glyph::Exit);
+    assert_eq!(glyph("app.checkForUpdates"), Glyph::Download);
     assert_eq!(glyph("print.cuttingList"), Glyph::Printer);
 }
 

@@ -56,4 +56,4 @@ These are not in the incumbent's menus, and `OWN` in the catalog leaves them out
 count: Save job as (`file.saveAs`), Undo, Redo and Repeat (`edit.*`), Split, Merge and Part size
 (`style.split`, `style.merge`, `style.setPartSize`), the list of open jobs (`file.list`,
 `file.activate`), the item and style details (`position.info`, `style.info`), Calculate item
-(`calc.position`), the batch command (`command.batch`), and the Database window's own actions: duplicate a catalog and undo or redo a catalog edit (`catalog.duplicate`, `catalog.undo`, `catalog.redo`).
+(`calc.position`), the batch command (`command.batch`), and the Database window's own actions: duplicate a catalog and undo or redo a catalog edit (`catalog.duplicate`, `catalog.undo`, `catalog.redo`), and Application ▸ Check for updates… (`app.checkForUpdates`), which installs FrameCraft's latest release ([updates](updates.md)). The incumbent is updated by its own installer, outside the program.

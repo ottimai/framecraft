@@ -1,5 +1,5 @@
 //! Application settings that are not part of a job: the interface language, the theme and the
-//! catalog new jobs start on.
+//! catalog new jobs start on; and the update check.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,7 +18,16 @@ pub fn specs() -> Vec<CommandSpec> {
             false,
             options
         ),
+        spec!("app.checkForUpdates", "Check for updates…", "{}", false, check_for_updates),
     ]
+}
+
+/// FrameCraft's own: the running version. From the menu, the desktop app opens its update window
+/// (the latest release of FrameCraft's repository, downloaded and swapped in); the engine itself
+/// never touches the network.
+fn check_for_updates(s: &mut Session, _p: &Value) -> Result<Value> {
+    s.request_ui("updates", json!({}));
+    Ok(json!({"version": env!("CARGO_PKG_VERSION"), "window": "updates"}))
 }
 
 /// The options `app.options` sets. The desktop app saves them with its settings and applies the

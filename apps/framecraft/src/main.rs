@@ -15,6 +15,10 @@
 //! opening the jobs given on the command line is not confined. A root that isn't an existing
 //! folder stops the app at startup, and so does any flag the app doesn't know (a mistyped root
 //! flag must not start the app unconfined).
+//!
+//! Application ▸ Check for updates… looks for a newer release ([`updater`]): by default the latest
+//! GitHub release of FrameCraft's repository (`FRAMECRAFT_UPDATE_SOURCE` or `update_source` in
+//! `settings.toml` names another).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -22,6 +26,7 @@ mod args;
 mod control_server;
 mod graphics;
 mod settings;
+mod updater;
 
 #[cfg(test)]
 mod args_tests;
@@ -29,7 +34,10 @@ mod args_tests;
 mod graphics_tests;
 #[cfg(test)]
 mod settings_tests;
+#[cfg(test)]
+mod updater_tests;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use framecraft_engine::Session;
@@ -236,6 +244,15 @@ fn main() -> eframe::Result {
     let (session, failed) = session(base, &args.files);
     let mut app = FrameApp::new(session);
     app.dialogs = Box::new(NativeDialogs);
+    // Read before an update moves the running file aside (Linux then reports the old name).
+    let exe = std::env::current_exe().ok();
+    let restart = Arc::new(AtomicBool::new(false));
+    let source_env = std::env::var(updater::SOURCE_VAR).ok();
+    let source = updater::source(source_env.as_deref(), saved.update_source.as_deref());
+    if let Err(e) = &source {
+        log::warn!("updates: {e}");
+    }
+    app.updater = Arc::new(updater::DesktopUpdater::new(source, exe.clone(), Arc::clone(&restart)));
     app.automation_roots = roots;
     app.ui.error = failed;
     if saved.theme.as_deref() == Some("dark") {
@@ -274,6 +291,12 @@ fn main() -> eframe::Result {
                 .set_description(format!("{}\n\n{e}", tr("FrameCraft could not open its window.")))
                 .show();
         }
+    }
+    if result.is_ok()
+        && restart.load(Ordering::Relaxed)
+        && let Some(exe) = &exe
+    {
+        updater::relaunch(exe, &args);
     }
     result
 }

@@ -42,6 +42,8 @@ pub static MENU: &[MenuItem] = &[
     m!("Application/Options", "Language", "app.setLanguage"),
     m!("Application", SEP, ""),
     m!("Application", "Print", "export.pdf"),
+    // FrameCraft's own (in `OWN`): a newer release, downloaded and swapped in.
+    m!("Application", "Check for updates…", "app.checkForUpdates"),
     m!("Application", "Exit", "app.quit"),
     // FrameCraft's own (in `OWN`): undo and redo, kept with the application commands.
     m!("Application", SEP, ""),
@@ -237,9 +239,10 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 31] = [
+const OWN: [&str; 32] = [
     "file.saveAs",
     "app.setLanguage",
+    "app.checkForUpdates",
     "edit.undo",
     "edit.redo",
     "edit.repeat",

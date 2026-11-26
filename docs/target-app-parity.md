@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.z: kits linked to series by the archive's `.KPS` table) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.aa: Check for updates) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,10 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-26: M1.aa, Check for updates (FrameCraft's own, `app.checkForUpdates`): the latest
+  GitHub release of FrameCraft's repository (or another source), downloaded with the system's
+  curl, checked against its SHA-256 and size and swapped in for the running executable; Restart
+  now runs it. No grade changes.
 - 2026-11-26: M1.z, kits linked to series by the archive's `.KPS` table: a series no kit is named
   after takes the one-sash window and door kits the table links to it (818 series with kit rules,
   596 before, 240 of them by link; door kits for 564). Lock and French-window kits are left out.

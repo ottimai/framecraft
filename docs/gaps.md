@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.x: optional fittings per item) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.aa: Check for updates) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -202,7 +202,9 @@ lots, carts, the schedule, and an offcut store the optimiser draws on across job
 
 `cargo xtask ci` and one manual run, both on Windows 11. Linux and macOS have never run the app,
 and the wasm build is only checked to compile. A QA pass on each platform, with screenshots, is
-the next step.
+the next step. Check for updates installs the latest release's Windows executable
+([updates](updates.md)); Linux and macOS releases carry none yet, so there it only points to the
+release page. No release has been published yet.
 
 ### 14. Localization
 
