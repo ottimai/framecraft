@@ -98,7 +98,7 @@ fn group(ui: &mut egui::Ui, muted: egui::Color32, id: u64, kit: &str, g: &Choice
             }
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new(pick_text(g.pick)).small().color(muted));
+            ui.label(RichText::new(pick_text(g.pick)).color(muted));
             if g.picked && ui.small_button(tr("Defaults")).on_hover_text(tr("Take the kit's defaults again")).clicked() {
                 action = Some(run(None));
             }

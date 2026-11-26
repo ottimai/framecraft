@@ -75,7 +75,7 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: picking a kit's optional fittings per position, hardware makers' kits, and one real series checked by hand end to end: 5–13 h.
+1. Supplier catalogs: hardware makers' kits, and one real series checked by hand end to end: 4–11 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
