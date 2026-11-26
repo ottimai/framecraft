@@ -14,8 +14,8 @@ mod demo;
 mod tables;
 pub use demo::{DEMO70_TOML, demo70};
 pub use tables::{
-    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitSizes, LabourRate,
-    MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, Pick, PriceList, ProfileThermal, Treatment,
+    CeCertificate, Chosen, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitChoice, KitDim, KitEvery, KitGroup, KitItem, KitRange,
+    KitSizes, LabourRate, MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, Pick, PriceList, ProfileThermal, Treatment,
 };
 
 /// Why a catalog cannot be used.

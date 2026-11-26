@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.w: kit choice groups from `.fpz`) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.x: optional fittings per item) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups, colour prices and each series' door leaf, bottom rail, threshold and door kit; not picking a group's other alternatives per position or the hardware makers' kits (**alpha blocker**) | Supplier data | 5–13 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups (an item picks a group's alternatives in Properties), colour prices and each series' door leaf, bottom rail, threshold and door kit; not the hardware makers' kits or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 4–11 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~282–559 h. To alpha: gaps 1 and 2, ~9–21 h.
+Total ~281–557 h. To alpha: gaps 1 and 2, ~8–19 h.
 
 ## Entries
 
@@ -69,9 +69,12 @@ that fits the window's size. Each series gets a kit rule for its one-sash caseme
 colour group (`.CCP`, with the groups in `.cls`) give each finish a price per kg over the mill
 finish, the median over the profiles priced both ways: a colour group becomes a surface treatment
 its colours are made with, and a finish named like a colour prices it. Profiles without a weight
-can't price a finish per kg, so some archives' finishes stay unpriced. Still missing: picking a
-group's other alternatives per position (the incumbent asks in the optional kits and fittings
-pages of the wizard that adds a style to a job: next), the kit-level groups in `.KNF` and the
+can't price a finish per kg, so some archives' finishes stay unpriced. An item picks a group's other
+alternatives itself (`position.pickKit`, the Optional fittings section of Properties: a list for
+a group of one, ticks for a group of any, and a way back to the kit's defaults); a pick the kit
+no longer allows is warned about and the group takes its defaults. The incumbent asks for these
+in the optional kits and fittings pages of the wizard that adds a style to a job, which
+FrameCraft doesn't have. Still missing: the kit-level groups in `.KNF` and the
 0/1 flag in a row's 37th field (meaning unknown), the
 kit rows left out (profiles, other conditions and formulas), gaskets and sizes measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,

@@ -137,6 +137,23 @@ pub const MAX_EXPENSES: usize = 100;
 /// The highest sales commission a job takes (%).
 pub const MAX_COMMISSION_PCT: f64 = 90.0;
 
+/// The most kit choice groups one position picks for, and the most accessories one pick names.
+pub const MAX_KIT_PICKS: usize = 1_000;
+
+/// A kit choice group's alternatives a position takes instead of the ones the kit picks by default
+/// (the incumbent's optional kits and fittings, asked when a style goes into a job).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitPick {
+    /// The kit's code.
+    pub kit: String,
+    /// The group's name in the kit.
+    pub group: String,
+    /// The accessories taken, by code; none takes none of the group.
+    #[serde(default)]
+    pub items: Vec<String>,
+}
+
 /// Percentages and rates that turn material and labour into a price.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -228,6 +245,9 @@ pub struct Position {
     #[serde(default)]
     pub notes: String,
     pub style: Style,
+    /// The kit choice groups this position picks for itself; the others take their defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<KitPick>,
 }
 
 /// A quote or an order: who it is for and what they get.
@@ -335,6 +355,7 @@ impl Job {
             times: Times::default(),
             notes: String::new(),
             style: Style::new(new.width, new.height),
+            picks: Vec::new(),
         };
         validate_position(&p)?;
         // Only a position that is kept takes an id.
@@ -456,6 +477,23 @@ pub fn validate_position(p: &Position) -> Result<()> {
         [("cutting", p.times.cutting), ("machining", p.times.machining), ("assembly", p.times.assembly), ("installation", p.times.installation)]
     {
         check_range(&format!("{what} minutes"), v, 0.0, 100_000.0)?;
+    }
+    if p.picks.len() > MAX_KIT_PICKS {
+        return Err(DocError::Invalid(format!("a position picks for at most {MAX_KIT_PICKS} kit choice groups")));
+    }
+    let mut groups = std::collections::HashSet::new();
+    for k in &p.picks {
+        text("picked kit", &k.kit, true)?;
+        text("picked kit group", &k.group, true)?;
+        if !groups.insert((k.kit.as_str(), k.group.as_str())) {
+            return Err(DocError::Invalid(format!("kit {}'s group {} is picked twice", k.kit, k.group)));
+        }
+        if k.items.len() > MAX_KIT_PICKS {
+            return Err(DocError::Invalid(format!("a pick names at most {MAX_KIT_PICKS} accessories")));
+        }
+        for i in &k.items {
+            text("picked accessory", i, true)?;
+        }
     }
     p.style.validate()
 }

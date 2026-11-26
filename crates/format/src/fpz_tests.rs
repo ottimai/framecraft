@@ -714,7 +714,7 @@ fn kit_rows_in_choice_groups_are_alternatives_picked_by_default() {
     // A window takes the plain screws and the picked handle and stop.
     let at = framecraft_catalog::KitSizes { width: 1000.0, height: 1000.0, sash: 1000.0 };
     let kit = cat.kit(k).unwrap();
-    assert_eq!(kit.amounts(at), [3.0, 1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(kit.amounts(at, &framecraft_catalog::Chosen::new()), [3.0, 1.0, 0.0, 0.0, 1.0]);
 }
 
 #[test]

@@ -515,6 +515,7 @@ fn a_kit_item_on_the_window_size_counts_only_on_its_sizes() {
 #[test]
 fn a_kit_takes_the_picked_items_of_its_choice_groups() {
     use framecraft_catalog::{Accessory, KitChoice, KitItem, Pick, Qty, Unit};
+    use framecraft_doc::KitPick;
     let mut c = cat();
     let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
     rule.accessory = "K-TT".into();
@@ -526,7 +527,9 @@ fn a_kit_takes_the_picked_items_of_its_choice_groups() {
         choice: Some(KitChoice { group: group.into(), pick, default }),
         ..KitItem::each(code, 1.0)
     };
+    // The demo kit's own groups are left out, so these are the kit's only ones.
     let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
+    kit.items.retain(|i| i.choice.is_none());
     kit.items.extend([
         alt("X-SILVER", "Handle", Pick::One, false),
         alt("X-BRONZE", "Handle", Pick::One, true),
@@ -540,6 +543,36 @@ fn a_kit_takes_the_picked_items_of_its_choice_groups() {
     assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0, 0.0, 0.0]);
     // An alternative left out is not a line at all.
     assert!(!b.accessories.iter().any(|a| a.code == "X-SILVER"));
+    // The window lists the kit's groups once, with what it takes.
+    assert_eq!(b.choices.len(), 1);
+    let groups = &b.choices[0].groups;
+    let names: Vec<(&str, Pick, bool)> = groups.iter().map(|g| (g.group.as_str(), g.pick, g.picked)).collect();
+    assert_eq!(names, [("Handle", Pick::One, false), ("Corner", Pick::One, false), ("Stop", Pick::UpToOne, false)]);
+    let items = |g: usize| groups[g].items.iter().map(|i| (i.accessory.as_str(), i.default, i.taken)).collect::<Vec<_>>();
+    assert_eq!(items(0), [("X-SILVER", false, false), ("X-BRONZE", true, true)]);
+    assert_eq!(items(1), [("X-CLEAT", false, true), ("X-WELD", false, false)]);
+
+    // The position picks the silver handle, the welded corner and the stop.
+    let mut job = two_light_job(1);
+    let pick =
+        |group: &str, items: &[&str]| KitPick { kit: "K-TT".into(), group: group.into(), items: items.iter().map(|i| i.to_string()).collect() };
+    job.positions[0].picks = vec![pick("Handle", &["X-SILVER"]), pick("Corner", &["X-WELD"]), pick("Stop", &["X-STOP"])];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [1.0, 0.0, 0.0, 1.0, 1.0]);
+    assert!(b.choices[0].groups.iter().all(|g| g.picked));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    // A pick the kit no longer allows is left out, said once, and its group takes the defaults.
+    job.positions[0].picks = vec![pick("Handle", &["X-GOLD"]), pick("Stop", &[])];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0, 0.0, 0.0]);
+    assert_eq!(b.warnings.len(), 1, "{:?}", b.warnings);
+    assert!(b.warnings[0].contains("no alternative `X-GOLD`"), "{:?}", b.warnings);
+    // A pick for a kit the window doesn't use changes nothing.
+    job.positions[0].picks = vec![KitPick { kit: "K-NONE".into(), ..pick("Handle", &["X-SILVER"]) }];
+    assert_eq!(
+        bom(job.positions.front().unwrap(), &c).unwrap().accessories,
+        bom(two_light_job(1).positions.front().unwrap(), &c).unwrap().accessories
+    );
 }
 
 #[test]

@@ -84,7 +84,8 @@ fn the_other_tables_check_their_references() {
     let base = demo70().unwrap();
     assert_eq!(base.panel("P24").unwrap().thickness, 24.0);
     assert_eq!(base.infill("P24").unwrap().ug, 0.9);
-    assert_eq!(base.kit("K-TT").unwrap().items.len(), 2);
+    assert_eq!(base.kit("K-TT").unwrap().items.len(), 6);
+    assert_eq!(base.kit("K-TT").unwrap().groups().len(), 2);
     assert_eq!(base.estimate_config("C-INS").unwrap().expenses, ["E-TRN", "E-DSP"]);
     assert!(base.infill("NOPE").is_err());
 
@@ -227,9 +228,68 @@ fn a_kit_item_can_hang_on_the_window_size() {
     }
 }
 
+/// A job picks a group's alternatives by accessory: they replace the defaults, a size variant of
+/// one keeps its condition, and a pick must fit how many the group takes.
+#[test]
+fn a_job_picks_the_alternatives_of_a_kit_choice_group() {
+    use super::{Chosen, Kit, KitChoice, KitDim, KitGroup, KitItem, KitRange, KitSizes, Pick};
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
+    let alt = |code: &str, group: &str, pick: Pick, default: bool| KitItem {
+        choice: Some(KitChoice { group: group.into(), pick, default }),
+        ..KitItem::each(code, 1.0)
+    };
+    let tall = KitRange { of: KitDim::HEIGHT, min: 1500.0, max: 3000.0 };
+    let kit = Kit {
+        code: "K-PICK".into(),
+        description: String::new(),
+        items: vec![
+            KitItem::each("A-TTG", 1.0),
+            alt("H-SILVER", "Handle", Pick::One, true),
+            alt("H-BRONZE", "Handle", Pick::One, false),
+            KitItem { when: vec![tall], ..alt("H-BRONZE", "Handle", Pick::One, false) },
+            alt("C-CLEAT", "Corner", Pick::Any, true),
+            alt("C-WELD", "Corner", Pick::Any, false),
+            alt("L-LOCK", "Lock", Pick::UpToOne, false),
+        ],
+    };
+    assert_eq!(
+        kit.groups(),
+        [
+            KitGroup { name: "Handle", pick: Pick::One, accessories: vec!["H-SILVER", "H-BRONZE"], defaults: vec!["H-SILVER"] },
+            KitGroup { name: "Corner", pick: Pick::Any, accessories: vec!["C-CLEAT", "C-WELD"], defaults: vec!["C-CLEAT"] },
+            KitGroup { name: "Lock", pick: Pick::UpToOne, accessories: vec!["L-LOCK"], defaults: vec![] },
+        ]
+    );
+    let v = |items: &[&str]| items.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+    for (group, items) in
+        [("Handle", v(&["H-BRONZE"])), ("Corner", v(&["C-WELD", "C-CLEAT"])), ("Corner", v(&[])), ("Lock", v(&[])), ("Lock", v(&["L-LOCK"]))]
+    {
+        assert_eq!(kit.check_pick(group, &items), Ok(()), "{group} {items:?}");
+    }
+    for (group, items, says) in [
+        ("Handle", v(&[]), "exactly one"),
+        ("Handle", v(&["H-SILVER", "H-BRONZE"]), "exactly one"),
+        ("Handle", v(&["C-CLEAT"]), "no alternative `C-CLEAT`"),
+        ("Corner", v(&["C-WELD", "C-WELD"]), "named twice"),
+        ("Lock", v(&["L-LOCK", "L-LOCK"]), "named twice"),
+        ("Nope", v(&[]), "no choice group `Nope`"),
+    ] {
+        let e = kit.check_pick(group, &items).unwrap_err();
+        assert!(e.contains(says), "{group} {items:?}: {e}");
+    }
+    assert_eq!(kit.amounts(at, &Chosen::new()), [1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let (bronze, none, lock) = (v(&["H-BRONZE"]), v(&[]), v(&["L-LOCK"]));
+    let chosen: Chosen<'_> = [("Handle", bronze.as_slice()), ("Corner", none.as_slice()), ("Lock", lock.as_slice())].into_iter().collect();
+    assert_eq!(kit.amounts(at, &chosen), [1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(kit.amounts(KitSizes { height: 2000.0, ..at }, &chosen), [1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0]);
+    // A group the job leaves alone keeps its defaults.
+    let chosen: Chosen<'_> = [("Lock", lock.as_slice())].into_iter().collect();
+    assert_eq!(kit.taken(at, &chosen), [true, true, false, false, true, false, true]);
+}
+
 #[test]
 fn a_kit_counts_the_picked_items_of_a_choice_group() {
-    use super::{Kit, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
+    use super::{Chosen, Kit, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
     let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
     let pick = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default });
     let alt = |code: &str, choice: Option<KitChoice>| KitItem { choice, ..KitItem::each(code, 1.0) };
@@ -254,8 +314,9 @@ fn a_kit_counts_the_picked_items_of_a_choice_group() {
             KitItem { when: vec![tall], ..alt("A-HDL", pick("Stay", Pick::Any, true)) },
         ],
     };
-    assert_eq!(kit.amounts(at), [2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
-    assert_eq!(kit.amounts(KitSizes { height: 2000.0, ..at }), [2.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
+    let defaults = Chosen::new();
+    assert_eq!(kit.amounts(at, &defaults), [2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(kit.amounts(KitSizes { height: 2000.0, ..at }, &defaults), [2.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
 
     let mut c = demo70().unwrap();
     c.kits.push(kit.clone());

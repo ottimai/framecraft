@@ -101,6 +101,9 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "fields" => json!({"price_m2": 50}),
         "new_id" => json!("mine2"),
         "codes" => json!(["E-TRN"]),
+        "kit" => json!("K-TT"),
+        "group" => json!("Handle"),
+        "items" => json!(["A-HDB"]),
         "id" => json!(pos),
         "uid" => json!(1),
         "width" => json!(1200),
@@ -573,6 +576,72 @@ fn calculation_figures() {
     assert!(uw.is_finite() && uw > 0.0 && uw < 10.0, "{t}");
     // Reads only.
     assert_eq!(s.undo_depth(), (4, 0));
+}
+
+/// A tilt-turn window takes the demo kit's plain handle until the item picks another; its extras
+/// are added and taken off, a pick the kit doesn't allow is refused, and each pick is one undo step.
+#[test]
+fn an_item_picks_its_kits_optional_fittings() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    // A fixed light uses no kit with choice groups.
+    assert_eq!(ex(&mut s, "position.kitChoices", json!({}))["kits"], json!([]));
+    let e = s.execute("position.pickKit", &json!({"kit": "K-TT", "group": "Handle", "items": ["A-HDB"]})).unwrap_err();
+    assert!(e.to_string().contains("position.kitChoices"), "{e}");
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_left"}));
+    let k = ex(&mut s, "position.kitChoices", json!({"id": id}));
+    let kit = &k["kits"][0];
+    assert_eq!(kit["kit"], "K-TT");
+    let groups: Vec<_> = kit["groups"].as_array().unwrap().iter().map(|g| (g["group"].clone(), g["pick"].clone())).collect();
+    assert_eq!(groups, [(json!("Handle"), json!("one")), (json!("Extras"), json!("any"))]);
+    assert_eq!(kit["groups"][0]["items"][0], json!({"accessory": "A-HDL", "description": "Window handle", "default": true, "taken": true}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDB"), qty(&mut s, "A-CSL")], [1.0, 0.0, 0.0]);
+
+    let before = s.undo_depth().0;
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Handle", "items": ["A-HDB"]}));
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Extras", "items": "A-CSL, A-VNT"}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDB"), qty(&mut s, "A-CSL"), qty(&mut s, "A-VNT")], [0.0, 1.0, 1.0, 1.0]);
+    assert_eq!(s.undo_depth().0, before + 2);
+    assert_eq!(s.job().unwrap().position(id).unwrap().picks.len(), 2);
+    let k = ex(&mut s, "position.kitChoices", json!({}));
+    assert_eq!(k["kits"][0]["groups"][0]["picked"], true);
+    // "" takes none of a group that allows none; omitted goes back to the defaults.
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Extras", "items": ""}));
+    assert_eq!([qty(&mut s, "A-CSL"), qty(&mut s, "A-VNT")], [0.0, 0.0]);
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Handle"}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDB")], [1.0, 0.0]);
+    assert_eq!(s.job().unwrap().position(id).unwrap().picks.len(), 1);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(qty(&mut s, "A-HDB"), 1.0);
+
+    // Refused: no handle for a group that takes one, two of them, an unknown alternative, group or kit.
+    for (group, items, says) in [
+        ("Handle", json!([]), "takes exactly one"),
+        ("Handle", json!(["A-HDL", "A-HDB"]), "takes exactly one"),
+        ("Handle", json!(["A-GOLD"]), "no alternative `A-GOLD`"),
+        ("Colour", json!(["A-HDL"]), "no choice group `Colour`"),
+        ("Colour", json!(null), "no choice group `Colour`"),
+        ("Handle", json!([1]), "must be text"),
+        ("Handle", json!({"a": 1}), "list of accessory codes"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.pickKit", &json!({"kit": "K-TT", "group": group, "items": items})).unwrap_err();
+        assert!(e.to_string().contains(says), "{group} {items}: {e}");
+        assert!(state == self::state(&s));
+    }
+    let e = s.execute("position.pickKit", &json!({"kit": "K-NONE", "group": "Handle"})).unwrap_err();
+    assert!(e.to_string().contains("uses no kit `K-NONE`"), "{e}");
+    let many: Vec<String> = (0..=framecraft_doc::MAX_KIT_PICKS).map(|n| format!("A-{n}")).collect();
+    assert!(s.execute("position.pickKit", &json!({"kit": "K-TT", "group": "Extras", "items": many})).is_err());
+
+    // The pick goes with the job to its file and back.
+    let saved = s.job().unwrap().position(id).unwrap().picks.clone();
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().picks, saved);
 }
 
 #[test]

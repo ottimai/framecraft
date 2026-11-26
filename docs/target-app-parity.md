@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.w: kit choice groups from `.fpz`) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.x: optional fittings per item) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -13,8 +13,8 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Menu/command breadth | **41.2%** (54 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-16) |
 | Feature breadth (does each feature exist, weighted) | **~36%** | estimated from the area table below |
 | Ready for real work | **~33%** | estimated (dimension table below) |
-| Remaining to alpha | **~9–21 h** one agent | estimated |
-| Remaining to full parity | **~282–559 h** one agent | estimated |
+| Remaining to alpha | **~8–19 h** one agent | estimated |
+| Remaining to full parity | **~281–557 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -50,7 +50,7 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 | 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo, sorts by any column and draws a profile's section; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data, kept in a per-user catalog library with a bulk CLI import (89 public supplier archives import with their profile prices, accessories, glass and colours, profile roles, and picked default profiles and glazing beads for 2,280 of 2,787 series, which calculate as imported, and kits by name, with their gaskets by the metre, for 637; door leaves for 586, bottom rails for 1,420, thresholds for 1,200 and door kits for 343). List, inspect, import, use and export catalogs | Sized kit rows from `.fpz`; the picked defaults and kits checked against the supplier's |
 | 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Glass per light, part sizes, resize, merge, undo | Polygonal and template openings; sliding and folding sashes; two-leaf doors and side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; per-piece profiles, corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
-| 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice), weights, per item and per job | Picking optional groups per position, fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
+| 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice), weights, per item and per job | The store-in-job wizard's optional kits and fittings pages (an item picks them in Properties instead), fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
 | 5 | Bar optimisation | 8 | 55% | Best-fit decreasing across the job, kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre | Bar search, offcut stock kept between jobs, the optimiser's finer settings |
 | 6 | Estimate | 10 | 35% | The cost cascade from material through overheads and margins to the selling price, with labour and expenses from the catalog's tables, estimate presets, and its printout. Price lists: a window priced across a grid of sizes, kept in the catalog, for every customer or one with a discount | Pricing a job from a price list, the offer to the customer, revisions, alternatives, zero-cost items |
 | 7 | Printouts | 8 | 25% | Style sheets, materials, cutting list, bar plan and estimate as A4 PDF | About 15 more (item list, sections, assembly, glass, panel and fitting lists, bar summary, machining, offer, thermal); preview; printer setup; the company header; page numbers across a whole print run |
@@ -66,14 +66,14 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 48% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, their rows by size and by distance and their choice groups (the alternatives picked by default), door kits and colour prices per kg import, and an imported series calculates as it is; a job can't pick a group's other alternatives yet, and the hardware makers' kits and rows on other conditions do not import |
+| Supplier data | 20% | 49% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), door kits and colour prices per kg import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks), and the hardware makers' kits and rows on other conditions do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 10.15 + 9.6 + 3 + 1.5 + 5 + 1.75 + 2.5 = **33.5, ~33%** after rounding down.
+Weighted: 10.15 + 9.8 + 3 + 1.5 + 5 + 1.75 + 2.5 = **33.7, ~33%** after rounding down.
 
 ## Alpha gate
 
@@ -85,7 +85,7 @@ run, and the manuals give no worked cutting list for a casement window).
 
 | Needed | State |
 |---|---|
-| Supplier series with prices, accessories, glass and defaults | **fails**: prices, glass, picked defaults and kits with their gaskets, sized rows and default choices import; picking a kit's optional fittings per position and the hardware makers' kits do not (gap 1) |
+| Supplier series with prices, accessories, glass and defaults | **fails**: prices, glass, picked defaults and kits with their gaskets, sized rows and default choices import, and an item picks a kit's optional fittings; the hardware makers' kits do not import (gap 1) |
 | Editing a series in the UI | passes: the Database window, on a duplicated or imported catalog |
 | Rectangular windows | passes on the Demo 70 series |
 | Doors with a threshold and bottom rail | passes for one-leaf hinged doors: checked by hand on Demo 70; a supplier series' door calculates, not yet checked by hand (gap 2) |
@@ -121,6 +121,9 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-26: M1.x, optional fittings per item: `position.pickKit` and `position.kitChoices`, and
+  an Optional fittings section in Properties; the Demo 70 tilt-turn kit has a handle group and
+  extras. Supplier data 48 → 49%, ready ~33%; gap 1 4–11 h, alpha 8–19 h, total 281–557 h.
 - 2026-11-26: M1.w, kit choice groups from the `.fpz` kit and `.kgo` tables: a window takes the
   alternatives picked by default instead of all of them. Supplier data 47 → 48%, ready ~33%; gap 1
   5–13 h, alpha 9–21 h, total 282–559 h.

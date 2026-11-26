@@ -210,11 +210,69 @@ impl KitItem {
     }
 }
 
+/// A kit's choice group: its name, how many to pick and the accessories it holds, each once in
+/// item order, with the ones picked by default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KitGroup<'a> {
+    pub name: &'a str,
+    pub pick: Pick,
+    pub accessories: Vec<&'a str>,
+    pub defaults: Vec<&'a str>,
+}
+
+/// The accessories a job takes in some of a kit's choice groups instead of the defaults, by group
+/// name.
+pub type Chosen<'a> = BTreeMap<&'a str, &'a [String]>;
+
 impl Kit {
-    /// How many of each item (in order) one kit holds on a window of these sizes. Of a choice
-    /// group, the items picked by default count; a group of exactly one with none picked takes its
-    /// first item that fits the window.
-    pub fn amounts(&self, at: KitSizes) -> Vec<f64> {
+    /// The kit's choice groups, in the order their first items come.
+    pub fn groups(&self) -> Vec<KitGroup<'_>> {
+        let mut groups: Vec<KitGroup<'_>> = Vec::new();
+        let mut at: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
+        for (i, c) in self.items.iter().filter_map(|i| i.choice.as_ref().map(|c| (i, c))) {
+            let g = *at.entry(&c.group).or_insert_with(|| {
+                groups.push(KitGroup { name: &c.group, pick: c.pick, accessories: Vec::new(), defaults: Vec::new() });
+                groups.len() - 1
+            });
+            let Some(group) = groups.get_mut(g) else { continue };
+            if seen.insert((&c.group, &i.accessory)) {
+                group.accessories.push(&i.accessory);
+            }
+            if c.default && !group.defaults.contains(&i.accessory.as_str()) {
+                group.defaults.push(&i.accessory);
+            }
+        }
+        groups
+    }
+
+    /// Whether a job can take `items` (accessory codes) in the choice group `group`: each is one of
+    /// its alternatives, named once, and there are as many as the group allows.
+    pub fn check_pick(&self, group: &str, items: &[String]) -> Result<(), String> {
+        let groups = self.groups();
+        let Some(g) = groups.iter().find(|g| g.name == group) else {
+            return Err(format!("kit {} has no choice group `{group}`", self.code));
+        };
+        for (n, item) in items.iter().enumerate() {
+            if !g.accessories.contains(&item.as_str()) {
+                return Err(format!("kit {}'s group `{group}` has no alternative `{item}`", self.code));
+            }
+            if items.iter().take(n).any(|i| i == item) {
+                return Err(format!("`{item}` is named twice"));
+            }
+        }
+        match (g.pick, items.len()) {
+            (Pick::One, n) if n != 1 => Err(format!("kit {}'s group `{group}` takes exactly one", self.code)),
+            (Pick::UpToOne, n) if n > 1 => Err(format!("kit {}'s group `{group}` takes one or none", self.code)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether each item (in order) is in the kit on a window of these sizes: every item outside a
+    /// choice group; of a group in `chosen`, the items of the accessories it names; of the others,
+    /// the items picked by default, or for a group of exactly one with none picked, its first
+    /// item that fits the window.
+    pub fn taken(&self, at: KitSizes, chosen: &Chosen<'_>) -> Vec<bool> {
         // Per group: whether it is one with none picked, and whether that one is found.
         let mut open: BTreeMap<&str, bool> = BTreeMap::new();
         let mut picked: BTreeSet<&str> = BTreeSet::new();
@@ -228,19 +286,27 @@ impl Kit {
         self.items
             .iter()
             .map(|i| match &i.choice {
-                None => i.amount(at),
-                Some(c) if c.default => i.amount(at),
-                Some(c) if picked.contains(c.group.as_str()) => 0.0,
-                Some(c) => match open.get_mut(c.group.as_str()) {
-                    Some(found @ false) => {
-                        let n = i.amount(at);
-                        *found = n > 0.0;
-                        n
-                    }
-                    _ => 0.0,
+                None => true,
+                Some(c) => match chosen.get(c.group.as_str()) {
+                    Some(items) => items.contains(&i.accessory),
+                    None if c.default => true,
+                    None if picked.contains(c.group.as_str()) => false,
+                    None => match open.get_mut(c.group.as_str()) {
+                        Some(found @ false) => {
+                            *found = i.amount(at) > 0.0;
+                            *found
+                        }
+                        _ => false,
+                    },
                 },
             })
             .collect()
+    }
+
+    /// How many of each item (in order) one kit holds on a window of these sizes, of the choice
+    /// groups the items [`Kit::taken`] takes.
+    pub fn amounts(&self, at: KitSizes, chosen: &Chosen<'_>) -> Vec<f64> {
+        self.items.iter().zip(self.taken(at, chosen)).map(|(i, t)| if t { i.amount(at) } else { 0.0 }).collect()
     }
 }
 

@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~9–21 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~8–19 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.w: kit choice groups) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.x: optional fittings per item) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~33%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~9–21 h** one agent | estimated |
-| Remaining to full parity | **~282–559 h** one agent | estimated |
+| Remaining to alpha | **~8–19 h** one agent | estimated |
+| Remaining to full parity | **~281–557 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -81,6 +81,11 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-26** · M1.x: optional fittings per item. An item picks the alternatives of its kits'
+  choice groups (`position.pickKit`, read with `position.kitChoices`) in the Optional fittings
+  section of Properties; a stale pick is warned about and its group takes the defaults. The Demo 70
+  tilt-turn kit has a handle group and extras. Gap 1 4–11 h, alpha 8–19 h, total 281–557 h. Not
+  looked at in a screenshot yet (no display on the dev host).
 - **2026-11-26** · M1.w: kit choice groups. A kit item can be one of a choice group's
   alternatives (the manual's optional kits and fittings), a group taking exactly one, one or none,
   or any of them; a window takes the ones picked by default, and of a group of exactly one with

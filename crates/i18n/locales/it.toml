@@ -347,6 +347,15 @@ name = "Italiano"
 "Prices each, tax included, after the {pct} discount" = "Prezzi cadauno, IVA inclusa, con lo sconto del {pct}"
 
 "FrameCraft could not open its window." = "FrameCraft non è riuscito ad aprire la finestra."
+"Exactly one" = "Esattamente uno"
+"One or none" = "Uno o nessuno"
+"Any, or none" = "Qualsiasi, o nessuno"
+"none" = "nessuno"
+"Defaults" = "Predefiniti"
+"Take the kit's defaults again" = "Torna ai predefiniti del kit"
+"Kit" = "Kit"
+"Choice group" = "Gruppo di scelta"
+"Optional fittings" = "Ferramenta opzionale"
 
 # The ribbon, the application menu and the command labels.
 
@@ -527,6 +536,8 @@ name = "Italiano"
 "Vertical sections" = "Sezioni verticali"
 "Zero-cost items" = "Articoli a costo zero"
 "4-sided right-angle opening" = "Apertura a 4 lati ad angolo retto"
+"Optional fittings…" = "Ferramenta opzionale…"
+"Item fittings" = "Ferramenta posizione"
 
 # Errors the window shows. The engine writes them in English (the control channel, the CLI and
 # the logs read that); these are matched by their fixed text and filled with the same values.

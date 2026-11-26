@@ -1,4 +1,4 @@
-use super::{Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, Light, MAX_CELLS, NewPosition, Opening, Style};
+use super::{Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, KitPick, Light, MAX_CELLS, MAX_KIT_PICKS, NewPosition, Opening, Style};
 use framecraft_geom::{Rect, Side, limits};
 
 fn p(s: &str) -> CellPath {
@@ -232,6 +232,50 @@ fn position_edits_are_validated() {
     assert_eq!(job, before);
     job.update_position(id, |p| p.style.split(&CellPath::root(), Dir::Vertical, 2)).unwrap();
     assert_eq!(job.position(id).unwrap().style.layout().unwrap().regions.len(), 2);
+}
+
+/// A position's kit picks name a kit, a group and accessories, each group once, within the caps;
+/// a job file without them reads, and one with them writes them back.
+#[test]
+fn kit_picks_are_validated() {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(1200.0, 1400.0)).unwrap();
+    let pick = |kit: &str, group: &str, items: &[&str]| KitPick {
+        kit: kit.into(),
+        group: group.into(),
+        items: items.iter().map(|i| i.to_string()).collect(),
+    };
+    let fine = vec![pick("K-TT", "Handle", &["H-SILVER"]), pick("K-TT", "Corner", &[]), pick("K-AR", "Handle", &["H-BRONZE"])];
+    job.update_position(id, |p| {
+        p.picks = fine.clone();
+        Ok(())
+    })
+    .unwrap();
+    let before = job.clone();
+    let long = "x".repeat(limits::MAX_TEXT + 1);
+    let broken = [
+        vec![pick(" ", "Handle", &[])],
+        vec![pick("K-TT", "", &[])],
+        vec![pick("K-TT", "Handle", &[""])],
+        vec![pick("K-TT", "Handle", &[&long])],
+        vec![pick("K-TT", "Handle", &[]), pick("K-TT", "Handle", &["H-SILVER"])],
+        (0..=MAX_KIT_PICKS).map(|n| pick("K-TT", &n.to_string(), &[])).collect(),
+        vec![KitPick { items: vec!["A".into(); MAX_KIT_PICKS + 1], ..pick("K-TT", "Handle", &[]) }],
+    ];
+    for (n, picks) in broken.into_iter().enumerate() {
+        let r = job.update_position(id, |p| {
+            p.picks = picks;
+            Ok(())
+        });
+        assert!(r.is_err(), "{n}");
+        assert_eq!(job, before, "{n}");
+    }
+    let text = serde_json::to_string(&job).unwrap();
+    assert_eq!(serde_json::from_str::<Job>(&text).unwrap(), job);
+    let mut bare = Job::new("J", "demo");
+    bare.add_position(window(1200.0, 1400.0)).unwrap();
+    assert!(!serde_json::to_string(&bare).unwrap().contains("picks"));
+    assert!(serde_json::from_str::<KitPick>(r#"{"kit": "K", "group": "G", "extra": 1}"#).is_err());
 }
 
 #[test]

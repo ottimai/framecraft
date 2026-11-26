@@ -248,6 +248,11 @@ fn list_fields_are_written_as_text_not_json() {
         let code = v["records"][0]["code"].as_str().unwrap().to_string();
         set(&mut app, &json!({"record": code})).unwrap();
         let items = |app: &FrameApp| app.database.editor.as_ref().unwrap().fields.iter().find(|f| f.name == "items").unwrap().clone();
+        // The demo kit has choice groups, which the list text can't hold; without them it can.
+        assert_eq!(items(&app).kind, FieldKind::Json);
+        let plain = json!([{"accessory": "A-TTG", "qty": 1.0}, {"accessory": "A-HDL", "qty": 1.0}]);
+        app.run("catalog.setRecord", json!({"catalog": "mine", "table": "kits", "code": code, "fields": {"items": plain}})).unwrap();
+        set(&mut app, &json!({"record": code})).unwrap();
         assert_eq!(items(&app).kind, FieldKind::List(SHAPES[7].1));
         assert_eq!(items(&app).value, "A-TTG; 1\nA-HDL; 1");
         frame(&mut app, &ctx);

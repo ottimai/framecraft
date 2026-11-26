@@ -200,14 +200,11 @@ applies = "casement"
 accessory = "A-HDL"
 qty = { kind = "each", n = 1.0 }
 
+# A tilt-turn sash takes the kit K-TT: its gear, a handle (one of three) and, if the job picks
+# them, a child-safety lock and a ventilation stay.
 [[series.kits]]
 applies = "tilt_turn"
-accessory = "A-TTG"
-qty = { kind = "each", n = 1.0 }
-
-[[series.kits]]
-applies = "tilt_turn"
-accessory = "A-HDL"
+accessory = "K-TT"
 qty = { kind = "each", n = 1.0 }
 
 [[series.kits]]
@@ -321,6 +318,30 @@ unit = "piece"
 price = 48.00
 
 [[accessories]]
+code = "A-HDB"
+description = "Window handle, bronze"
+unit = "piece"
+price = 21.00
+
+[[accessories]]
+code = "A-HDK"
+description = "Window handle with key lock"
+unit = "piece"
+price = 26.50
+
+[[accessories]]
+code = "A-CSL"
+description = "Child-safety lock"
+unit = "piece"
+price = 9.80
+
+[[accessories]]
+code = "A-VNT"
+description = "Ventilation stay"
+unit = "piece"
+price = 7.40
+
+[[accessories]]
 code = "A-STY"
 description = "Hung sash stay"
 unit = "piece"
@@ -350,6 +371,20 @@ description = "Door lock with handles"
 unit = "piece"
 price = 65.00
 
+# The tilt-turn rule's kit. Its handles are a choice group (exactly one, the plain handle unless
+# the job picks another); the lock and the stay are extras the job may add.
+[[kits]]
+code = "K-TT"
+description = "Tilt-turn hardware set"
+items = [
+    { accessory = "A-TTG", qty = 1.0 },
+    { accessory = "A-HDL", qty = 1.0, choice = { group = "Handle", pick = "one", default = true } },
+    { accessory = "A-HDB", qty = 1.0, choice = { group = "Handle", pick = "one" } },
+    { accessory = "A-HDK", qty = 1.0, choice = { group = "Handle", pick = "one" } },
+    { accessory = "A-CSL", qty = 1.0, choice = { group = "Extras", pick = "any" } },
+    { accessory = "A-VNT", qty = 1.0, choice = { group = "Extras", pick = "any" } },
+]
+
 # The tables below are examples of the other archives; none is used by the demo series' rules or
 # colours, so they change no calculation until a job or a record names them.
 
@@ -371,10 +406,6 @@ code = "T-ANO"
 name = "Anodising, 15 micron"
 price_kg = 0.65
 
-[[kits]]
-code = "K-TT"
-description = "Tilt-turn hardware set"
-items = [{ accessory = "A-TTG", qty = 1.0 }, { accessory = "A-HDL", qty = 1.0 }]
 
 [[labour]]
 code = "L-CUT"
