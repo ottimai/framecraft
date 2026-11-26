@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{Applies, Catalog, Measure, Profile, Role, Series, Unit};
+use framecraft_catalog::{Applies, Catalog, KitSizes, Measure, Profile, Role, Series, Unit};
 use framecraft_doc::{CellPath, Edge, Opening, Position};
 use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
 use serde::Serialize;
@@ -543,7 +543,12 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     }
 
     let mut accessories: Vec<AccessoryLine> = Vec::new();
+    // A kit's size conditions read the window's width and height and the width of the sash it is
+    // fitted to; a kit on the frame or a fixed light reads the first sash's.
+    let is_sash = |a: Applies| matches!(a, Applies::Sash | Applies::Casement | Applies::TiltTurn | Applies::Hung | Applies::Door);
+    let first_sash = kit_items.iter().find(|(a, _)| is_sash(*a)).map_or(0.0, |(_, m)| m.width);
     for (applies, m) in &kit_items {
+        let sizes = KitSizes { width: style.width, height: style.height, sash: if is_sash(*applies) { m.width } else { first_sash } };
         for rule in series.kits.iter().filter(|k| k.applies == *applies) {
             let n = rule.qty.eval(|what| m.get(what)) * qty as f64;
             if n <= 0.0 {
@@ -551,7 +556,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             }
             // A rule names an accessory, or a kit of them.
             let items: Vec<(&str, f64)> = match catalog.kit(&rule.accessory) {
-                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.amount(style.width, style.height))).collect(),
+                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.amount(sizes))).collect(),
                 Err(_) => vec![(rule.accessory.as_str(), n)],
             };
             for (code, n) in items.into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {

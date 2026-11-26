@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.p: colour prices from `.fpz` finish and colour-group tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.v: sized kit rows from `.fpz`) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, colour prices and each series' door leaf, bottom rail, threshold and door kit; not sized kit rows (**alpha blocker**) | Supplier data | 9–20 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets and sized rows, colour prices and each series' door leaf, bottom rail, threshold and door kit; not a kit's choice groups or the hardware makers' kits (**alpha blocker**) | Supplier data | 7–16 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~286–566 h. To alpha: gaps 1 and 2, ~13–28 h.
+Total ~284–562 h. To alpha: gaps 1 and 2, ~11–24 h.
 
 ## Entries
 
@@ -52,18 +52,29 @@ From these each series gets a default frame, sash and mullion, bead rules by gla
 hold. Archives don't name the defaults, so they are picked (the first sash and frame by code with
 beads for their rebate, a priced one first) and the import report says to check them. The rest
 of each archive's files are counted without being used. The kit table (`.kit`) gives kits of
-accessories by the piece and gaskets by the metre: a kit keeps its rows with no size condition, a
-gasket measured on the window's height, width, perimeter or three sides by the row's measure code
-(read off the archives) or by a formula that adds its width and height, and each series
-gets a kit rule for its one-sash casement, tilt-turn and hopper window, matched by the kits' names
+accessories by the piece and gaskets by the metre: a gasket measured on the window's height,
+width, perimeter or three sides by the row's measure code (read off the archives) or by a formula
+that adds its width and height. A row can hang on the window's size, the manual's range and
+distance systems: up to eight conditions, each a size in a range, both ends included (the
+window's width, height, perimeter, three sides, the first sash's width or a formula of the width
+and height such as `L/2+45`), and a count of one per whole distance along such a size, kept
+between the row's quantity and an optional most. Rows on other conditions (a sash's weight,
+another sash, a sliding window's tracks or profiles, other formula variables) are left out and
+counted. Each series gets a kit rule for its one-sash casement, tilt-turn and hopper window, matched by the kits' names
 (archives don't say which kit a window takes; sliding kits are not taken for a casement). The profile prices in other finishes (`.pro`) and per
 colour group (`.CCP`, with the groups in `.cls`) give each finish a price per kg over the mill
 finish, the median over the profiles priced both ways: a colour group becomes a surface treatment
 its colours are made with, and a finish named like a colour prices it. Profiles without a weight
-can't price a finish per kg, so some archives' finishes stay unpriced. Still missing: the kit rows left out (profiles,
-rows by size, other formulas), gaskets measured on the sash or glass rather than the window's
-outer size, the hardware makers' own kit files some archives carry,
-and the picked defaults compared with the supplier's own. Doors import: a series' door leaf is
+can't price a finish per kg, so some archives' finishes stay unpriced. Still missing: a kit's
+choice groups (rows sharing a group text and id in fields 35 and 38 are alternatives, the one
+marked 1 in field 34 the default; all of them are added today, an over-count: next, M1.w), the
+kit rows left out (profiles, other conditions and formulas), gaskets and sizes measured on the
+sash, glass or opening rather than the window's outer size (a sash's width is its outer width,
+where the incumbent measures it at the hardware groove by default), the hardware makers' own kit
+files some archives carry, a form for sized kit items in the Database window (they are edited as
+JSON), and the picked defaults compared with the supplier's own. The count by distance rounds
+down: the manual doesn't say, but over a thousand supplier formulas add one distance to the size
+(`2*L+4*H+2000` every 2000 mm), which only rounds up on that reading. Doors import: a series' door leaf is
 the first sash whose description names a door (*porta*, *portoncino*; a French window's
 *portafinestra* doesn't, and a double-action leaf comes last), the bottom rail the first profile
 with use code 8120 and the leaf's rebate, the threshold the first with 8130, and the door kit the
@@ -80,8 +91,13 @@ skipped as out of range. 2,280 of the 2,787 series get default profiles and 1,52
 the rest lack a frame or sash in the use tables or a glazing table. Checked in the VM on one
 imported aluminium series with nothing entered by hand: a new 1200 × 1400 mm two-light window
 (one fixed light, one casement) took the picked frame, sash, mullion, beads, colour and glass and
-calculated from the archive's own profile and glass prices. 42,726 kits import and 658 series get
-kit rules.
+calculated from the archive's own profile and glass prices. On the 90 archives the import reads
+today, 49,858 kits import (47,272 before sized rows were read) and 707 series get kit rules
+(684). 149,916 of their 499,156 items hang on the window's size: 138,543 on conditions (92,894 on
+the height, 29,938 on the width, 11,763 on the first sash's width) and 11,377 counted by
+distance. Domal's TOP55 casement kit, for one, takes two, three or four of its hinge item
+(`D4240046`) on a window up to 1200, 1800 or 5000 mm wide; checked with the CLI on 1000, 1500
+and 2000 mm windows.
 
 ### 2. Comparison with the manuals
 

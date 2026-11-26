@@ -14,8 +14,8 @@ mod demo;
 mod tables;
 pub use demo::{DEMO70_TOML, demo70};
 pub use tables::{
-    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitItem, LabourRate, MAX_PRICE_LIST_SIZES, Panel, Phase, PriceList,
-    ProfileThermal, Treatment,
+    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitDim, KitEvery, KitItem, KitRange, KitSizes, LabourRate,
+    MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, PriceList, ProfileThermal, Treatment,
 };
 
 /// Why a catalog cannot be used.
@@ -717,6 +717,20 @@ impl Catalog {
                 check_range(&format!("kit {} quantity", k.code), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
                 check_range(&format!("kit {} width factor", k.code), i.width, 0.0, MAX_KIT_FACTOR)?;
                 check_range(&format!("kit {} height factor", k.code), i.height, 0.0, MAX_KIT_FACTOR)?;
+                if i.when.len() > MAX_KIT_CONDITIONS {
+                    return Err(CatalogError::Invalid(format!("kit {}: {} has more than {MAX_KIT_CONDITIONS} size conditions", k.code, i.accessory)));
+                }
+                let what = |s: &str| format!("kit {} {s} of {}", k.code, i.accessory);
+                for r in &i.when {
+                    check_kit_dim(&what("condition"), &r.of)?;
+                    check_range(&what("condition minimum"), r.min, -MAX_KIT_SIZE, MAX_KIT_SIZE)?;
+                    check_range(&what("condition maximum"), r.max, r.min, MAX_KIT_SIZE)?;
+                }
+                if let Some(e) = &i.every {
+                    check_kit_dim(&what("distance"), &e.of)?;
+                    check_range(&what("distance"), e.mm, 1.0, limits::MAX_LENGTH_MM)?;
+                    check_range(&what("most by distance"), e.max, 0.0, f64::from(limits::MAX_QTY))?;
+                }
             }
         }
         for l in &self.labour {
@@ -921,6 +935,15 @@ fn text(what: &str, s: &str, required: bool) -> Result<(), CatalogError> {
     if s.len() > limits::MAX_TEXT {
         return Err(CatalogError::Invalid(format!("{what} is longer than {} bytes", limits::MAX_TEXT)));
     }
+    Ok(())
+}
+
+/// A kit size's factors stay small and its constant inside a size.
+fn check_kit_dim(what: &str, d: &KitDim) -> Result<(), CatalogError> {
+    for v in [d.width, d.height, d.sash] {
+        check_range(what, v, -MAX_KIT_FACTOR, MAX_KIT_FACTOR)?;
+    }
+    check_range(what, d.mm, -MAX_KIT_SIZE, MAX_KIT_SIZE)?;
     Ok(())
 }
 

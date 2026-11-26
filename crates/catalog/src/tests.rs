@@ -165,3 +165,64 @@ fn a_price_list_has_one_price_per_size_in_order() {
     c.price_lists.push(good);
     assert!(c.validate().is_err(), "codes are unique");
 }
+
+#[test]
+fn a_kit_item_can_hang_on_the_window_size() {
+    use super::{Kit, KitDim, KitEvery, KitItem, KitRange, KitSizes};
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
+    let tall = KitRange { of: KitDim::HEIGHT, min: 1200.1, max: 2400.0 };
+    let low = KitRange { of: KitDim::HEIGHT, min: 0.0, max: 1200.0 };
+    let narrow = KitRange { of: KitDim::SASH, min: 400.0, max: 560.0 };
+    let item = |when: Vec<KitRange>, every: Option<KitEvery>| KitItem { when, every, ..KitItem::each("A-HDL", 2.0) };
+    assert_eq!(item(vec![tall], None).amount(at), 2.0);
+    assert_eq!(item(vec![low], None).amount(at), 0.0);
+    // Every condition must hold; both ends are in the range.
+    assert_eq!(item(vec![tall, narrow], None).amount(at), 2.0);
+    assert_eq!(item(vec![tall, narrow], None).amount(KitSizes { sash: 560.1, ..at }), 0.0);
+    // By distance: whole distances along three sides (4000 mm), kept between the quantity and
+    // the most.
+    let three = KitDim { width: 1.0, height: 2.0, ..KitDim::default() };
+    let every = |mm: f64, max: f64| Some(KitEvery { of: three, mm, max });
+    assert_eq!(item(vec![], every(500.0, 0.0)).amount(at), 8.0);
+    assert_eq!(item(vec![], every(450.0, 0.0)).amount(at), 8.0);
+    assert_eq!(item(vec![], every(500.0, 6.0)).amount(at), 6.0);
+    assert_eq!(item(vec![], every(3000.0, 0.0)).amount(at), 2.0);
+    assert_eq!(item(vec![], every(500.0, 1.0)).amount(at), 2.0);
+    let less = KitDim { height: 1.0, mm: -2000.0, ..KitDim::default() };
+    assert_eq!(item(vec![], Some(KitEvery { of: less, mm: 100.0, max: 0.0 })).amount(at), 2.0);
+    // A length by distance: so many runs of it.
+    let gasket = KitItem { every: every(1000.0, 0.0), ..KitItem::length("A-GSW", 1.0, 1.0, 0.0) };
+    assert_eq!(gasket.amount(at), 4.0 * 1.2);
+    // Junk sizes count nothing rather than something.
+    assert_eq!(item(vec![tall], None).amount(KitSizes { height: f64::NAN, ..at }), 0.0);
+
+    let mut c = demo70().unwrap();
+    let sized = Kit {
+        code: "K-SIZED".into(),
+        description: String::new(),
+        items: vec![item(vec![tall, narrow], None), item(vec![], every(500.0, 6.0)), KitItem::each("A-HDL", 1.0)],
+    };
+    c.kits.push(sized.clone());
+    c.validate().unwrap();
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.kits.last(), Some(&sized));
+    // A plain item is written as before.
+    assert!(!c.to_toml().unwrap().contains("when = []"));
+
+    let broken: [fn(&mut KitItem); 8] = [
+        |i| i.when[0].max = f64::NAN,
+        |i| i.when[0].min = 3000.0,
+        |i| i.when[0].of.width = 101.0,
+        |i| i.when[0].of.mm = 2e6,
+        |i| i.when = vec![i.when[0]; 9],
+        |i| i.every = Some(KitEvery { of: KitDim::WIDTH, mm: 0.5, max: 0.0 }),
+        |i| i.every = Some(KitEvery { of: KitDim::WIDTH, mm: 500.0, max: -1.0 }),
+        |i| i.every = Some(KitEvery { of: KitDim { sash: f64::INFINITY, ..KitDim::default() }, mm: 500.0, max: 0.0 }),
+    ];
+    for (n, f) in broken.iter().enumerate() {
+        let mut bad = c.clone();
+        let Some(i) = bad.kits.last_mut().and_then(|k| k.items.first_mut()) else { panic!("no item") };
+        f(i);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+}

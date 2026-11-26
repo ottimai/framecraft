@@ -60,17 +60,120 @@ pub struct KitItem {
     pub width: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub height: f64,
+    /// The item is in the kit only on a window where every one of these sizes is in its range
+    /// (a heavier hinge from 1200 mm high).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub when: Vec<KitRange>,
+    /// The count grows with a size of the window: one more for every whole `mm` of it, but never
+    /// fewer than `qty` (locking points along the height).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub every: Option<KitEvery>,
+}
+
+/// The most size conditions one kit item can have.
+pub const MAX_KIT_CONDITIONS: usize = 8;
+
+/// The largest size (mm) a kit condition or count is measured against: well past any window's
+/// perimeter.
+pub const MAX_KIT_SIZE: f64 = 1_000_000.0;
+
+/// The sizes of one window a kit is measured on (mm).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct KitSizes {
+    pub width: f64,
+    pub height: f64,
+    /// The width of the sash the kit is fitted to (0 when there is none).
+    pub sash: f64,
+}
+
+/// A size of the window, as `width` × its width + `height` × its height + `sash` × the width of
+/// its sash + `mm` (mm): the height is `height: 1`, three sides (2H+L) `width: 1, height: 2`, and
+/// "the width less 300 mm" `width: 1, mm: -300`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitDim {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub height: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sash: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mm: f64,
+}
+
+impl KitDim {
+    pub const WIDTH: KitDim = KitDim { width: 1.0, height: 0.0, sash: 0.0, mm: 0.0 };
+    pub const HEIGHT: KitDim = KitDim { width: 0.0, height: 1.0, sash: 0.0, mm: 0.0 };
+    pub const SASH: KitDim = KitDim { width: 0.0, height: 0.0, sash: 1.0, mm: 0.0 };
+
+    /// The size on a window (mm).
+    pub fn on(&self, at: KitSizes) -> f64 {
+        self.width * at.width + self.height * at.height + self.sash * at.sash + self.mm
+    }
+}
+
+/// A size condition: `of` between `min` and `max` (mm), both included.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitRange {
+    pub of: KitDim,
+    #[serde(default)]
+    pub min: f64,
+    pub max: f64,
+}
+
+impl KitRange {
+    pub fn holds(&self, at: KitSizes) -> bool {
+        let v = self.of.on(at);
+        v.is_finite() && v >= self.min && v <= self.max
+    }
+}
+
+/// A count by distance: as many as there are whole `mm` in `of`, kept between the item's own
+/// quantity and `max` (0: no maximum).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitEvery {
+    pub of: KitDim,
+    pub mm: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub max: f64,
+}
+
+impl KitEvery {
+    /// The count on a window, never below `base`.
+    pub fn count(&self, base: f64, at: KitSizes) -> f64 {
+        let along = self.of.on(at);
+        if !(along.is_finite() && self.mm.is_finite() && self.mm > 0.0) {
+            return base;
+        }
+        let mut n = (along / self.mm).floor().clamp(0.0, f64::from(framecraft_geom::limits::MAX_QTY));
+        if self.max > 0.0 {
+            n = n.min(self.max);
+        }
+        n.max(base)
+    }
 }
 
 impl KitItem {
     /// A fixed quantity of an accessory.
     pub fn each(accessory: impl Into<String>, qty: f64) -> KitItem {
-        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0 }
+        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0, when: Vec::new(), every: None }
     }
 
-    /// How many one kit holds on a window `width` × `height` (mm).
-    pub fn amount(&self, width: f64, height: f64) -> f64 {
-        let q = if self.width == 0.0 && self.height == 0.0 { self.qty } else { self.qty * (self.width * width + self.height * height) / 1000.0 };
+    /// A length of an accessory that follows the window (see [`KitItem::width`]).
+    pub fn length(accessory: impl Into<String>, qty: f64, width: f64, height: f64) -> KitItem {
+        KitItem { width, height, ..KitItem::each(accessory, qty) }
+    }
+
+    /// How many one kit holds on a window of these sizes: none when a size condition fails.
+    pub fn amount(&self, at: KitSizes) -> f64 {
+        if !self.when.iter().all(|r| r.holds(at)) {
+            return 0.0;
+        }
+        let n = self.every.map_or(self.qty, |e| e.count(self.qty, at));
+        let q = if self.width == 0.0 && self.height == 0.0 { n } else { n * (self.width * at.width + self.height * at.height) / 1000.0 };
         if q.is_finite() && q > 0.0 { q } else { 0.0 }
     }
 }

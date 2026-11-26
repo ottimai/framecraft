@@ -280,6 +280,14 @@ fn list_fields_are_written_as_text_not_json() {
         assert!(matches!(kind("sash_min"), Some((FieldKind::List(Shape::Numbers), _))));
         // A kit rule's quantity is a choice of formulas: still JSON.
         assert!(matches!(kind("kits"), Some((FieldKind::Json, _))));
+        // So are a kit's items when one hangs on the window's size: the conditions are kept.
+        let sized = json!({"code": "K-S", "description": "", "items": [
+            {"accessory": "A-HDL", "qty": 1.0, "when": [{"of": {"height": 1.0}, "min": 1200.0, "max": 2400.0}]},
+            {"accessory": "A-TTG", "qty": 2.0, "every": {"of": {"width": 1.0, "height": 2.0}, "mm": 500.0}},
+        ]});
+        let kit = editor(table("kits").unwrap(), Some("K-S".into()), &sized);
+        assert!(matches!(kit.fields.iter().find(|f| f.name == "items").map(|f| &f.kind), Some(FieldKind::Json)));
+        assert_eq!(record_of(&kit).unwrap().get("items"), sized.get("items"));
         let back = record_of(&ed).unwrap();
         for k in ["defaults", "sash_min", "sash_max", "beads"] {
             assert_eq!(back.get(k), s.get(k), "{k}");

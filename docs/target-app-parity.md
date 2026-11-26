@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.p: colour prices from `.fpz` finish and colour-group tables) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.v: sized kit rows from `.fpz`) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -12,9 +12,9 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 |---|---|---|
 | Menu/command breadth | **41.2%** (54 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-16) |
 | Feature breadth (does each feature exist, weighted) | **~36%** | estimated from the area table below |
-| Ready for real work | **~32%** | estimated (dimension table below) |
-| Remaining to alpha | **~13–28 h** one agent | estimated |
-| Remaining to full parity | **~286–566 h** one agent | estimated |
+| Ready for real work | **~33%** | estimated (dimension table below) |
+| Remaining to alpha | **~11–24 h** one agent | estimated |
+| Remaining to full parity | **~284–562 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -66,14 +66,14 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 45% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, door kits and colour prices per kg import, and an imported series calculates as it is; sized kit rows do not |
+| Supplier data | 20% | 47% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre and their rows by size and by distance, door kits and colour prices per kg import, and an imported series calculates as it is; a kit's choice groups are all added (an over-count), and the hardware makers' kits and rows on other conditions do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 10.15 + 9 + 3 + 1.5 + 5 + 1.75 + 2.5 = **32.9, ~32%** after rounding down.
+Weighted: 10.15 + 9.4 + 3 + 1.5 + 5 + 1.75 + 2.5 = **33.3, ~33%** after rounding down.
 
 ## Alpha gate
 
@@ -85,7 +85,7 @@ run, and the manuals give no worked cutting list for a casement window).
 
 | Needed | State |
 |---|---|
-| Supplier series with prices, accessories, glass and defaults | **fails**: prices, glass, picked defaults and kits with their gaskets import; sized kit rows and hardware makers' kits do not (gap 1) |
+| Supplier series with prices, accessories, glass and defaults | **fails**: prices, glass, picked defaults and kits with their gaskets and sized rows import; a kit's choice groups and the hardware makers' kits do not (gap 1) |
 | Editing a series in the UI | passes: the Database window, on a duplicated or imported catalog |
 | Rectangular windows | passes on the Demo 70 series |
 | Doors with a threshold and bottom rail | passes for one-leaf hinged doors: checked by hand on Demo 70; a supplier series' door calculates, not yet checked by hand (gap 2) |
@@ -121,6 +121,9 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-26: M1.v, kit rows by the window's size (up to eight range conditions) and by distance
+  from the `.fpz` kit table. Supplier data 45 → 47%, ready ~33%; gap 1 7–16 h, alpha 11–24 h,
+  total 284–562 h.
 - 2026-11-16: M1.u, one-leaf doors with a bottom rail and threshold, and each `.fpz` series' door
   leaf, rail, threshold and door kit. Style designer 25 → 30%, supplier data 43 → 45%, features
   depth 28 → 29%, ready ~32%; gap 4 20–42 h, alpha 13–28 h, total 286–566 h.

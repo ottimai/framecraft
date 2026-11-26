@@ -454,6 +454,200 @@ fn a_gasket_formula_is_read_only_when_it_adds_width_and_height() {
 }
 
 #[test]
+fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
+    use super::kits::formula;
+    use framecraft_catalog::KitDim;
+    let d = |width: f64, height: f64, mm: f64| Some(KitDim { width, height, sash: 0.0, mm });
+    assert_eq!(formula("L/2+45"), d(0.5, 0.0, 45.0));
+    assert_eq!(formula("(4*L)+130"), d(4.0, 0.0, 130.0));
+    assert_eq!(formula("H-300"), d(0.0, 1.0, -300.0));
+    assert_eq!(formula("2*L+5*H+2000"), d(2.0, 5.0, 2000.0));
+    assert_eq!(formula(" h - 2 * 150 "), d(0.0, 1.0, -300.0));
+    assert_eq!(formula("P/4"), d(0.5, 0.5, 0.0));
+    assert_eq!(formula("2*(L+H)-L"), d(1.0, 2.0, 0.0));
+    assert_eq!(formula("0,5*L"), d(0.5, 0.0, 0.0));
+    assert_eq!(formula("1000"), d(0.0, 0.0, 1000.0));
+    assert_eq!(formula("L-L"), d(0.0, 0.0, 0.0));
+    for junk in [
+        "",
+        "H+AE+AE",
+        "O1+AE+AE",
+        "HND",
+        "LBOX/2",
+        "L1",
+        "L*H",
+        "L/H",
+        "L/0",
+        "L/(2-2)",
+        "-L",
+        "L--H",
+        "L+",
+        "()",
+        "(L",
+        "L)",
+        "1.2.3*L",
+        "1e5*L",
+        "200*L",
+        "9999999",
+        "2**L",
+        "((((((((((L))))))))))",
+        "é*L",
+        &"L+".repeat(40),
+    ] {
+        assert_eq!(formula(junk), None, "{junk:?}");
+    }
+}
+
+/// A kit row as the current archives write it (82 fields), zero or empty but for `set`.
+fn sized_row(kit: &str, kind: u8, code: &str, qty: &str, set: &[(usize, &str)]) -> String {
+    let mut f: Vec<String> =
+        (0..82).map(|i| if [13, 15, 29, 44, 50, 56, 62, 68, 74, 80].contains(&i) { String::new() } else { "0".into() }).collect();
+    for (i, v) in [(0, "ACME"), (1, kit), (2, "Kit"), (6, "ACME"), (7, "S70"), (8, code), (9, "Item"), (10, qty)] {
+        f[i] = v.into();
+    }
+    f[5] = kind.to_string();
+    for (i, v) in set {
+        f[*i] = (*v).into();
+    }
+    f.join(";")
+}
+
+#[test]
+fn kit_rows_by_size_and_by_distance_are_taken() {
+    use framecraft_catalog::{KitDim, KitEvery, KitRange};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let k = "S70 1ANTA FIN";
+    let old: String = sized_row(k, 1, "H5", "1", &[(23, "1"), (27, "1000")]).split(';').take(40).collect::<Vec<_>>().join(";");
+    let kits = [
+        // Two hinges by height, in ranges that meet: two items, not one.
+        sized_row(k, 1, "H5", "2", &[(23, "1"), (27, "1200")]),
+        sized_row(k, 1, "H5", "3", &[(23, "1"), (26, "1200.1"), (27, "2400")]),
+        // A formula in the first condition and the first sash's width in the second.
+        sized_row(k, 1, "A1", "1", &[(23, "5"), (15, "L/2+45"), (26, "300"), (27, "9000"), (32, "101"), (30, "400"), (31, "800")]),
+        // By distance: along three sides, at most 6; along a formula.
+        sized_row(k, 1, "A1", "2", &[(24, "500"), (25, "6"), (81, "4")]),
+        sized_row(k, 1, "A1", "1", &[(24, "300"), (81, "5"), (80, "H-300")]),
+        // A gasket round the window only up to 1000 mm wide; a later plain row of it adds to
+        // the plain one, not to it.
+        sized_row(k, 4, "G7", "1", &[(12, "3"), (23, "2"), (27, "1000")]),
+        sized_row(k, 4, "G7", "1", &[(12, "1")]),
+        sized_row(k, 4, "G7", "1", &[(12, "2")]),
+        // Plain rows still add up.
+        sized_row(k, 1, "A1", "1", &[]),
+        sized_row(k, 1, "A1", "1", &[]),
+        // An old, shorter row reads as far as it goes.
+        old,
+        // Left out: a sash's weight, a sliding window's profile, a distance with no size, an
+        // unknown formula variable, a length offset, an empty range, a range with no size, a
+        // range upside down, a distance under 1 mm.
+        sized_row(k, 1, "A1", "1", &[(23, "201"), (27, "130")]),
+        sized_row(k, 1, "A1", "1", &[(47, "41")]),
+        sized_row(k, 1, "A1", "1", &[(24, "500")]),
+        sized_row(k, 1, "A1", "1", &[(23, "5"), (15, "H+AE"), (27, "900")]),
+        sized_row(k, 1, "A1", "1", &[(16, "10")]),
+        sized_row(k, 1, "A1", "1", &[(23, "1")]),
+        sized_row(k, 1, "A1", "1", &[(26, "100"), (27, "200")]),
+        sized_row(k, 1, "A1", "1", &[(23, "2"), (26, "900"), (27, "800")]),
+        sized_row(k, 1, "A1", "1", &[(24, "0,5"), (81, "1")]),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        t(
+            "fit",
+            "ACME;SCREWS;A1;;Screw 4x20;ACC. PEZZO;1;100;GR;0.5000;;;;0;1;\n\
+             ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;",
+        ),
+        t("kit", &kits),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let items = &cat.kits.iter().find(|x| x.code == k).unwrap().items;
+    let range = |of: KitDim, min: f64, max: f64| KitRange { of, min, max };
+    type Row<'a> = (&'a str, f64, f64, f64, &'a [KitRange], Option<KitEvery>);
+    let got: Vec<Row> = items.iter().map(|i| (i.accessory.as_str(), i.qty, i.width, i.height, i.when.as_slice(), i.every)).collect();
+    let three = KitDim { width: 1.0, height: 2.0, ..KitDim::default() };
+    let half = KitDim { width: 0.5, mm: 45.0, ..KitDim::default() };
+    let less = KitDim { height: 1.0, mm: -300.0, ..KitDim::default() };
+    assert_eq!(
+        got,
+        [
+            ("A1", 1.0, 0.0, 0.0, &[range(half, 300.0, 9000.0), range(KitDim::SASH, 400.0, 800.0)][..], None),
+            ("A1", 2.0, 0.0, 0.0, &[][..], Some(KitEvery { of: three, mm: 500.0, max: 6.0 })),
+            ("A1", 1.0, 0.0, 0.0, &[][..], Some(KitEvery { of: less, mm: 300.0, max: 0.0 })),
+            ("A1", 2.0, 0.0, 0.0, &[][..], None),
+            ("G7", 1.0, 2.0, 2.0, &[range(KitDim::WIDTH, 0.0, 1000.0)][..], None),
+            ("G7", 1.0, 1.0, 1.0, &[][..], None),
+            ("H5", 2.0, 0.0, 0.0, &[range(KitDim::HEIGHT, 0.0, 1200.0)][..], None),
+            ("H5", 3.0, 0.0, 0.0, &[range(KitDim::HEIGHT, 1200.1, 2400.0)][..], None),
+            ("H5", 1.0, 0.0, 0.0, &[range(KitDim::HEIGHT, 0.0, 1000.0)][..], None),
+        ]
+    );
+    let r = &import.report.tables;
+    assert_eq!((r.kits, r.kit_items_sized, r.kit_rows_left_out), (1, 7, 9));
+    assert!(import.report.notes.iter().any(|n| n.contains("7 of their items only on some sizes")), "{:?}", import.report.notes);
+    cat.validate().unwrap();
+}
+
+#[test]
+fn junk_in_kit_sizes_never_panics_and_validates() {
+    let junk = [
+        "",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "101",
+        "201",
+        "-1",
+        "0,5",
+        "1e308",
+        "-1e308",
+        "NaN",
+        "inf",
+        "9999999",
+        "L",
+        "(((((((((L)))))))))",
+        "L*H",
+        "L/0",
+        "2*L+5*H+2000",
+        "P/0,0001",
+        "99*P-99*P+L",
+        "é",
+        "\u{0}",
+    ];
+    let fields = [10, 12, 13, 15, 16, 23, 24, 25, 26, 27, 29, 30, 31, 32, 44, 45, 46, 47, 74, 75, 76, 77, 80, 81];
+    let mut seed = 0x2545_f491_u32;
+    let mut next = move || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as usize
+    };
+    let mut rows = Vec::new();
+    for n in 0..600 {
+        // A few junk fields a row, on a gasket's measure and a plausible quantity.
+        let (kind, code) = if n % 2 == 0 { (1, "A1") } else { (4, "G7") };
+        let mut set = vec![(12, ["1", "2", "3", "4", "5"][n % 5]), (23, ["1", "5", "101"][n % 3]), (15, "L/2"), (27, "2000"), (24, "300"), (81, "2")];
+        if kind == 4 {
+            set.push((13, "2*L+H"));
+        }
+        set.extend((0..1 + n % 4).map(|_| (fields[next() % fields.len()], junk[next() % junk.len()])));
+        rows.push(sized_row("S70 1ANTA FIN", kind, code, ["1", "2", "0,5"][n % 3], &set));
+    }
+    let z = zip_of(&[
+        dxf("S70", "S70", "F1", section(70.0, 60.0, &[])),
+        ("Accessori/ACME/a.fit".into(), b"ACME;S;A1;;Screw;ACC. PEZZO;1;1;GR;0.5\r\nACME;G;G7;;Gasket;GUARNIZIONE;4;1;GR;1.2".to_vec()),
+        ("Accessori/ACME/a.kit".into(), rows.join("\r\n").into_bytes()),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    import.catalog.validate().unwrap();
+    let r = &import.report.tables;
+    assert!(r.kit_items_sized > 0 && r.kit_rows_left_out > 0, "{r:?}");
+}
+
+#[test]
 fn kits_take_their_plain_piece_rows_and_attach_by_name() {
     use framecraft_catalog::{Applies, Qty};
     let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());

@@ -92,8 +92,11 @@ pub struct TableCounts {
     /// Series given glazing-bead rules.
     pub beads: usize,
     pub kits: usize,
-    /// Kit rows left out: not accessories by the piece, or with a formula or size condition.
+    /// Kit rows left out: not accessories by the piece or gaskets by the metre, or on a formula,
+    /// condition or distance that is not read.
     pub kit_rows_left_out: usize,
+    /// Kit items that hang on the window's size (a condition or a count by distance).
+    pub kit_items_sized: usize,
     /// Series given kit rules by their kits' names.
     pub kit_series: usize,
     /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
@@ -374,6 +377,7 @@ impl Tables {
         let kits = self.kits.build(&accessories);
         counts.kit_series = kits::attach(series, &kits);
         counts.kits = kits.len();
+        counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);
         counts.accessories = accessories.len();
         counts.glass = glass.len();

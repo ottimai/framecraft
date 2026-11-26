@@ -1,9 +1,9 @@
 //! An archive's accessory kits (`.kit`): one row per kit item, as maker; kit name; description;
 //! ; ; item kind (1 an accessory by the piece; others are gaskets, profiles and so on); maker;
 //! series; code; description; quantity; …; a quantity formula in the fourteenth field; and size
-//! conditions and steps further on.
+//! conditions and a count by distance further on.
 //!
-//! FrameCraft takes a kit's plain rows, those with no size condition:
+//! FrameCraft takes a kit's rows of
 //!
 //! - accessories by the piece (kind 1) with no formula, whose code is a piece accessory of the
 //!   catalog;
@@ -19,9 +19,30 @@
 //! stiles), code 2 holds thresholds and brushes, and code-4 rows mostly still carry `2H+L`. The
 //! window's outer size stands in for the part of it the incumbent measures (a sash, the glass).
 //!
-//! The other rows (gaskets measured some other way, profiles cut from a formula, other formulas,
-//! items that depend on the window's size) are counted and left out, and a kit with none of these
-//! rows is not kept.
+//! Such a row may hang on the window's size, the incumbent's two ways (its manual's "range" and
+//! "distance" systems):
+//!
+//! - up to eight size conditions, each a size and a range it must be in, both ends included (the
+//!   row counts only when all hold): a code, a minimum and a maximum in fields 24, 27 and 28 for
+//!   the first, 33, 31 and 32 for the second, and from field 48 on, every sixth field, for the
+//!   others (minimum and maximum just before it). The size codes are those of the gaskets, plus
+//!   `101` for the width of the first sash; under `5` the size is a formula, in field 16 for the
+//!   first condition, 30 for the second and three fields before the code for the others;
+//! - a count by distance: one for every whole distance in field 25 along a size whose code is in
+//!   field 82 (a formula in field 81 under `5`), never fewer than the row's quantity and, when
+//!   field 26 is set, never more than it.
+//!
+//! A size formula is a sum or difference of numbers and of `L`, `H` and `P` (the perimeter),
+//!   each times or divided by a number, with brackets (`L/2+45`, `(4*L)+130`, `H-300`). The
+//!   whole distances are rounded down: suppliers write a row's distance as `2*L+4*H+2000` over
+//!   2000 mm to round it up, which only makes sense on that reading. A sash's width is its outer
+//!   width (the incumbent measures it at the hardware groove by default).
+//!
+//! Rows on other conditions (a sash's weight or another sash's width, which profiles or tracks a
+//! sliding window has, other formula variables, a range with no size), a distance with no size,
+//! a length offset (field 17), gaskets measured some other way and profiles cut from a formula
+//! are counted and left out, and a kit with none of its rows taken is not kept. Rows with no
+//! condition and no distance add up by accessory; the others each stay an item of their own.
 //!
 //! Archives don't say which kit a window takes; the incumbent's styles name it. Kits are named
 //! after their series and window, though (`<series> 1ANTA FIN`, `<series>_FIN 1 ANTA`, `<series>
@@ -33,44 +54,47 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{Accessory, Applies, Kit, KitItem, KitRule, MAX_KIT_FACTOR, Qty, Series, Unit};
+use framecraft_catalog::{
+    Accessory, Applies, Kit, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_CONDITIONS, MAX_KIT_FACTOR, MAX_KIT_SIZE, Qty, Series, Unit,
+};
 use framecraft_geom::limits;
 
 use super::clip;
 
-/// The fields of a row that hold size conditions or steps: any non-zero one makes the row
-/// depend on the window, so it is not taken.
-const CONDITIONS: [usize; 6] = [16, 24, 26, 27, 30, 31];
+/// A row's size conditions: the fields (from 0) of each one's code, minimum, maximum and formula.
+const CONDITIONS: [(usize, usize, usize, usize); MAX_KIT_CONDITIONS] =
+    [(23, 26, 27, 15), (32, 30, 31, 29), (47, 45, 46, 44), (53, 51, 52, 50), (59, 57, 58, 56), (65, 63, 64, 62), (71, 69, 70, 68), (77, 75, 76, 74)];
+
+/// A row's count by distance: the fields of the distance, the most, the size's code and formula.
+const DISTANCE: (usize, usize, usize, usize) = (24, 25, 81, 80);
+
+/// A row's length offset (mm): not read, so a row with one is left out.
+const OFFSET: usize = 16;
 
 /// A kit as its rows give it.
 struct Raw {
     description: String,
-    /// Quantity by accessory code.
-    items: BTreeMap<String, f64>,
-    /// Width and height factors of the length items by accessory code.
-    lengths: BTreeMap<String, (f64, f64)>,
-}
-
-impl Raw {
-    fn len(&self) -> usize {
-        self.items.len() + self.lengths.len()
-    }
-
-    fn has(&self, code: &str) -> bool {
-        self.items.contains_key(code) || self.lengths.contains_key(code)
-    }
+    items: Vec<KitItem>,
+    /// Where the item later plain rows of an accessory add to is, by its code and whether it is
+    /// a length.
+    plain: BTreeMap<(String, bool), usize>,
 }
 
 /// The kit rows of an archive.
 #[derive(Default)]
 pub(super) struct Kits {
     by_name: BTreeMap<String, Raw>,
-    /// Rows that are not plain piece rows.
+    /// Rows that are not taken.
     pub(super) left_out: usize,
 }
 
 fn zero(s: &str) -> bool {
     s.is_empty() || super::tables::num(s).is_some_and(|v| v == 0.0)
+}
+
+/// A number field, an empty one 0; `None` when it isn't a number.
+fn value(s: &str) -> Option<f64> {
+    if s.trim().is_empty() { Some(0.0) } else { super::tables::num(s) }
 }
 
 impl Kits {
@@ -80,35 +104,47 @@ impl Kits {
         let (name, code) = (clip(field(1)), clip(field(8)));
         let qty = super::tables::num(field(10)).filter(|q| (0.0..=f64::from(limits::MAX_QTY)).contains(q));
         let (Some(qty), false, false) = (qty, name.is_empty(), code.is_empty()) else { return false };
-        let steady = CONDITIONS.iter().all(|&i| zero(field(i)));
         let piece = field(5) == "1" && field(13).is_empty();
         let length = if field(5) == "4" { measure(field(12), field(13)) } else { None };
+        let when = conditions(&field);
+        let every = distance(&field);
         let room = self.by_name.contains_key(&name) || self.by_name.len() < limits::MAX_CATALOG_ITEMS;
-        if !steady || !(piece || length.is_some()) || qty == 0.0 || !room {
+        let (Some(when), Some(every), true, true, true, true) = (when, every, zero(field(OFFSET)), piece || length.is_some(), qty > 0.0, room) else {
+            self.left_out += 1;
+            return true;
+        };
+        let kit = self.by_name.entry(name).or_insert_with(|| Raw { description: clip(field(2)), items: Vec::new(), plain: BTreeMap::new() });
+        let steady = when.is_empty() && every.is_none();
+        let merge = if steady { kit.plain.get(&(code.clone(), length.is_some())).copied() } else { None };
+        if let Some(i) = merge.filter(|i| *i < kit.items.len()) {
+            let Some(item) = kit.items.get_mut(i) else { return true };
+            match length {
+                Some((w, h)) => (item.width, item.height) = ((item.width + qty * w).min(MAX_KIT_FACTOR), (item.height + qty * h).min(MAX_KIT_FACTOR)),
+                None => item.qty = (item.qty + qty).min(f64::from(limits::MAX_QTY)),
+            }
+            return true;
+        }
+        if kit.items.len() >= limits::MAX_CATALOG_ITEMS {
             self.left_out += 1;
             return true;
         }
-        let kit = self.by_name.entry(name).or_insert_with(|| Raw { description: clip(field(2)), items: BTreeMap::new(), lengths: BTreeMap::new() });
-        if kit.len() >= limits::MAX_CATALOG_ITEMS && !kit.has(&code) {
-            self.left_out += 1;
-            return true;
+        let mut item = match length {
+            // A plain length takes its quantity into its factors, so later rows add to them.
+            Some((w, h)) if every.is_none() => KitItem::length(code.clone(), 1.0, (qty * w).min(MAX_KIT_FACTOR), (qty * h).min(MAX_KIT_FACTOR)),
+            Some((w, h)) => KitItem::length(code.clone(), qty, w, h),
+            None => KitItem::each(code.clone(), qty),
+        };
+        (item.when, item.every) = (when, every);
+        if steady {
+            kit.plain.insert((code, length.is_some()), kit.items.len());
         }
-        match length {
-            Some((w, h)) => {
-                let l = kit.lengths.entry(code).or_insert((0.0, 0.0));
-                *l = ((l.0 + qty * w).min(MAX_KIT_FACTOR), (l.1 + qty * h).min(MAX_KIT_FACTOR));
-            }
-            None => {
-                let q = kit.items.entry(code).or_insert(0.0);
-                *q = (*q + qty).min(f64::from(limits::MAX_QTY));
-            }
-        }
+        kit.items.push(item);
         true
     }
 
-    /// The kits whose plain rows name an accessory of the catalog in the unit they count it in
-    /// (pieces, or metres for a length), sorted by code. A kit named like an accessory is left
-    /// out (a kit rule names either).
+    /// The kits whose rows name an accessory of the catalog in the unit they count it in (pieces,
+    /// or metres for a length), sorted by code. A kit named like an accessory is left out (a kit
+    /// rule names either).
     pub(super) fn build(self, accessories: &[Accessory]) -> Vec<Kit> {
         let unit_of = |u: Unit| -> BTreeSet<&str> { accessories.iter().filter(|a| a.unit == u).map(|a| a.code.as_str()).collect() };
         let (pieces, metres) = (unit_of(Unit::Piece), unit_of(Unit::Metre));
@@ -117,18 +153,65 @@ impl Kits {
             .into_iter()
             .filter(|(code, _)| !all.contains(code.as_str()))
             .filter_map(|(code, raw)| {
-                let each = raw.items.into_iter().filter(|(a, _)| pieces.contains(a.as_str())).map(|(a, qty)| KitItem::each(a, qty));
-                let lengths = raw.lengths.into_iter().filter(|(a, _)| metres.contains(a.as_str())).map(|(accessory, (width, height))| KitItem {
-                    accessory,
-                    qty: 1.0,
-                    width,
-                    height,
-                });
-                let mut items: Vec<KitItem> = each.chain(lengths).collect();
+                let fits = |i: &KitItem| {
+                    if i.width == 0.0 && i.height == 0.0 { pieces.contains(i.accessory.as_str()) } else { metres.contains(i.accessory.as_str()) }
+                };
+                let mut items: Vec<KitItem> = raw.items.into_iter().filter(fits).collect();
+                // Stable: an accessory's rows keep the archive's order.
                 items.sort_by(|a, b| a.accessory.cmp(&b.accessory));
                 (!items.is_empty()).then_some(Kit { code, description: raw.description, items })
             })
             .collect()
+    }
+}
+
+/// A row's size conditions; `None` when one of them is not read.
+fn conditions<'a>(field: &impl Fn(usize) -> &'a str) -> Option<Vec<KitRange>> {
+    let mut when = Vec::new();
+    for (code, min, max, formula) in CONDITIONS {
+        let (code, min, max) = (field(code).trim(), value(field(min))?, value(field(max))?);
+        if code.is_empty() || code == "0" {
+            // An empty slot; a range with no size is not read.
+            if min != 0.0 || max != 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let of = size(code, field(formula))?;
+        let (min, max) = (min.max(-MAX_KIT_SIZE), max.min(MAX_KIT_SIZE));
+        if (min == 0.0 && max == 0.0) || min > max {
+            return None;
+        }
+        when.push(KitRange { of, min, max });
+    }
+    Some(when)
+}
+
+/// A row's count by distance: `Some(None)` when it has none, `None` when it is not read.
+fn distance<'a>(field: &impl Fn(usize) -> &'a str) -> Option<Option<KitEvery>> {
+    let (mm, most, code, formula) = DISTANCE;
+    let mm = value(field(mm))?;
+    if mm == 0.0 {
+        return Some(None);
+    }
+    let code = field(code).trim();
+    let max = value(field(most))?;
+    if code.is_empty() || code == "0" || !(1.0..=limits::MAX_LENGTH_MM).contains(&mm) || !(0.0..=f64::from(limits::MAX_QTY)).contains(&max) {
+        return None;
+    }
+    Some(Some(KitEvery { of: size(code, field(formula))?, mm, max: max.floor() }))
+}
+
+/// The size a condition or distance code names (and `formula` under code 5).
+fn size(code: &str, formula: &str) -> Option<KitDim> {
+    match code.trim() {
+        "1" => Some(KitDim::HEIGHT),
+        "2" => Some(KitDim::WIDTH),
+        "3" => Some(KitDim { width: 2.0, height: 2.0, ..KitDim::default() }),
+        "4" => Some(KitDim { width: 1.0, height: 2.0, ..KitDim::default() }),
+        "5" => self::formula(formula),
+        "101" => Some(KitDim::SASH),
+        _ => None,
     }
 }
 
@@ -147,26 +230,127 @@ fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
 /// The width and height factors of a length formula that adds `L` and `H`, each times a
 /// number (`2*L+3*H`, `2H+L`, ` h`); `None` for any other formula.
 pub(super) fn linear(formula: &str) -> Option<(f64, f64)> {
-    let f: String = formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
-    if f.is_empty() || f.len() > 64 {
+    let d = self::formula(formula)?;
+    let (w, h) = (d.width, d.height);
+    (d.mm == 0.0 && w >= 0.0 && h >= 0.0 && (w > 0.0 || h > 0.0) && w <= MAX_KIT_FACTOR && h <= MAX_KIT_FACTOR).then_some((w, h))
+}
+
+/// The longest formula read, and the deepest brackets.
+const MAX_FORMULA: usize = 64;
+const MAX_DEPTH: usize = 8;
+
+/// A size formula: sums and differences of numbers and of `L` (the width), `H` (the height) and
+/// `P` (the perimeter), each times or divided by numbers, with brackets; either case, spaces
+/// allowed, a decimal point or comma, `2H` for `2*H` (`L/2+45`, `(4*L)+130`, `2*L+5*H+2000`).
+/// `None` for any other formula, one that multiplies two sizes or divides by one or by zero, and
+/// one with a factor or constant out of bounds.
+pub(super) fn formula(text: &str) -> Option<KitDim> {
+    let t: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_uppercase).collect();
+    if t.is_empty() || t.len() > MAX_FORMULA {
         return None;
     }
-    let (mut w, mut h) = (0.0, 0.0);
-    for term in f.split('+') {
-        let (factor, slot) = match (term.strip_suffix('L'), term.strip_suffix('H')) {
-            (Some(k), _) => (k, &mut w),
-            (_, Some(k)) => (k, &mut h),
+    let mut p = Parser { t: &t, at: 0 };
+    let d = p.sum(0)?;
+    let ok = p.at == t.len()
+        && [d.width, d.height].iter().all(|v| v.abs() <= MAX_KIT_FACTOR)
+        && d.mm.abs() <= MAX_KIT_SIZE
+        && [d.width, d.height, d.mm].iter().all(|v| v.is_finite());
+    ok.then_some(KitDim { width: d.width + 0.0, height: d.height + 0.0, sash: 0.0, mm: d.mm + 0.0 })
+}
+
+struct Parser<'a> {
+    t: &'a [char],
+    at: usize,
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<char> {
+        self.t.get(self.at).copied()
+    }
+
+    fn sum(&mut self, depth: usize) -> Option<KitDim> {
+        let mut d = self.product(depth)?;
+        while let Some(op @ ('+' | '-')) = self.peek() {
+            self.at += 1;
+            let k = if op == '+' { 1.0 } else { -1.0 };
+            let e = self.product(depth)?;
+            d = KitDim { width: d.width + k * e.width, height: d.height + k * e.height, sash: 0.0, mm: d.mm + k * e.mm };
+        }
+        Some(d)
+    }
+
+    fn product(&mut self, depth: usize) -> Option<KitDim> {
+        let mut d = self.factor(depth)?;
+        while let Some(op @ ('*' | '/')) = self.peek() {
+            self.at += 1;
+            let e = self.factor(depth)?;
+            d = if op == '/' {
+                // Only by a number, not zero.
+                if !constant(&e) || e.mm == 0.0 {
+                    return None;
+                }
+                scale(&d, 1.0 / e.mm)
+            } else if constant(&e) {
+                scale(&d, e.mm)
+            } else if constant(&d) {
+                scale(&e, d.mm)
+            } else {
+                return None;
+            };
+            if ![d.width, d.height, d.mm].iter().all(|v| v.is_finite()) {
+                return None;
+            }
+        }
+        Some(d)
+    }
+
+    fn factor(&mut self, depth: usize) -> Option<KitDim> {
+        match self.peek()? {
+            '(' if depth < MAX_DEPTH => {
+                self.at += 1;
+                let d = self.sum(depth + 1)?;
+                (self.peek() == Some(')')).then(|| self.at += 1)?;
+                Some(d)
+            }
+            c if c.is_ascii_digit() || c == '.' || c == ',' => {
+                let from = self.at;
+                while self.peek().is_some_and(|c| c.is_ascii_digit() || c == '.' || c == ',') {
+                    self.at += 1;
+                }
+                let n: String = self.t.get(from..self.at)?.iter().collect();
+                let n = super::tables::num(&n).filter(|v| *v <= MAX_KIT_SIZE)?;
+                // `2H`: a number right before a size multiplies it.
+                match self.peek() {
+                    Some('L' | 'H' | 'P') => Some(scale(&self.variable()?, n)),
+                    _ => Some(KitDim { mm: n, ..KitDim::default() }),
+                }
+            }
+            _ => self.variable(),
+        }
+    }
+
+    fn variable(&mut self) -> Option<KitDim> {
+        let d = match self.peek()? {
+            'L' => KitDim::WIDTH,
+            'H' => KitDim::HEIGHT,
+            'P' => KitDim { width: 2.0, height: 2.0, ..KitDim::default() },
             _ => return None,
         };
-        let k = match factor.strip_suffix('*') {
-            Some(k) if !k.is_empty() => super::tables::num(k).filter(|v| *v > 0.0)?,
-            Some(_) => return None,
-            None if factor.is_empty() => 1.0,
-            None => super::tables::num(factor).filter(|v| *v > 0.0)?,
-        };
-        *slot += k;
+        self.at += 1;
+        // `LBOX`, `H1`, `HL`: another name, not read.
+        if self.peek().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        Some(d)
     }
-    ((w > 0.0 || h > 0.0) && w <= MAX_KIT_FACTOR && h <= MAX_KIT_FACTOR).then_some((w, h))
+}
+
+fn constant(d: &KitDim) -> bool {
+    d.width == 0.0 && d.height == 0.0
+}
+
+fn scale(d: &KitDim, k: f64) -> KitDim {
+    KitDim { width: d.width * k, height: d.height * k, sash: 0.0, mm: d.mm * k }
 }
 
 /// The words of a kit name after the series' code, upper case; `None` when the name doesn't

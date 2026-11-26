@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~13–28 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~11–24 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.u: doors) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.v: sized kit rows) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -16,9 +16,9 @@ channel. This page is the one-page summary; agents choosing work start with
 |---|---|---|
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~32%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~13–28 h** one agent | estimated |
-| Remaining to full parity | **~286–566 h** one agent | estimated |
+| Ready for real work | **~33%** | estimated, same doc (dimension weights and scores) |
+| Remaining to alpha | **~11–24 h** one agent | estimated |
+| Remaining to full parity | **~284–562 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -75,12 +75,22 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: sized kit rows and hardware makers' kits, and one real series checked by hand end to end: 9–20 h.
+1. Supplier catalogs: a kit's choice groups, hardware makers' kits, and one real series checked by hand end to end: 7–16 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-26** · M1.v: sized kit rows. A kit item can hang on the window's size, as the
+  manual's range and distance systems do: up to eight conditions, each a size in a range (the
+  window's width, height, perimeter, three sides, the first sash's width, or a formula of the width
+  and height such as `L/2+45`), and a count of one per whole distance along such a size, between
+  the item's quantity and an optional most. The `.fpz` import reads them from the kit table's
+  condition and distance fields (laid out from the archives): 49,858 kits from 90 public archives
+  (47,272 before), 149,916 sized items, 707 series with kit rules (684). Domal's TOP55 casement kit
+  gives two, three or four hinges by the window's width, checked with the CLI. The count rounds
+  down (an assumption: supplier formulas add one distance to round up); a sash is measured at its
+  outer width.
 - **2026-11-16** · M1.u: doors. A light can open as a one-leaf door, hinged left or right, inward
   or outward: it takes the series' door leaf and door kit, a bottom rail across the leaf and a
   threshold in place of the frame's bottom member (`style.threshold`: under a door, always or

@@ -40,7 +40,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 10;
+pub const IMPORT_VERSION: u32 = 11;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -179,8 +179,8 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         counts.roles, counts.defaults, counts.beads
     ));
     report.notes.push(format!(
-        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} rows with other gaskets, profiles, formulas or size conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
-        counts.kits, counts.kit_rows_left_out, counts.kit_series
+        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} of their items only on some sizes or counted by distance (on the window's width, height, perimeter, three sides, first sash's width or a formula of its width and height); {} rows with other gaskets, profiles, formulas or conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
+        counts.kits, counts.kit_items_sized, counts.kit_rows_left_out, counts.kit_series
     ));
     report.notes.push(format!(
         "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them.",

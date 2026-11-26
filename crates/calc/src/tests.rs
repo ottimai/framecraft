@@ -455,7 +455,7 @@ fn a_kit_length_item_follows_the_window() {
     rule.accessory = "K-TT".into();
     rule.qty = framecraft_catalog::Qty::Each { n: 1.0 };
     let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
-    kit.items.push(framecraft_catalog::KitItem { accessory: "A-GSW".into(), qty: 2.0, width: 1.0, height: 1.5 });
+    kit.items.push(framecraft_catalog::KitItem::length("A-GSW", 2.0, 1.0, 1.5));
     c.validate().unwrap();
     let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
     let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
@@ -474,6 +474,42 @@ fn a_kit_length_item_follows_the_window() {
         bad.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.last_mut().unwrap().height = v;
         assert!(bad.validate().is_err(), "{v}");
     }
+}
+
+#[test]
+fn a_kit_item_on_the_window_size_counts_only_on_its_sizes() {
+    use framecraft_catalog::{Accessory, KitDim, KitEvery, KitItem, KitRange, Qty, Unit};
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = Qty::Each { n: 1.0 };
+    for code in ["X-TALL", "X-LOW", "X-NARROW", "X-WIDE", "X-EVERY"] {
+        c.accessories.push(Accessory { code: code.into(), description: String::new(), unit: Unit::Piece, price: 1.0 });
+    }
+    let on = |code: &str, of: KitDim, min: f64, max: f64| KitItem { when: vec![KitRange { of, min, max }], ..KitItem::each(code, 1.0) };
+    let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
+    kit.items.extend([
+        on("X-TALL", KitDim::HEIGHT, 1200.1, 2400.0),
+        on("X-LOW", KitDim::HEIGHT, 0.0, 1200.0),
+        // The 1200 mm window has two lights: the sash is about half as wide.
+        on("X-NARROW", KitDim::SASH, 400.0, 700.0),
+        on("X-WIDE", KitDim::SASH, 700.0, 1200.0),
+        KitItem { every: Some(KitEvery { of: KitDim::HEIGHT, mm: 500.0, max: 0.0 }), ..KitItem::each("X-EVERY", 1.0) },
+    ]);
+    c.validate().unwrap();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(
+        ["X-TALL", "X-LOW", "X-NARROW", "X-WIDE", "X-EVERY"].map(|x| acc(&b, x)),
+        // Two whole 500 mm distances along the 1400 mm height.
+        [1.0, 0.0, 1.0, 0.0, 2.0]
+    );
+    // A lower window takes the other item, and the count by distance falls to the quantity.
+    let mut low = two_light_job(1);
+    let id = low.positions.front().unwrap().id;
+    low.update_position(id, |pos| pos.style.resize(1200.0, 900.0)).unwrap();
+    let b = bom(low.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-TALL", "X-LOW", "X-EVERY"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0]);
 }
 
 #[test]
