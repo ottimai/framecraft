@@ -335,6 +335,30 @@ pub struct KitRule {
     /// An accessory's code, or a [`Kit`]'s: then every item of the kit, `qty` times.
     pub accessory: String,
     pub qty: Qty,
+    /// What a window may take instead of `accessory` (the incumbent's kit groups).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternatives: Option<KitAlternatives>,
+}
+
+/// The most alternatives one kit rule lists.
+pub const MAX_KIT_ALTERNATIVES: usize = 100;
+
+/// A kit group of a [`KitRule`]: other kits (or accessories) a window may take instead of the
+/// rule's own, exactly one of them. The rule's own is taken unless the item picks another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitAlternatives {
+    /// The group's name, as the choice is offered.
+    pub group: String,
+    /// The alternatives' codes, in the order they are offered; the rule's own is not one of them.
+    pub kits: Vec<String>,
+}
+
+impl KitRule {
+    /// Whether an item of this rule may take `code`: the rule's own, or one of its alternatives.
+    pub fn allows(&self, code: &str) -> bool {
+        code == self.accessory || self.alternatives.as_ref().is_some_and(|a| a.kits.iter().any(|k| k == code))
+    }
 }
 
 /// The profiles, colour and glass a series uses by default. Any may be empty (a series imported
@@ -909,6 +933,19 @@ impl Catalog {
         for k in &s.kits {
             if self.kit(&k.accessory).is_err() {
                 self.accessory(&k.accessory)?;
+            }
+            if let Some(a) = &k.alternatives {
+                let what = format!("series {}: kit {}'s group", s.code, k.accessory);
+                text(&what, &a.group, true)?;
+                if a.kits.is_empty() || a.kits.len() > MAX_KIT_ALTERNATIVES {
+                    return Err(CatalogError::Invalid(format!("{what} {} needs 1 to {MAX_KIT_ALTERNATIVES} alternatives", a.group)));
+                }
+                unique(&what, a.kits.iter().map(String::as_str).chain([k.accessory.as_str()]))?;
+                for code in &a.kits {
+                    if self.kit(code).is_err() {
+                        self.accessory(code)?;
+                    }
+                }
             }
             match &k.qty {
                 Qty::Each { n } => {

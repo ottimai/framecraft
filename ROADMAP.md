@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~8–19 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~8–18 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.aa: Check for updates) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ab: kit groups) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~33%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~8–19 h** one agent | estimated |
-| Remaining to full parity | **~281–557 h** one agent | estimated |
+| Remaining to alpha | **~8–18 h** one agent | estimated |
+| Remaining to full parity | **~280–556 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -45,7 +45,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 48% | 5–13 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 50% | 4–10 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,12 +75,28 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: hardware makers' kits, and one real series checked by hand end to end: 4–11 h.
+1. Supplier catalogs: hardware makers' kits, optional add-on kits, and one real series checked by hand end to end: 4–10 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ab: kit groups. The `.fpz` import reads the archive's kit groups (`.KNF`,
+  the 6.0 manual's groups of kits): a series' window kit in a group that takes exactly one gets
+  the group's other kits for the same window as alternatives, read from their names as the
+  rule's own kit was (a mounting variant stays with its window; two-sash, sliding and other
+  series' kits are left out), and an item swaps one in for the series' kit (`position.swapKit`, a
+  list in Properties ▸ Optional fittings with a way back to the series' kit). Over the 90 public
+  archives 366 kit rules of 200 series get 812 alternatives, 15 distinct sets each checked by
+  hand; the 818 series with kit rules and 564 with a door kit are unchanged. Looked at on Windows
+  with Domal's `TOP55`: the casement swaps `TOP55 1ANTA FIN` for `MINIMALE 1ANTA FIN` and its
+  price follows. Groups of optional add-on kits (one or none, any) are not read yet. Supplier
+  data 49 → 50%; gap 1 4–10 h, alpha 8–18 h, total 280–556 h.
+- **2026-11-26** · M1.aa: Check for updates (FrameCraft's own, `app.checkForUpdates`). It looks
+  up the latest GitHub release of FrameCraft's repository (or another source), downloads the
+  Windows executable with the system's curl, checks its SHA-256, size and header, and swaps it in
+  for the running one; Restart now starts it. Verified end to end on Windows 11 against a local
+  HTTPS mirror serving a newer release. No grade changes.
 - **2026-11-26** · M1.z: kits linked to series by the archive's `.KPS` table. Some makers name
   their kits after a hardware line (Alsistem's `PLANET 1ANTA FIN`, Aluk's `67IW 1AR` for `77IW`)
   and list the series each is for in a kit–series table; a series none of whose kits is named for

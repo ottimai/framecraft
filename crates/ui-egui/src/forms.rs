@@ -410,6 +410,7 @@ pub fn label(name: &str) -> &str {
         "kit" => tr("Kit"),
         "group" => tr("Choice group"),
         "items" => tr("Accessories"),
+        "with" => tr("Take instead"),
         "manufacturer" => tr("Manufacturer"),
         "notified_body" => tr("Notified body"),
         "dop_prefix" => tr("DoP number prefix"),

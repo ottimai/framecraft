@@ -3,7 +3,7 @@
 
 use framecraft_calc::bom;
 use framecraft_catalog::Catalog;
-use framecraft_doc::{CellPath, KitPick, NewPosition, Position};
+use framecraft_doc::{CellPath, KitPick, KitSwap, NewPosition, Position};
 use framecraft_geom::limits;
 use serde_json::{Value, json};
 
@@ -41,6 +41,14 @@ pub fn specs() -> Vec<CommandSpec> {
              omitted: back to the kit's defaults)}",
             true,
             pick_kit
+        ),
+        spec!(
+            "position.swapKit",
+            "Kit groups",
+            "{id?, kit (the kit the series' rule names), with? (the alternative to take instead; omitted or \"\": back to the \
+             series' kit)}",
+            true,
+            swap_kit
         ),
         spec!("position.kitChoices", "Item fittings", "{id?}", false, kit_choices),
         spec!("position.list", "Items", "{}", false, list),
@@ -307,12 +315,53 @@ fn pick_kit(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"id": id, "kit": kit, "group": group, "items": items}))
 }
 
-/// The choice groups of the kits a position uses, with what it takes of each.
+/// Takes one of a kit group's alternatives for one position instead of the kit its series' rule
+/// names, or goes back to the series' kit. The kit must be one with a kit group the position uses,
+/// and the alternative one of that group's.
+fn swap_kit(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.swapKit";
+    let id = target(s, cmd, p)?;
+    let kit = req_string(cmd, p, "kit")?.trim().to_string();
+    let with = opt_string(cmd, p, "with")?.map(|w| w.trim().to_string()).filter(|w| !w.is_empty() && *w != kit);
+    let doc = s.doc()?;
+    let pos = doc.job.position(id)?;
+    let groups = bom(pos, &doc.catalog)?.kit_groups;
+    let Some(group) = groups.iter().find(|g| g.kit == kit) else {
+        return Err(bad(cmd, format!("item {} uses no kit `{kit}` with a kit group (see position.kitChoices)", pos.code)));
+    };
+    if let Some(w) = &with
+        && !group.items.iter().any(|i| i.accessory == *w)
+    {
+        return Err(bad(cmd, format!("kit {kit}'s group {} has no alternative `{w}`", group.group)));
+    }
+    s.job_mut()?
+        .update_position(id, |pos| {
+            let at = pos.swaps.iter().position(|k| k.kit == kit);
+            match (at, with.clone()) {
+                (Some(i), Some(w)) => {
+                    if let Some(swap) = pos.swaps.get_mut(i) {
+                        swap.with = w;
+                    }
+                }
+                (Some(i), None) => {
+                    pos.swaps.remove(i);
+                }
+                (None, Some(w)) => pos.swaps.push(KitSwap { kit: kit.clone(), with: w }),
+                (None, None) => {}
+            }
+            Ok(())
+        })
+        .map_err(crate::refused(cmd))?;
+    Ok(json!({"id": id, "kit": kit, "with": with.as_deref().unwrap_or(&kit)}))
+}
+
+/// The kit groups of the rules a position uses and the choice groups of the kits it takes, with
+/// what it takes of each.
 fn kit_choices(s: &mut Session, p: &Value) -> Result<Value> {
     let id = target(s, "position.kitChoices", p)?;
     let doc = s.doc()?;
     let b = bom(doc.job.position(id)?, &doc.catalog)?;
-    Ok(json!({"id": id, "kits": to_json(&b.choices)?}))
+    Ok(json!({"id": id, "groups": to_json(&b.kit_groups)?, "kits": to_json(&b.choices)?}))
 }
 
 /// The style's lights, counted.

@@ -279,7 +279,7 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
 #[test]
 fn damaged_tables_never_panic() {
     let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
-    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit", "kgo", "KPS", "cls", "CCP"] {
+    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit", "kgo", "KPS", "KNF", "cls", "CCP"] {
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
         let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
         let import = import("acme.fpz", &z).unwrap();
@@ -898,6 +898,63 @@ fn kits_linked_to_a_series_attach_when_none_is_named_for_it() {
     let r = &import.report;
     assert_eq!((r.tables.kit_series, r.tables.kit_series_linked), (2, 2));
     assert!(r.skipped.iter().any(|s| s.contains("kit series links: 2 rows")), "{:?}", r.skipped);
+    cat.validate().unwrap();
+}
+
+#[test]
+fn kit_groups_give_a_series_kit_rule_its_alternatives() {
+    use framecraft_catalog::{Applies, KitAlternatives};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let kit = |name: &str| kit_row(name, 1, "H5", "1", "", None);
+    let kits = [
+        kit("S70 1ANTA FIN"),
+        kit("S70 1ANTA SCOMPARSA"),
+        kit("S70 2ANTE FIN"),
+        kit("S70 1AR"),
+        kit("S70 1AR SCOMPARSA"),
+        kit_row("S70 1A SC", 1, "H5", "1", "", Some((2, "1 anta scorrevole"))),
+        kit("S70_X 1ANTA FIN"),
+        kit("PLANET 1ANTA FIN"),
+        kit("S70 VASISTAS"),
+        kit("S70 VASISTAS MAN"),
+        kit("S70 SERRATURA A"),
+        kit("S70 SERRATURA B"),
+    ]
+    .join("\n");
+    // g1 picks exactly one: every one-sash kit of both series, a two-sash one, a sliding one, a
+    // hardware line's and one the archive has no rows for; a kit listed twice stays in its first
+    // group. g2 takes any (add-ons), and no rule's kit is in g3.
+    let knf = "ACME;S70 1ANTA FIN;g1;0;0;0\nACME;S70 1ANTA SCOMPARSA;g1;0;0;0\nACME;S70 2ANTE FIN;g1;0;0;0\nACME;S70 1AR;g1;0;0;0\n\
+               ACME;S70 1A SC;g1;0;0;0\nACME;S70_X 1ANTA FIN;g1;0;0;0\nACME;s70 1ar scomparsa;g1;0;0;0\nACME;NOT IMPORTED;g1;0;0;0\n\
+               ACME;PLANET 1ANTA FIN;g1;0;0;0\nACME;S70 1ANTA FIN;g3;0;0;0\nACME;S70 VASISTAS;g2;0;0;0\nACME;S70 VASISTAS MAN;g2;0;0;0\n\
+               ACME;S70 SERRATURA A;g3;0;0;0\nACME;S70 SERRATURA B;g3;0;0;0\nACME;S70 1ANTA FIN;;0;0;0\nACME;;g1;0;0;0";
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        dxf("S70_X", "S70_X", "F200", section(70.0, 60.0, &["DESC:Telaio 70 X"])),
+        t("fit", "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;"),
+        t("kit", &kits),
+        t("kgo", "Ferramenta;0;g1\nAccessori;2;g2\nSerrature;0;g3"),
+        t("KNF", knf),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let rules = |series: &str| -> Vec<(Applies, String, Option<KitAlternatives>)> {
+        cat.series(series).unwrap().kits.iter().map(|r| (r.applies, r.accessory.clone(), r.alternatives.clone())).collect()
+    };
+    let of = |kits: &[&str]| Some(KitAlternatives { group: "Ferramenta".into(), kits: kits.iter().map(|k| k.to_string()).collect() });
+    assert_eq!(
+        rules("S70"),
+        [
+            (Applies::Casement, "S70 1ANTA FIN".into(), of(&["S70 1ANTA SCOMPARSA", "PLANET 1ANTA FIN"])),
+            (Applies::TiltTurn, "S70 1AR".into(), of(&["S70 1AR SCOMPARSA"])),
+            (Applies::Hung, "S70 VASISTAS".into(), None),
+        ]
+    );
+    assert_eq!(rules("S70_X"), [(Applies::Casement, "S70_X 1ANTA FIN".into(), of(&["PLANET 1ANTA FIN"]))]);
+    let r = &import.report;
+    assert_eq!((r.tables.kit_group_rules, r.tables.kit_alternatives, r.tables.kit_groups_left_out), (3, 4, 2));
+    assert!(r.skipped.iter().any(|s| s.starts_with("kit groups: 1 row")), "{:?}", r.skipped);
+    assert!(r.notes.iter().any(|n| n.contains("3 kit rules given 4 alternatives") && n.contains("2 groups left out")), "{:?}", r.notes);
     cat.validate().unwrap();
 }
 

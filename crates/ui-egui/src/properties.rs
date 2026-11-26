@@ -3,7 +3,7 @@
 //! opening and glass and an item's fittings change in place, through their commands.
 
 use egui::{CollapsingHeader, Grid, RichText, ScrollArea};
-use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices};
+use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices, KitGroupChoice};
 use framecraft_catalog::Pick;
 use framecraft_doc::{Cell, JobKind, Opening};
 use serde_json::{Value, json};
@@ -44,6 +44,36 @@ fn pick_text(pick: Pick) -> &'static str {
 /// An alternative by its code and description.
 fn item_text(i: &ChoiceItem) -> String {
     if i.description.trim().is_empty() { i.accessory.clone() } else { format!("{} — {}", i.accessory, i.description) }
+}
+
+/// The kit groups of the selected item's series rules: a list of the series' kit and its
+/// alternatives, and a way back to the series' kit when the item took another.
+fn kit_groups(ui: &mut egui::Ui, muted: egui::Color32, id: u64, groups: &[KitGroupChoice]) -> Option<Action> {
+    let mut action = None;
+    Grid::new("props-kit-groups").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+        for g in groups {
+            let run = |with: Option<&str>| Action::Run("position.swapKit", json!({"id": id, "kit": g.kit, "with": with}));
+            ui.label(RichText::new(g.group.as_str()).color(muted));
+            ui.vertical(|ui| {
+                let shown = g.items.iter().find(|i| i.taken).map_or_else(|| g.kit.clone(), item_text);
+                craft_ui::ComboBox::from_id_salt(("props-kit-group", g.kit.as_str())).selected_text(shown).width(180.0).show_ui(ui, |ui| {
+                    for i in &g.items {
+                        if ui.selectable_label(i.taken, item_text(i)).clicked() && !i.taken {
+                            action = Some(run(Some(i.accessory.as_str())));
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("Kit group")).color(muted));
+                    if g.picked && ui.small_button(tr("Series' kit")).on_hover_text(tr("Take the series' kit again")).clicked() {
+                        action = Some(run(None));
+                    }
+                });
+            });
+            ui.end_row();
+        }
+    });
+    action
 }
 
 /// The selected item's kits that have choice groups, each group with what the item takes of it:
@@ -111,11 +141,11 @@ fn group(ui: &mut egui::Ui, muted: egui::Color32, id: u64, kit: &str, g: &Choice
 pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     // The selected item's price, from the calculation the tables share.
     let selected = app.session.selection().position;
-    let (unit_price, kits) = match crate::tables::job_calc(app) {
+    let (unit_price, kits, groups) = match crate::tables::job_calc(app) {
         Some(Ok(calc)) => selected
             .and_then(|id| calc.positions.iter().find(|p| p.id == id))
-            .map_or((None, Vec::new()), |p| (Some(p.unit_price), p.bom.choices.clone())),
-        _ => (None, Vec::new()),
+            .map_or((None, Vec::new(), Vec::new()), |p| (Some(p.unit_price), p.bom.choices.clone(), p.bom.kit_groups.clone())),
+        _ => (None, Vec::new(), Vec::new()),
     };
     let muted = app.tokens.muted;
     let mut action = None;
@@ -190,8 +220,11 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                 }
             });
         });
-        if !kits.is_empty() {
+        if !kits.is_empty() || !groups.is_empty() {
             CollapsingHeader::new(RichText::new(tr("Optional fittings")).strong()).id_salt("props-fittings").default_open(true).show(ui, |ui| {
+                if let Some(a) = kit_groups(ui, muted, p.id, &groups) {
+                    action = Some(a);
+                }
                 if let Some(a) = fittings(ui, muted, p.id, &kits) {
                     action = Some(a);
                 }

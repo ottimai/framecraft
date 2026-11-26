@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.aa: Check for updates) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ab: kit groups) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups (an item picks a group's alternatives in Properties), colour prices and each series' door leaf, bottom rail, threshold and door kit; not the hardware makers' kits or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 4–11 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), colour prices and each series' door leaf, bottom rail, threshold and door kit; not the hardware makers' kits, optional add-on kits or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 4–10 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~281–557 h. To alpha: gaps 1 and 2, ~8–19 h.
+Total ~280–556 h. To alpha: gaps 1 and 2, ~8–18 h.
 
 ## Entries
 
@@ -77,7 +77,13 @@ alternatives itself (`position.pickKit`, the Optional fittings section of Proper
 a group of one, ticks for a group of any, and a way back to the kit's defaults); a pick the kit
 no longer allows is warned about and the group takes its defaults. The incumbent asks for these
 in the optional kits and fittings pages of the wizard that adds a style to a job, which
-FrameCraft doesn't have. Still missing: the kit-level groups in `.KNF` and the
+FrameCraft doesn't have. A kit can also be one of a kit group's (`.KNF`, the 6.0 manual's groups
+of kits): a series' window kit in a group that takes exactly one gets the group's other kits for
+the same window as alternatives, read from their names like the rule's own (a mounting variant
+such as `SCOMPARSA` stays with its window; two-sash, sliding and other series' kits are left
+out), and an item swaps one in for the series' kit (`position.swapKit`, the same Optional
+fittings section). Over the 90 public archives 366 kit rules of 200 series, in 33 archives (Alsistem, Edilsider, Domal and Aluk), get 812 alternatives: 15 distinct sets, each checked by hand against the kits' names and descriptions (Alsistem's coplanar, TOPLINE and concealed-hinge variants of `PLANET 1ANTA FIN`, Domal's minimal mounting `MINIMALE 1ANTA FIN` for `TOP55`, Aluk's visible or concealed hinges for `C67K`); no series gained or lost a kit rule (818, 564 with a door kit). Still missing: the optional add-on kits in the groups that
+take one or none or any (locks, extra hinges: these are not a window's kit but go with it), the
 0/1 flag in a row's 37th field (meaning unknown), the
 kit rows left out (profiles, other conditions and formulas), gaskets and sizes measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,

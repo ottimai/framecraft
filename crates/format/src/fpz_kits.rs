@@ -69,12 +69,26 @@
 //! series code. A series none of whose kits is named for a window takes one the table links to
 //! it, read the same way from its whole name, a described one first. A lock's kit (`SERRATURA 1
 //! ANTA`) is no window's, nor, as a French window's, one named `PORTA/FINESTRA`.
+//!
+//! The `.KNF` table puts kits in kit groups (the incumbent's "gruppi kit"), one row per kit:
+//! maker; kit name; the group's id in the `.kgo` table (empty or `0` for none). A window takes
+//! one kit of a group whose `.kgo` row picks exactly one (`0`): the incumbent's style names it,
+//! and FrameCraft's series rule names the one its name gives. So a series' kit rule whose kit is
+//! in such a group takes the group's other kits as its alternatives, in the table's order, an
+//! item picking one instead (`position.swapKit`). Of them, it keeps the imported kits for the
+//! same window, read as the rule's kit was (by the words after the series' code, or the whole name
+//! when the kit is named after no series, then its description), except that a mounting variant
+//! (`SCOMPARSA` concealed hinges, a `MONOBLOCCO` frame) stays its window's kit. A kit for another
+//! window, for two sashes or more (`2ANTE`, `2 A`), for a sliding window or named after another
+//! series is left out, and so is a group of another kind (they hold add-ons: a lock, a handle, an
+//! extra hinge). The archives' kit–series links leave out kits their own groups offer, so they
+//! are not checked.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
-    Accessory, Applies, Kit, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_CONDITIONS, MAX_KIT_FACTOR, MAX_KIT_SIZE, Pick, Qty,
-    Series, Unit,
+    Accessory, Applies, Kit, KitAlternatives, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_ALTERNATIVES, MAX_KIT_CONDITIONS,
+    MAX_KIT_FACTOR, MAX_KIT_SIZE, Pick, Qty, Series, Unit,
 };
 use framecraft_geom::limits;
 
@@ -113,12 +127,25 @@ struct Raw {
 /// The kits the `.KPS` table lists for each series: kit names by series code, upper case.
 pub(super) type Links = BTreeMap<String, BTreeSet<String>>;
 
+/// The kit groups of the `.KNF` table, with the `.kgo` table's names and counts.
+#[derive(Default)]
+pub(super) struct KitGroups {
+    /// Each kit's group id, by kit name upper case: the first row naming the kit.
+    of: BTreeMap<String, String>,
+    /// Each group's kits in the table's order, upper case, by id.
+    members: BTreeMap<String, Vec<String>>,
+    /// The groups the `.kgo` table lists: name and how many to pick, by id.
+    listed: BTreeMap<String, (String, Pick)>,
+}
+
 /// The kit rows of an archive.
 #[derive(Default)]
 pub(super) struct Kits {
     by_name: BTreeMap<String, Raw>,
     /// The choice groups the `.kgo` table lists: name and how many to pick, by id.
     groups: BTreeMap<String, (String, Pick)>,
+    /// The kit groups the `.KNF` table lists.
+    kit_groups: KitGroups,
     links: Links,
     /// How many links `links` holds, capped at the catalog's limit.
     linked: usize,
@@ -231,6 +258,34 @@ impl Kits {
     /// The kit–series links read so far, taken out.
     pub(super) fn take_links(&mut self) -> Links {
         std::mem::take(&mut self.links)
+    }
+
+    /// Reads one row of the `.KNF` table: maker; kit name; the id of the kit group it is in.
+    /// False when it names no kit; a kit in no group (an empty id or `0`) is skipped. A kit listed
+    /// twice stays in its first group.
+    pub(super) fn member(&mut self, f: &[&str]) -> bool {
+        let field = |i: usize| f.get(i).copied().unwrap_or_default();
+        let (kit, id) = (clip(field(1)).to_uppercase(), clip(field(2)));
+        if kit.is_empty() {
+            return false;
+        }
+        let g = &mut self.kit_groups;
+        if id.is_empty() || id == "0" || g.of.contains_key(&kit) || g.of.len() >= limits::MAX_CATALOG_ITEMS {
+            return true;
+        }
+        let members = g.members.entry(id.clone()).or_default();
+        if members.len() < MAX_KIT_ALTERNATIVES {
+            members.push(kit.clone());
+            g.of.insert(kit, id);
+        }
+        true
+    }
+
+    /// The kit groups read so far, taken out, with the `.kgo` table's names and counts.
+    pub(super) fn take_kit_groups(&mut self) -> KitGroups {
+        let mut g = std::mem::take(&mut self.kit_groups);
+        g.listed.clone_from(&self.groups);
+        g
     }
 
     /// The kits whose rows name an accessory of the catalog in the unit they count it in (pieces,
@@ -566,6 +621,84 @@ fn described(applies: Applies, rank: u8, description: &str) -> Option<(Applies, 
     (!w.iter().any(|x| x.starts_with("RIBALT"))).then_some((applies, rank))
 }
 
+/// The window a kit group's alternative is for, read from its name's words as `window` reads a
+/// kit's, except that a mounting variant (concealed hinges, a monobloc frame) stays its window's
+/// kit and one for two sashes or more is none.
+fn alternative_window(words: &[String]) -> Option<(Applies, u8)> {
+    let sashes = |w: &str| w.len() == 1 && w.chars().all(|c| ('2'..='9').contains(&c));
+    let many = words.iter().any(|w| {
+        let mut c = w.chars();
+        c.next().is_some_and(|d| ('2'..='9').contains(&d))
+            && ["A", "AE", "AR", "ANTA", "ANTE"].iter().any(|s| c.as_str().trim_end_matches(|x: char| x.is_ascii_digit()) == *s)
+    }) || words.windows(2).any(|p| matches!(p, [x, y] if sashes(x) && ["A", "AE", "AR", "ANTA", "ANTE"].contains(&y.as_str())));
+    if many {
+        return None;
+    }
+    let plain: Vec<String> = words.iter().filter(|w| !matches!(w.as_str(), "SCOMPARSA" | "MONOBLOCCO")).cloned().collect();
+    window(&plain)
+}
+
+/// What the kit groups gave the series' kit rules, for the report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Grouped {
+    /// Kit rules given alternatives.
+    pub rules: usize,
+    /// The alternatives, counted once per rule.
+    pub alternatives: usize,
+    /// Kit groups that gave no rule an alternative: of another kind, with no kit a rule takes, or
+    /// none of whose other kits is for the same window.
+    pub left_out: usize,
+}
+
+/// Gives each series' kit rule whose kit is in a kit group of exactly one the group's other kits
+/// for the same window as its alternatives.
+pub(super) fn group_alternatives(series: &mut [Series], kits: &[Kit], groups: &KitGroups) -> Grouped {
+    let codes: Vec<String> = series.iter().map(|s| s.code.clone()).collect();
+    let mut by_upper: BTreeMap<String, &Kit> = BTreeMap::new();
+    for k in kits {
+        by_upper.entry(k.code.to_uppercase()).or_insert(k);
+    }
+    let mut n = Grouped::default();
+    let mut used: BTreeSet<&str> = BTreeSet::new();
+    for s in series.iter_mut() {
+        // Named after this series, and not after a longer code that starts with its own.
+        let named =
+            |kit: &str| after_series(kit, &s.code).filter(|_| !codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some()));
+        let elsewhere = |kit: &str| codes.iter().any(|c| *c != s.code && after_series(kit, c).is_some());
+        for rule in &mut s.kits {
+            let rule_kit = rule.accessory.to_uppercase();
+            let Some(id) = groups.of.get(&rule_kit) else { continue };
+            let Some((name, Pick::One)) = groups.listed.get(id) else { continue };
+            let mut alternatives: Vec<String> = Vec::new();
+            for member in groups.members.get(id).into_iter().flatten() {
+                let Some(k) = by_upper.get(member).filter(|_| *member != rule_kit) else { continue };
+                if sliding(&k.description) || alternatives.contains(&k.code) || alternatives.len() >= MAX_KIT_ALTERNATIVES {
+                    continue;
+                }
+                let words = match named(&k.code) {
+                    Some(w) => w,
+                    None if elsewhere(&k.code) => continue,
+                    None => name_words(&k.code),
+                };
+                let applies = alternative_window(&words).and_then(|(a, r)| described(a, r, &k.description)).map(|(a, _)| a);
+                if applies == Some(rule.applies) {
+                    alternatives.push(k.code.clone());
+                }
+            }
+            if alternatives.is_empty() {
+                continue;
+            }
+            used.insert(id.as_str());
+            n.rules += 1;
+            n.alternatives += alternatives.len();
+            let group = if name.is_empty() { "Kit".to_string() } else { name.clone() };
+            rule.alternatives = Some(KitAlternatives { group, kits: alternatives });
+        }
+    }
+    n.left_out = groups.members.len().saturating_sub(used.len());
+    n
+}
+
 /// How many series got kit rules: in all, and with one the `.KPS` table linked.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Attached {
@@ -616,7 +749,7 @@ pub(super) fn attach(series: &mut [Series], kits: &[Kit], links: &Links) -> Atta
         let (before, mut by_link) = (s.kits.len(), false);
         for (applies, (link, ..), code) in best {
             if s.kits.iter().all(|r| r.applies != applies) && s.kits.len() < limits::MAX_CATALOG_ITEMS {
-                s.kits.push(KitRule { applies, accessory: code.to_string(), qty: Qty::Each { n: 1.0 } });
+                s.kits.push(KitRule { applies, accessory: code.to_string(), qty: Qty::Each { n: 1.0 }, alternatives: None });
                 by_link |= link;
             }
         }

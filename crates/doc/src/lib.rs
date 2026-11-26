@@ -154,6 +154,17 @@ pub struct KitPick {
     pub items: Vec<String>,
 }
 
+/// A kit a position takes instead of the one its series' rule names, from the rule's kit group
+/// (the incumbent's kit groups, asked when a style goes into a job).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitSwap {
+    /// The kit the series' rule names.
+    pub kit: String,
+    /// The alternative taken instead.
+    pub with: String,
+}
+
 /// Percentages and rates that turn material and labour into a price.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -248,6 +259,9 @@ pub struct Position {
     /// The kit choice groups this position picks for itself; the others take their defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<KitPick>,
+    /// The kits this position takes instead of its series' ones; the others take the series'.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swaps: Vec<KitSwap>,
 }
 
 /// A quote or an order: who it is for and what they get.
@@ -356,6 +370,7 @@ impl Job {
             notes: String::new(),
             style: Style::new(new.width, new.height),
             picks: Vec::new(),
+            swaps: Vec::new(),
         };
         validate_position(&p)?;
         // Only a position that is kept takes an id.
@@ -493,6 +508,17 @@ pub fn validate_position(p: &Position) -> Result<()> {
         }
         for i in &k.items {
             text("picked accessory", i, true)?;
+        }
+    }
+    if p.swaps.len() > MAX_KIT_PICKS {
+        return Err(DocError::Invalid(format!("a position swaps at most {MAX_KIT_PICKS} kits")));
+    }
+    let mut swapped = std::collections::HashSet::new();
+    for k in &p.swaps {
+        text("swapped kit", &k.kit, true)?;
+        text("kit taken instead", &k.with, true)?;
+        if !swapped.insert(k.kit.as_str()) {
+            return Err(DocError::Invalid(format!("kit {} is swapped twice", k.kit)));
         }
     }
     p.style.validate()

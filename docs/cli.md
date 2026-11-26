@@ -126,7 +126,7 @@ library is `--library DIR`, else `FRAMECRAFT_LIBRARY`, else the user's data fold
 becomes catalog `id` = its file name in lower case with runs of other characters turned into `-`
 (`SUPPLIER_2024.fpz` → `supplier-2024`). Each file runs in a session of its own and prints one JSON line:
 the `catalog.import` result with `file` and `ok`, or `{"file", "id", "ok": false, "error"}`. The result counts the archive's
-`accessories`, `glass`, `colours`, `priced_profiles`, `series_with_defaults`, `series_with_beads`, `kits`, `series_with_kits`, `series_with_linked_kits` (of those, the series that take a kit by the archive's kit–series links), `treatments` (colour groups priced per kg) and `priced_finishes`. A
+`accessories`, `glass`, `colours`, `priced_profiles`, `series_with_defaults`, `series_with_beads`, `kits`, `series_with_kits`, `series_with_linked_kits` (of those, the series that take a kit by the archive's kit–series links), `kit_rules_with_alternatives` and `kit_alternatives` (the series' kit rules the archive's kit groups give other kits for the same window, and those kits), `treatments` (colour groups priced per kg) and `priced_finishes`. A
 file imported before under that id, unchanged since and by the same importer version prints `"unchanged": true` and is not
 parsed again. A last line sums up `{library, files, failed, catalogs}`. The exit code is 1 when
 any file failed; the others are imported anyway.

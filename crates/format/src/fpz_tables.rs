@@ -108,6 +108,12 @@ pub struct TableCounts {
     pub kit_series: usize,
     /// Of those, the series given one by a link (`.KPS`) alone.
     pub kit_series_linked: usize,
+    /// Kit rules given alternatives by the archive's kit groups (`.KNF`).
+    pub kit_group_rules: usize,
+    /// The alternatives, counted once per rule.
+    pub kit_alternatives: usize,
+    /// Kit groups that gave no rule an alternative.
+    pub kit_groups_left_out: usize,
     /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
     pub priced_finishes: usize,
     /// Finishes listed with no usable price: no profile priced both ways, or a median below the
@@ -163,7 +169,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "kps" | "cls" | "ccp")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "kps" | "knf" | "cls" | "ccp")
     }
 
     /// Reads one table file.
@@ -187,6 +193,7 @@ impl Tables {
                 "kit" => self.kits.row(&f),
                 "kgo" => self.kits.group(&f),
                 "kps" => self.kits.link(&f),
+                "knf" => self.kits.member(&f),
                 "cls" => self.finishes.class(&f),
                 "ccp" => self.finishes.group_price(&f),
                 _ => true,
@@ -203,6 +210,7 @@ impl Tables {
                     "kit" => "kits",
                     "kgo" => "kit choice groups",
                     "kps" => "kit series links",
+                    "knf" => "kit groups",
                     "cls" => "colour groups",
                     "ccp" => "colour-group prices",
                     _ => "colours",
@@ -388,10 +396,13 @@ impl Tables {
         }
         counts.kit_rows_left_out = self.kits.left_out;
         let links = self.kits.take_links();
+        let kit_groups = self.kits.take_kit_groups();
         let (kits, choices) = self.kits.build(&accessories);
         (counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked) = (choices.groups, choices.items, choices.picked);
         let attached = kits::attach(series, &kits, &links);
         (counts.kit_series, counts.kit_series_linked) = (attached.series, attached.linked);
+        let grouped = kits::group_alternatives(series, &kits, &kit_groups);
+        (counts.kit_group_rules, counts.kit_alternatives, counts.kit_groups_left_out) = (grouped.rules, grouped.alternatives, grouped.left_out);
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);

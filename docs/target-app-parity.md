@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.aa: Check for updates) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ab: kit groups) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -13,8 +13,8 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Menu/command breadth | **41.2%** (54 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-16) |
 | Feature breadth (does each feature exist, weighted) | **~36%** | estimated from the area table below |
 | Ready for real work | **~33%** | estimated (dimension table below) |
-| Remaining to alpha | **~8–19 h** one agent | estimated |
-| Remaining to full parity | **~281–557 h** one agent | estimated |
+| Remaining to alpha | **~8–18 h** one agent | estimated |
+| Remaining to full parity | **~280–556 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -66,14 +66,14 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 49% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), door kits and colour prices per kg import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks), and the hardware makers' kits and rows on other conditions do not import |
+| Supplier data | 20% | 50% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in), door kits and colour prices per kg import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks), and the hardware makers' kits and rows on other conditions do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 10.15 + 9.8 + 3 + 1.5 + 5 + 1.75 + 2.5 = **33.7, ~33%** after rounding down.
+Weighted: 10.15 + 10 + 3 + 1.5 + 5 + 1.75 + 2.5 = **33.9, ~33%** after rounding down.
 
 ## Alpha gate
 
@@ -121,6 +121,11 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.ab, kit groups from the `.fpz` `.KNF` table: a series' window kit in a group of
+  exactly one takes the group's other kits for the same window as alternatives, and an item swaps
+  one in (`position.swapKit`, Properties ▸ Optional fittings). 366 kit rules of 200 series get 812
+  alternatives over the 90 public archives; groups of optional add-on kits are not read.
+  Supplier data 49 → 50%, ready ~33%; gap 1 4–10 h, alpha 8–18 h, total 280–556 h.
 - 2026-11-26: M1.aa, Check for updates (FrameCraft's own, `app.checkForUpdates`): the latest
   GitHub release of FrameCraft's repository (or another source), downloaded with the system's
   curl, checked against its SHA-256 and size and swapped in for the running executable; Restart

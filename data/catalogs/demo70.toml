@@ -201,11 +201,13 @@ accessory = "A-HDL"
 qty = { kind = "each", n = 1.0 }
 
 # A tilt-turn sash takes the kit K-TT: its gear, a handle (one of three) and, if the job picks
-# them, a child-safety lock and a ventilation stay.
+# them, a child-safety lock and a ventilation stay. An item may take K-TTC, the concealed-hinge
+# gear, instead (a kit group).
 [[series.kits]]
 applies = "tilt_turn"
 accessory = "K-TT"
 qty = { kind = "each", n = 1.0 }
+alternatives = { group = "Hinges", kits = ["K-TTC"] }
 
 [[series.kits]]
 applies = "hung"
@@ -318,6 +320,12 @@ unit = "piece"
 price = 48.00
 
 [[accessories]]
+code = "A-TTC"
+description = "Tilt-turn gear set, concealed hinges"
+unit = "piece"
+price = 72.00
+
+[[accessories]]
 code = "A-HDB"
 description = "Window handle, bronze"
 unit = "piece"
@@ -383,6 +391,17 @@ items = [
     { accessory = "A-HDK", qty = 1.0, choice = { group = "Handle", pick = "one" } },
     { accessory = "A-CSL", qty = 1.0, choice = { group = "Extras", pick = "any" } },
     { accessory = "A-VNT", qty = 1.0, choice = { group = "Extras", pick = "any" } },
+]
+
+# K-TT's alternative in the rule's kit group: the same handles on concealed-hinge gear.
+[[kits]]
+code = "K-TTC"
+description = "Tilt-turn hardware set, concealed hinges"
+items = [
+    { accessory = "A-TTC", qty = 1.0 },
+    { accessory = "A-HDL", qty = 1.0, choice = { group = "Handle", pick = "one", default = true } },
+    { accessory = "A-HDB", qty = 1.0, choice = { group = "Handle", pick = "one" } },
+    { accessory = "A-HDK", qty = 1.0, choice = { group = "Handle", pick = "one" } },
 ]
 
 # The tables below are examples of the other archives; none is used by the demo series' rules or

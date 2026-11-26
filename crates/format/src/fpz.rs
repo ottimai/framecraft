@@ -40,7 +40,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 12;
+pub const IMPORT_VERSION: u32 = 13;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -185,6 +185,10 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     report.notes.push(format!(
         "From the archive's kit choice groups: {} groups in the kits with {} alternatives between them, {} picked by default. A window takes the picked ones (of a group of exactly one with none picked, the first that fits its size) unless its item picks others.",
         counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked
+    ));
+    report.notes.push(format!(
+        "From the archive's kit groups (`.KNF`): {} kit rules given {} alternatives between them, the group's other kits for the same window, which an item can take instead; {} groups left out (of another kind, with no kit a series' rule takes, or with no other kit for the same window).",
+        counts.kit_group_rules, counts.kit_alternatives, counts.kit_groups_left_out
     ));
     report.notes.push(format!(
         "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them.",

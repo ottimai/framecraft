@@ -338,3 +338,37 @@ fn a_kit_counts_the_picked_items_of_a_choice_group() {
         assert!(bad.validate().is_err(), "{n}");
     }
 }
+
+/// A kit rule's group names its alternatives once each, kits or accessories of the catalog, never
+/// the rule's own; a rule without one is written as before.
+#[test]
+fn kit_groups_are_validated() {
+    use crate::{KitAlternatives, MAX_KIT_ALTERNATIVES};
+    let c = demo70().unwrap();
+    let rule = |c: &Catalog| c.series[0].kits.iter().find(|k| k.accessory == "K-TT").cloned().unwrap();
+    assert_eq!(rule(&c).alternatives, Some(KitAlternatives { group: "Hinges".into(), kits: vec!["K-TTC".into()] }));
+    assert!(rule(&c).allows("K-TT") && rule(&c).allows("K-TTC") && !rule(&c).allows("A-TTC"));
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(rule(&back), rule(&c));
+    assert_eq!(c.to_toml().unwrap().matches("alternatives").count(), 1);
+
+    let broken: [fn(&mut KitAlternatives); 7] = [
+        |a| a.group = " ".into(),
+        |a| a.group = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |a| a.kits.clear(),
+        |a| a.kits.push("K-NONE".into()),
+        |a| a.kits.push("K-TTC".into()),
+        |a| a.kits.push("K-TT".into()),
+        |a| a.kits = (0..=MAX_KIT_ALTERNATIVES).map(|_| "A-HDL".into()).collect(),
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        let r = bad.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap();
+        f(r.alternatives.as_mut().unwrap());
+        assert!(bad.validate().is_err(), "{n}");
+    }
+    // An accessory may be an alternative, as a rule may name one.
+    let mut fine = c.clone();
+    fine.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap().alternatives.as_mut().unwrap().kits.push("A-TTC".into());
+    fine.validate().unwrap();
+}

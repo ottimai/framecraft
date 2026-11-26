@@ -644,6 +644,73 @@ fn an_item_picks_its_kits_optional_fittings() {
     assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().picks, saved);
 }
 
+/// A tilt-turn window takes the series' kit K-TT until the item swaps in K-TTC from the rule's
+/// kit group; the swapped kit's own choice groups are then the ones offered, an alternative the
+/// group doesn't list is refused, and each swap is one undo step.
+#[test]
+fn an_item_swaps_a_kit_from_its_kit_group() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    // A fixed light uses no rule with a kit group.
+    assert_eq!(ex(&mut s, "position.kitChoices", json!({}))["groups"], json!([]));
+    let e = s.execute("position.swapKit", &json!({"kit": "K-TT", "with": "K-TTC"})).unwrap_err();
+    assert!(e.to_string().contains("position.kitChoices"), "{e}");
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_left"}));
+    let k = ex(&mut s, "position.kitChoices", json!({"id": id}));
+    let group = &k["groups"][0];
+    assert_eq!((&group["kit"], &group["group"], &group["picked"]), (&json!("K-TT"), &json!("Hinges"), &json!(false)));
+    let items: Vec<_> =
+        group["items"].as_array().unwrap().iter().map(|i| (i["accessory"].clone(), i["default"].clone(), i["taken"].clone())).collect();
+    assert_eq!(items, [(json!("K-TT"), json!(true), json!(true)), (json!("K-TTC"), json!(false), json!(false))]);
+    assert_eq!([qty(&mut s, "A-TTG"), qty(&mut s, "A-TTC")], [1.0, 0.0]);
+
+    let before = s.undo_depth().0;
+    let r = ex(&mut s, "position.swapKit", json!({"kit": "K-TT", "with": "K-TTC"}));
+    assert_eq!(r, json!({"id": id, "kit": "K-TT", "with": "K-TTC"}));
+    assert_eq!([qty(&mut s, "A-TTG"), qty(&mut s, "A-TTC"), qty(&mut s, "A-HDL")], [0.0, 1.0, 1.0]);
+    let k = ex(&mut s, "position.kitChoices", json!({}));
+    assert_eq!((&k["groups"][0]["picked"], &k["groups"][0]["items"][1]["taken"]), (&json!(true), &json!(true)));
+    assert_eq!(k["kits"][0]["kit"], "K-TTC");
+    // The swapped-in kit's fittings are picked as any kit's.
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TTC", "group": "Handle", "items": ["A-HDK"]}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDK")], [0.0, 1.0]);
+    assert_eq!(s.undo_depth().0, before + 2);
+    // Omitted, "" or the series' own kit go back to it.
+    for back in [json!({"kit": "K-TT"}), json!({"kit": "K-TT", "with": ""}), json!({"kit": "K-TT", "with": "K-TT"})] {
+        ex(&mut s, "position.swapKit", json!({"kit": "K-TT", "with": "K-TTC"}));
+        assert_eq!(ex(&mut s, "position.swapKit", back.clone())["with"], "K-TT", "{back}");
+        assert!(s.job().unwrap().position(id).unwrap().swaps.is_empty(), "{back}");
+        assert_eq!([qty(&mut s, "A-TTG"), qty(&mut s, "A-TTC")], [1.0, 0.0], "{back}");
+    }
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(qty(&mut s, "A-TTC"), 1.0);
+
+    // Refused: an alternative the group doesn't list, a kit without a group, junk.
+    for (params, says) in [
+        (json!({"kit": "K-TT", "with": "K-NONE"}), "no alternative `K-NONE`"),
+        (json!({"kit": "K-TTC", "with": "K-TT"}), "uses no kit `K-TTC`"),
+        (json!({"kit": "A-HDL"}), "uses no kit `A-HDL`"),
+        (json!({"kit": "K-TT", "with": 3}), "no alternative `3`"),
+        (json!({"kit": "K-TT", "with": [1]}), "must be a string"),
+        (json!({"with": "K-TTC"}), "kit"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.swapKit", &params).unwrap_err();
+        assert!(e.to_string().contains(says), "{params}: {e}");
+        assert!(state == self::state(&s));
+    }
+
+    // The swap goes with the job to its file and back.
+    let saved = s.job().unwrap().position(id).unwrap().swaps.clone();
+    assert_eq!(saved.len(), 1);
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().swaps, saved);
+}
+
 #[test]
 fn printouts_and_pictures_are_written() {
     let f = Fixture::new("export");

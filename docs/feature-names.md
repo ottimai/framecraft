@@ -36,6 +36,8 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Mullion, transom | Mullion, transom | `style.addMullion`, `style.addTransom` | Cases of FrameCraft's general `style.split` |
 | Swing casement | Casement (side-hung), tilt-turn, hopper, awning | `style.setOpening` | One command sets any opening kind |
 | Fitting, kit | Accessory, kit rule | `catalog::Accessory`, `catalog::KitRule` | A kit rule decides which accessories an opening takes |
+| Optional kits/fittings | Optional fittings | `catalog::KitChoice`, `position.pickKit`, `position.kitChoices` | A kit item's choice group; an item picks in Properties ▸ Optional fittings instead of the store-in-job wizard's pages |
+| Groups of kits (optional kits/fittings groups), single selection | Kit group | `catalog::KitAlternatives`, `position.swapKit` | A series' kit rule and the other kits of its group for the same window; the Italian interface says *Gruppo kit* |
 | Colour | Colour | `catalog::Colour` | A colour may name the surface treatment it takes |
 | Surface treatment | Surface treatment | `catalog::Treatment`, `database.treatments` | Priced per kilogram or square metre |
 | Database tables (Profiles, Fittings, Glasses, Panels, Colours, Kits, Labour costs, Misc. expenses, Estimate configurations, Profile and Glass thermal transmittance, CE Certificates) | The same names, as tables of the Database window | `database.*`, `catalog.addRecord`, `catalog.setRecord`, `catalog.deleteRecord` | The Italian interface calls the window *Archivi tecnici*. Fittings are stored as `accessories`, estimate configurations as `estimate_configs` |

@@ -1,4 +1,6 @@
-use super::{Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, KitPick, Light, MAX_CELLS, MAX_KIT_PICKS, NewPosition, Opening, Style};
+use super::{
+    Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, KitPick, KitSwap, Light, MAX_CELLS, MAX_KIT_PICKS, NewPosition, Opening, Style,
+};
 use framecraft_geom::{Rect, Side, limits};
 
 fn p(s: &str) -> CellPath {
@@ -276,6 +278,45 @@ fn kit_picks_are_validated() {
     bare.add_position(window(1200.0, 1400.0)).unwrap();
     assert!(!serde_json::to_string(&bare).unwrap().contains("picks"));
     assert!(serde_json::from_str::<KitPick>(r#"{"kit": "K", "group": "G", "extra": 1}"#).is_err());
+}
+
+/// A position's kit swaps name a kit and what it takes instead, each kit once, within the cap; a
+/// job file without them reads, and one with them writes them back.
+#[test]
+fn kit_swaps_are_validated() {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(1200.0, 1400.0)).unwrap();
+    let swap = |kit: &str, with: &str| KitSwap { kit: kit.into(), with: with.into() };
+    let fine = vec![swap("K-TT", "K-TTC"), swap("K-AR", "K-AR2")];
+    job.update_position(id, |p| {
+        p.swaps = fine.clone();
+        Ok(())
+    })
+    .unwrap();
+    let before = job.clone();
+    let long = "x".repeat(limits::MAX_TEXT + 1);
+    let broken = [
+        vec![swap(" ", "K-TTC")],
+        vec![swap("K-TT", "")],
+        vec![swap("K-TT", &long)],
+        vec![swap("K-TT", "K-TTC"), swap("K-TT", "K-TT2")],
+        (0..=MAX_KIT_PICKS).map(|n| swap(&n.to_string(), "K")).collect(),
+    ];
+    for (n, swaps) in broken.into_iter().enumerate() {
+        let r = job.update_position(id, |p| {
+            p.swaps = swaps;
+            Ok(())
+        });
+        assert!(r.is_err(), "{n}");
+        assert_eq!(job, before, "{n}");
+    }
+    let text = serde_json::to_string(&job).unwrap();
+    assert!(text.contains(r#""swaps":[{"kit":"K-TT","with":"K-TTC"}"#), "{text}");
+    assert_eq!(serde_json::from_str::<Job>(&text).unwrap(), job);
+    let mut bare = Job::new("J", "demo");
+    bare.add_position(window(1200.0, 1400.0)).unwrap();
+    assert!(!serde_json::to_string(&bare).unwrap().contains("swaps"));
+    assert!(serde_json::from_str::<KitSwap>(r#"{"kit": "K", "with": "L", "extra": 1}"#).is_err());
 }
 
 #[test]

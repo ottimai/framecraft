@@ -575,6 +575,59 @@ fn a_kit_takes_the_picked_items_of_its_choice_groups() {
     );
 }
 
+/// A tilt-turn window in Demo 70: the rule's kit K-TT, with K-TTC in its kit group.
+fn tilt_turn_job() -> Job {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(900.0, 1300.0, 2)).unwrap();
+    job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })).unwrap();
+    job
+}
+
+#[test]
+fn a_kit_group_swaps_the_rules_kit_for_the_picked_one() {
+    use framecraft_doc::{KitPick, KitSwap};
+    let c = cat();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let groups = |b: &crate::Bom| {
+        b.kit_groups
+            .iter()
+            .map(|g| {
+                (g.kit.clone(), g.group.clone(), g.picked, g.items.iter().map(|i| (i.accessory.clone(), i.default, i.taken)).collect::<Vec<_>>())
+            })
+            .collect::<Vec<_>>()
+    };
+    let item = |code: &str, default: bool, taken: bool| (code.to_string(), default, taken);
+    // By default the window takes the rule's kit, and lists the group with it taken.
+    let b = bom(tilt_turn_job().positions.front().unwrap(), &c).unwrap();
+    assert_eq!([acc(&b, "A-TTG"), acc(&b, "A-TTC"), acc(&b, "A-HDL")], [2.0, 0.0, 2.0]);
+    assert_eq!(groups(&b), [("K-TT".into(), "Hinges".into(), false, vec![item("K-TT", true, true), item("K-TTC", false, false)])]);
+    assert_eq!(b.kit_groups[0].items[1].description, "Tilt-turn hardware set, concealed hinges");
+    assert_eq!(b.choices.iter().map(|k| k.kit.as_str()).collect::<Vec<_>>(), ["K-TT"]);
+
+    // Swapped: the other kit's items, its choice groups, and the item's picks for them.
+    let mut job = tilt_turn_job();
+    job.positions[0].swaps = vec![KitSwap { kit: "K-TT".into(), with: "K-TTC".into() }];
+    job.positions[0].picks = vec![KitPick { kit: "K-TTC".into(), group: "Handle".into(), items: vec!["A-HDB".into()] }];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!([acc(&b, "A-TTG"), acc(&b, "A-TTC"), acc(&b, "A-HDL"), acc(&b, "A-HDB")], [0.0, 2.0, 0.0, 2.0]);
+    assert_eq!(groups(&b), [("K-TT".into(), "Hinges".into(), true, vec![item("K-TT", true, false), item("K-TTC", false, true)])]);
+    assert_eq!(b.choices.iter().map(|k| k.kit.as_str()).collect::<Vec<_>>(), ["K-TTC"]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+
+    // A swap the rule no longer allows is left out, said once, and the rule's kit is taken.
+    let mut stale = c.clone();
+    stale.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap().alternatives = None;
+    let b = bom(job.positions.front().unwrap(), &stale).unwrap();
+    assert_eq!([acc(&b, "A-TTG"), acc(&b, "A-TTC")], [2.0, 0.0]);
+    assert!(b.kit_groups.is_empty());
+    assert_eq!(b.warnings, ["kit K-TT cannot be swapped for K-TTC: the series' kit is taken"]);
+    // A swap for a kit the window doesn't use changes nothing, and a casement has no kit group.
+    job.positions[0].swaps = vec![KitSwap { kit: "K-NONE".into(), with: "K-TTC".into() }];
+    job.positions[0].picks.clear();
+    assert_eq!(bom(job.positions.front().unwrap(), &c).unwrap(), bom(tilt_turn_job().positions.front().unwrap(), &c).unwrap());
+    assert!(bom(two_light_job(1).positions.front().unwrap(), &c).unwrap().kit_groups.is_empty());
+}
+
 #[test]
 fn listed_transmittances_override_the_series_and_glass() {
     let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
