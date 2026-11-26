@@ -372,3 +372,37 @@ fn kit_groups_are_validated() {
     fine.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap().alternatives.as_mut().unwrap().kits.push("A-TTC".into());
     fine.validate().unwrap();
 }
+
+/// A series' optional kit groups take one or none, or any, of kits or accessories of the catalog,
+/// each once, and are named once each; a series without them is written as before.
+#[test]
+fn optional_kit_groups_are_validated() {
+    use crate::{MAX_KIT_ALTERNATIVES, MAX_OPTIONAL_GROUPS, OptionalKits, Pick};
+    let c = demo70().unwrap();
+    let shape = |c: &Catalog| c.series[0].optional_kits.iter().map(|g| (g.group.clone(), g.pick, g.kits.clone())).collect::<Vec<_>>();
+    let kits = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(shape(&c), [("Security".into(), Pick::UpToOne, kits(&["K-RC1", "K-RC2"])), ("Add-ons".into(), Pick::Any, kits(&["K-DRP", "A-VNT"]))]);
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(shape(&back), shape(&c));
+    let mut bare = c.clone();
+    bare.series[0].optional_kits.clear();
+    assert!(!bare.to_toml().unwrap().contains("optional_kits"));
+    bare.validate().unwrap();
+
+    let broken: [fn(&mut Vec<OptionalKits>); 9] = [
+        |g| g[0].group = " ".into(),
+        |g| g[0].group = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |g| g[0].pick = Pick::One,
+        |g| g[0].kits.clear(),
+        |g| g[0].kits.push("K-NONE".into()),
+        |g| g[0].kits.push("K-RC1".into()),
+        |g| g[0].kits = (0..=MAX_KIT_ALTERNATIVES).map(|_| "A-HDL".into()).collect(),
+        |g| g[1].group = "Security".into(),
+        |g| *g = (0..=MAX_OPTIONAL_GROUPS).map(|n| OptionalKits { group: format!("G{n}"), pick: Pick::Any, kits: vec!["A-VNT".into()] }).collect(),
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        f(&mut bad.series[0].optional_kits);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+}

@@ -229,6 +229,19 @@ applies = "door"
 accessory = "A-LCK"
 qty = { kind = "each", n = 1.0 }
 
+# Optional kits an item may add on (the incumbent's optional kits, asked when a style goes into a
+# job): one anti-burglary set or none, and any of a drip rail and a ventilation stay. Each counts
+# once per window, measured on the frame.
+[[series.optional_kits]]
+group = "Security"
+pick = "up_to_one"
+kits = ["K-RC1", "K-RC2"]
+
+[[series.optional_kits]]
+group = "Add-ons"
+pick = "any"
+kits = ["K-DRP", "A-VNT"]
+
 [[glass]]
 code = "G24"
 description = "Double glazing 4/16/4"
@@ -379,6 +392,30 @@ description = "Door lock with handles"
 unit = "piece"
 price = 65.00
 
+[[accessories]]
+code = "A-RCP"
+description = "Anti-burglary locking point"
+unit = "piece"
+price = 6.50
+
+[[accessories]]
+code = "A-RCG"
+description = "Anti-drill gear guard"
+unit = "piece"
+price = 14.00
+
+[[accessories]]
+code = "A-DRP"
+description = "Drip rail"
+unit = "metre"
+price = 4.20
+
+[[accessories]]
+code = "A-DRE"
+description = "Drip rail end cap"
+unit = "piece"
+price = 0.80
+
 # The tilt-turn rule's kit. Its handles are a choice group (exactly one, the plain handle unless
 # the job picks another); the lock and the stay are extras the job may add.
 [[kits]]
@@ -403,6 +440,22 @@ items = [
     { accessory = "A-HDB", qty = 1.0, choice = { group = "Handle", pick = "one" } },
     { accessory = "A-HDK", qty = 1.0, choice = { group = "Handle", pick = "one" } },
 ]
+
+# The series' optional kits: anti-burglary sets of two classes and a drip rail along the width.
+[[kits]]
+code = "K-RC1"
+description = "Anti-burglary set RC1"
+items = [{ accessory = "A-RCP", qty = 2.0 }]
+
+[[kits]]
+code = "K-RC2"
+description = "Anti-burglary set RC2"
+items = [{ accessory = "A-RCP", qty = 4.0 }, { accessory = "A-RCG", qty = 1.0 }]
+
+[[kits]]
+code = "K-DRP"
+description = "Drip rail kit"
+items = [{ accessory = "A-DRP", qty = 1.0, width = 1.0 }, { accessory = "A-DRE", qty = 2.0 }]
 
 # The tables below are examples of the other archives; none is used by the demo series' rules or
 # colours, so they change no calculation until a job or a record names them.

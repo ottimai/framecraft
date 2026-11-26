@@ -711,6 +711,79 @@ fn an_item_swaps_a_kit_from_its_kit_group() {
     assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().swaps, saved);
 }
 
+/// The series' optional kits are offered on every window and none is taken until the item picks
+/// one: a group of one or none swaps its pick, a group of any adds each, a kit the series doesn't
+/// offer is refused (but one it no longer offers can be taken off), and each pick is one undo step.
+#[test]
+fn an_item_picks_the_series_optional_kits() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    let taken = |s: &mut Session| {
+        let k = ex(s, "position.kitChoices", json!({"id": id}));
+        k["optional"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["items"].as_array().unwrap().iter().filter(|i| i["taken"] == true).map(|i| i["accessory"].as_str().unwrap().to_string()))
+            .collect::<Vec<_>>()
+    };
+    let k = ex(&mut s, "position.kitChoices", json!({"id": id}));
+    let shape: Vec<_> =
+        k["optional"].as_array().unwrap().iter().map(|g| (g["group"].clone(), g["pick"].clone(), g["items"].as_array().unwrap().len())).collect();
+    assert_eq!(shape, [(json!("Security"), json!("up_to_one"), 2), (json!("Add-ons"), json!("any"), 2)]);
+    assert!(taken(&mut s).is_empty());
+    assert_eq!([qty(&mut s, "A-RCP"), qty(&mut s, "A-RCG")], [0.0, 0.0]);
+
+    let before = s.undo_depth().0;
+    let r = ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-RC1"}));
+    assert_eq!(r, json!({"id": id, "kit": "K-RC1", "group": "Security", "picked": true, "optional_kits": ["K-RC1"]}));
+    assert_eq!([qty(&mut s, "A-RCP"), qty(&mut s, "A-RCG")], [2.0, 0.0]);
+    // One or none: RC2 replaces RC1. Any: the drip rail and the stay are both added.
+    ex(&mut s, "position.pickOptionalKit", json!({"id": id, "kit": "K-RC2", "picked": true}));
+    ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-DRP"}));
+    ex(&mut s, "position.pickOptionalKit", json!({"kit": "A-VNT"}));
+    assert_eq!(taken(&mut s), ["K-RC2", "K-DRP", "A-VNT"]);
+    assert_eq!([qty(&mut s, "A-RCP"), qty(&mut s, "A-RCG"), qty(&mut s, "A-DRP"), qty(&mut s, "A-VNT")], [4.0, 1.0, 1.2, 1.0]);
+    let r = ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-DRP", "picked": false}));
+    assert_eq!(r["optional_kits"], json!(["K-RC2", "A-VNT"]));
+    assert_eq!(qty(&mut s, "A-DRP"), 0.0);
+    assert_eq!(s.undo_depth().0, before + 5);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(taken(&mut s), ["K-RC2", "K-DRP", "A-VNT"]);
+
+    // Refused: a kit the series doesn't offer as optional, junk.
+    for (params, says) in [
+        (json!({"kit": "K-TT"}), "no optional kit `K-TT`"),
+        (json!({"kit": "K-NONE", "picked": false}), "no optional kit `K-NONE`"),
+        (json!({"kit": "K-RC1", "picked": "maybe"}), "picked"),
+        (json!({"kit": 3}), "kit"),
+        (json!({"picked": true}), "kit"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.pickOptionalKit", &params).unwrap_err();
+        assert!(e.to_string().contains(says), "{params}: {e}");
+        assert!(state == self::state(&s));
+    }
+    // A kit the series no longer offers is left out of the bill, and can be taken off.
+    s.job_mut()
+        .unwrap()
+        .update_position(id, |p| {
+            p.optional_kits.push("K-OLD".into());
+            Ok(())
+        })
+        .unwrap();
+    assert!(ex(&mut s, "calc.position", json!({"id": id}))["warnings"].to_string().contains("K-OLD"));
+    assert_eq!(ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-OLD", "picked": false}))["optional_kits"], json!(["K-RC2", "K-DRP", "A-VNT"]));
+
+    // The picks go with the job to its file and back.
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().optional_kits, ["K-RC2", "K-DRP", "A-VNT"]);
+}
+
 #[test]
 fn printouts_and_pictures_are_written() {
     let f = Fixture::new("export");

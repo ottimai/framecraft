@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~8–18 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~7–17 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ab: kit groups) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ac: optional kits) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -16,9 +16,9 @@ channel. This page is the one-page summary; agents choosing work start with
 |---|---|---|
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~33%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~8–18 h** one agent | estimated |
-| Remaining to full parity | **~280–556 h** one agent | estimated |
+| Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
+| Remaining to alpha | **~7–17 h** one agent | estimated |
+| Remaining to full parity | **~279–555 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -38,14 +38,14 @@ the manuals' screenshots; the other screens have not.
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 5–13 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 3–9 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 50% | 4–10 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 51% | 3–9 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,12 +75,25 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: hardware makers' kits, optional add-on kits, and one real series checked by hand end to end: 4–10 h.
+1. Supplier catalogs: hardware makers' kits, the kit rows left out, and one real series checked by hand end to end: 3–9 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ac: optional kits. The `.fpz` import reads the kit groups that take one
+  or none, or any (`.KNF`, the 7.0 manual's optional kits pages of the wizard that adds a style
+  to a job): each is a series' optional add-ons (locks, burglar-resistance kits, handles,
+  gaskets on three or four sides, base fixings), offered to the series the kits are named after
+  or linked to by `.KPS`, less its own kit rules' kits and their alternatives. An item ticks
+  them, or picks one or none, in Properties ▸ Optional fittings (`position.pickOptionalKit`),
+  and their items join the bill of materials sized by the window. Over the 90 public archives
+  390 series in 61 archives (Domal, Ponzio, Metra, Aluk and three more) get 892 groups with
+  4896 kits; the 818 series with kit rules and the 812 alternatives are unchanged. Looked at on
+  Windows with Domal's `TOP65` (a pivot lock and a facade gasket kit: 294.10 → 421.19), and
+  Properties now puts every choice group's name above its choices, so long suppliers' names no
+  longer widen the panel. Supplier data 50 → 51%, ready ~34%; gap 1 3–9 h, alpha
+  7–17 h, total 279–555 h.
 - **2026-11-27** · M1.ab: kit groups. The `.fpz` import reads the archive's kit groups (`.KNF`,
   the 6.0 manual's groups of kits): a series' window kit in a group that takes exactly one gets
   the group's other kits for the same window as alternatives, read from their names as the

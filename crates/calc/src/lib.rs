@@ -14,7 +14,8 @@ mod bom;
 mod price;
 
 pub use bom::{
-    AccessoryLine, Bom, ChoiceGroup, ChoiceItem, CutLine, GlassLine, KitChoices, KitGroupChoice, LightCalc, Member, ProfileUse, Thermal, bom, uw,
+    AccessoryLine, Bom, ChoiceGroup, ChoiceItem, CutLine, GlassLine, KitChoices, KitGroupChoice, LightCalc, Member, OptionalGroup, ProfileUse,
+    Thermal, bom, uw,
 };
 pub use price::{BarGroup, Cascade, Costs, JobCalc, Labour, PositionCalc, ProfileCost, calc_job, cascade};
 

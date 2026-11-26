@@ -2,14 +2,14 @@
 //! is made of.
 
 use framecraft_calc::bom;
-use framecraft_catalog::Catalog;
+use framecraft_catalog::{Catalog, Pick};
 use framecraft_doc::{CellPath, KitPick, KitSwap, NewPosition, Position};
 use framecraft_geom::limits;
 use serde_json::{Value, json};
 
 use crate::cmd::CommandSpec;
 use crate::cmd::job::to_json;
-use crate::params::{get, opt_count, opt_id, opt_num, opt_string, req_index, req_num, req_string};
+use crate::params::{get, opt_bool, opt_count, opt_id, opt_num, opt_string, req_index, req_num, req_string};
 use crate::{EngineError, Result, Selection, Session, bad, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -49,6 +49,13 @@ pub fn specs() -> Vec<CommandSpec> {
              series' kit)}",
             true,
             swap_kit
+        ),
+        spec!(
+            "position.pickOptionalKit",
+            "Optional kits",
+            "{id?, kit (one of the series' optional kits), picked? (default true; false takes it off)}",
+            true,
+            pick_optional_kit
         ),
         spec!("position.kitChoices", "Item fittings", "{id?}", false, kit_choices),
         spec!("position.list", "Items", "{}", false, list),
@@ -355,13 +362,43 @@ fn swap_kit(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"id": id, "kit": kit, "with": with.as_deref().unwrap_or(&kit)}))
 }
 
-/// The kit groups of the rules a position uses and the choice groups of the kits it takes, with
-/// what it takes of each.
+/// Adds one of its series' optional kits to a position, or takes it off. Of a group that takes one
+/// or none, adding a kit takes the group's others off.
+fn pick_optional_kit(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.pickOptionalKit";
+    let id = target(s, cmd, p)?;
+    let kit = req_string(cmd, p, "kit")?.trim().to_string();
+    let picked = opt_bool(cmd, p, "picked")?.unwrap_or(true);
+    let doc = s.doc()?;
+    let pos = doc.job.position(id)?;
+    let groups = bom(pos, &doc.catalog)?.optional_kits;
+    // A kit the series no longer offers can still be taken off the item.
+    let (name, others) = match groups.iter().find(|g| g.items.iter().any(|i| i.accessory == kit)) {
+        Some(g) if g.pick == Pick::Any => (g.group.clone(), Vec::new()),
+        Some(g) => (g.group.clone(), g.items.iter().filter(|i| i.accessory != kit).map(|i| i.accessory.clone()).collect::<Vec<_>>()),
+        None if !picked && pos.optional_kits.contains(&kit) => (String::new(), Vec::new()),
+        None => return Err(bad(cmd, format!("item {}'s series offers no optional kit `{kit}` (see position.kitChoices)", pos.code))),
+    };
+    s.job_mut()?
+        .update_position(id, |pos| {
+            pos.optional_kits.retain(|k| *k != kit && !(picked && others.contains(k)));
+            if picked {
+                pos.optional_kits.push(kit.clone());
+            }
+            Ok(())
+        })
+        .map_err(crate::refused(cmd))?;
+    let taken = s.job()?.position(id)?.optional_kits.clone();
+    Ok(json!({"id": id, "kit": kit, "group": name, "picked": picked, "optional_kits": taken}))
+}
+
+/// The kit groups of the rules a position uses, its series' optional kits and the choice groups
+/// of the kits it takes, with what it takes of each.
 fn kit_choices(s: &mut Session, p: &Value) -> Result<Value> {
     let id = target(s, "position.kitChoices", p)?;
     let doc = s.doc()?;
     let b = bom(doc.job.position(id)?, &doc.catalog)?;
-    Ok(json!({"id": id, "groups": to_json(&b.kit_groups)?, "kits": to_json(&b.choices)?}))
+    Ok(json!({"id": id, "groups": to_json(&b.kit_groups)?, "optional": to_json(&b.optional_kits)?, "kits": to_json(&b.choices)?}))
 }
 
 /// The style's lights, counted.

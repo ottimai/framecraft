@@ -112,7 +112,13 @@ pub struct TableCounts {
     pub kit_group_rules: usize,
     /// The alternatives, counted once per rule.
     pub kit_alternatives: usize,
-    /// Kit groups that gave no rule an alternative.
+    /// Series given optional kit groups by the archive's kit groups that pick one or none, or any.
+    pub optional_series: usize,
+    /// Those groups, counted once per series.
+    pub optional_groups: usize,
+    /// Their kits, counted once per series.
+    pub optional_kits: usize,
+    /// Kit groups that gave no rule an alternative and no series optional kits.
     pub kit_groups_left_out: usize,
     /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
     pub priced_finishes: usize,
@@ -402,7 +408,10 @@ impl Tables {
         let attached = kits::attach(series, &kits, &links);
         (counts.kit_series, counts.kit_series_linked) = (attached.series, attached.linked);
         let grouped = kits::group_alternatives(series, &kits, &kit_groups);
-        (counts.kit_group_rules, counts.kit_alternatives, counts.kit_groups_left_out) = (grouped.rules, grouped.alternatives, grouped.left_out);
+        (counts.kit_group_rules, counts.kit_alternatives) = (grouped.rules, grouped.alternatives);
+        let optional = kits::optional_kits(series, &kits, &kit_groups, &links);
+        (counts.optional_series, counts.optional_groups, counts.optional_kits) = (optional.series, optional.groups, optional.kits);
+        counts.kit_groups_left_out = kit_groups.left_out(|id| grouped.used.contains(id) || optional.used.contains(id));
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);

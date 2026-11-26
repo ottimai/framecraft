@@ -733,3 +733,64 @@ fn a_door_threshold_follows_the_style() {
     job.positions.front_mut().unwrap().style.height = 70.0;
     assert!(bom(job.positions.front().unwrap(), &cat()).is_err());
 }
+
+/// The series' optional kits: none unless the item adds them, each once per window and measured
+/// on the frame; a group that takes one or none keeps the first, and a kit the series doesn't
+/// offer is left out, each said once.
+#[test]
+fn an_item_adds_the_optional_kits_it_picks() {
+    use framecraft_catalog::Pick;
+    let c = cat();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let groups = |b: &crate::Bom| {
+        b.optional_kits
+            .iter()
+            .map(|g| (g.group.clone(), g.pick, g.items.iter().map(|i| (i.accessory.clone(), i.taken)).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+    };
+    let item = |code: &str, taken: bool| (code.to_string(), taken);
+    let added = ["A-RCP", "A-RCG", "A-DRP", "A-DRE", "A-VNT"];
+    // By default none is taken, and the window lists the series' groups.
+    let base = calc_job(&two_light_job(2), &c).unwrap();
+    let b = &base.positions[0].bom;
+    assert_eq!(added.map(|a| acc(b, a)), [0.0; 5]);
+    assert_eq!(
+        groups(b),
+        [
+            ("Security".into(), Pick::UpToOne, vec![item("K-RC1", false), item("K-RC2", false)]),
+            ("Add-ons".into(), Pick::Any, vec![item("K-DRP", false), item("A-VNT", false)])
+        ]
+    );
+    assert_eq!(b.optional_kits[0].items[1].description, "Anti-burglary set RC2");
+    assert_eq!(b.optional_kits[1].items[1].description, "Ventilation stay");
+
+    // Two windows with RC2, the drip rail (along the frame's 1200 mm) and a bare accessory.
+    let mut job = two_light_job(2);
+    job.positions[0].optional_kits = vec!["K-RC2".into(), "K-DRP".into(), "A-VNT".into()];
+    let calc = calc_job(&job, &c).unwrap();
+    let b = &calc.positions[0].bom;
+    assert_eq!(added.map(|a| acc(b, a)), [8.0, 2.0, 2.4, 4.0, 2.0]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_eq!(groups(b)[0].2, [item("K-RC1", false), item("K-RC2", true)]);
+    let price = |code: &str| c.accessory(code).unwrap().price;
+    let (was, now) = (&base.positions[0].costs, &calc.positions[0].costs);
+    assert_close(now.fittings - was.fittings, 8.0 * price("A-RCP") + 2.0 * price("A-RCG") + 4.0 * price("A-DRE") + 2.0 * price("A-VNT"));
+    assert!(close(now.gaskets - was.gaskets, 2.4 * price("A-DRP"), 1e-9), "{} {}", now.gaskets, was.gaskets);
+    assert!(calc.positions[0].unit_price > base.positions[0].unit_price);
+
+    // Both security sets: the group keeps the first. A kit the series doesn't offer: left out.
+    job.positions[0].optional_kits = vec!["K-RC2".into(), "K-RC1".into(), "K-TT".into()];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added.map(|a| acc(&b, a)), [4.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(groups(&b)[0].2, [item("K-RC1", true), item("K-RC2", false)]);
+    assert_eq!(
+        b.warnings,
+        ["optional kit K-TT is not one series D70 offers: it is left out", "optional kit group Security takes one kit or none: K-RC2 is left out"]
+    );
+    // A series without optional kits lists none, and takes none of the item's.
+    let mut bare = c.clone();
+    bare.series[0].optional_kits.clear();
+    let b = bom(job.positions.front().unwrap(), &bare).unwrap();
+    assert!(b.optional_kits.is_empty());
+    assert_eq!(added.map(|a| acc(&b, a)), [0.0; 5]);
+}

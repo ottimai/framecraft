@@ -354,6 +354,23 @@ pub struct KitAlternatives {
     pub kits: Vec<String>,
 }
 
+/// The most optional kit groups one series offers.
+pub const MAX_OPTIONAL_GROUPS: usize = 100;
+
+/// A group of optional kits a series offers (the incumbent's optional kits, asked when a style
+/// goes into a job): kits (or accessories) a window may add on, one or none of them or any. None
+/// is taken unless the item picks it; a picked one counts once per window, measured on the frame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalKits {
+    /// The group's name, as the choice is offered.
+    pub group: String,
+    /// How many a window may take: [`Pick::UpToOne`] or [`Pick::Any`].
+    pub pick: Pick,
+    /// The kits' codes, in the order they are offered.
+    pub kits: Vec<String>,
+}
+
 impl KitRule {
     /// Whether an item of this rule may take `code`: the rule's own, or one of its alternatives.
     pub fn allows(&self, code: &str) -> bool {
@@ -416,6 +433,9 @@ pub struct Series {
     pub beads: Vec<BeadRule>,
     #[serde(default)]
     pub kits: Vec<KitRule>,
+    /// The groups of optional kits a window of the series may add on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional_kits: Vec<OptionalKits>,
     /// The smallest and largest sash (outer width × height, mm) the hardware allows.
     #[serde(default)]
     pub sash_min: [f64; 2],
@@ -962,6 +982,26 @@ impl Catalog {
                         check_mm("kit step", st.upto)?;
                         check_range("kit step quantity", st.n, 0.0, f64::from(limits::MAX_QTY))?;
                     }
+                }
+            }
+        }
+        if s.optional_kits.len() > MAX_OPTIONAL_GROUPS {
+            return Err(CatalogError::Invalid(format!("series {} offers at most {MAX_OPTIONAL_GROUPS} optional kit groups", s.code)));
+        }
+        unique(&format!("series {}'s optional kit groups", s.code), s.optional_kits.iter().map(|g| g.group.as_str()))?;
+        for g in &s.optional_kits {
+            let what = format!("series {}: optional kit group", s.code);
+            text(&what, &g.group, true)?;
+            if g.pick == Pick::One {
+                return Err(CatalogError::Invalid(format!("{what} {} picks one or none, or any", g.group)));
+            }
+            if g.kits.is_empty() || g.kits.len() > MAX_KIT_ALTERNATIVES {
+                return Err(CatalogError::Invalid(format!("{what} {} needs 1 to {MAX_KIT_ALTERNATIVES} kits", g.group)));
+            }
+            unique(&what, g.kits.iter().map(String::as_str))?;
+            for code in &g.kits {
+                if self.kit(code).is_err() {
+                    self.accessory(code)?;
                 }
             }
         }

@@ -262,6 +262,9 @@ pub struct Position {
     /// The kits this position takes instead of its series' ones; the others take the series'.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub swaps: Vec<KitSwap>,
+    /// The optional kits this position adds on, by code, from its series' optional kit groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional_kits: Vec<String>,
 }
 
 /// A quote or an order: who it is for and what they get.
@@ -371,6 +374,7 @@ impl Job {
             style: Style::new(new.width, new.height),
             picks: Vec::new(),
             swaps: Vec::new(),
+            optional_kits: Vec::new(),
         };
         validate_position(&p)?;
         // Only a position that is kept takes an id.
@@ -519,6 +523,16 @@ pub fn validate_position(p: &Position) -> Result<()> {
         text("kit taken instead", &k.with, true)?;
         if !swapped.insert(k.kit.as_str()) {
             return Err(DocError::Invalid(format!("kit {} is swapped twice", k.kit)));
+        }
+    }
+    if p.optional_kits.len() > MAX_KIT_PICKS {
+        return Err(DocError::Invalid(format!("a position adds at most {MAX_KIT_PICKS} optional kits")));
+    }
+    let mut added = std::collections::HashSet::new();
+    for k in &p.optional_kits {
+        text("optional kit", k, true)?;
+        if !added.insert(k.as_str()) {
+            return Err(DocError::Invalid(format!("optional kit {k} is added twice")));
         }
     }
     p.style.validate()

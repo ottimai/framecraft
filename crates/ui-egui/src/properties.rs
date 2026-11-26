@@ -3,7 +3,7 @@
 //! opening and glass and an item's fittings change in place, through their commands.
 
 use egui::{CollapsingHeader, Grid, RichText, ScrollArea};
-use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices, KitGroupChoice};
+use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices, KitGroupChoice, OptionalGroup};
 use framecraft_catalog::Pick;
 use framecraft_doc::{Cell, JobKind, Opening};
 use serde_json::{Value, json};
@@ -46,33 +46,102 @@ fn item_text(i: &ChoiceItem) -> String {
     if i.description.trim().is_empty() { i.accessory.clone() } else { format!("{} — {}", i.accessory, i.description) }
 }
 
+/// A group's heading: its name and what it is or allows, wrapped. Groups are laid out with the
+/// heading above the choices, not beside them: the makers' names are long, and in a column of
+/// their own they would widen the panel and squeeze the drawing.
+fn heading(ui: &mut egui::Ui, muted: egui::Color32, name: &str, what: &str) {
+    ui.add(egui::Label::new(RichText::new(format!("{name} · {what}")).color(muted)).wrap());
+}
+
+/// A list of `items` showing `shown`, cut short to the panel's width with the whole of it on
+/// hover, and the item clicked, if any. With `none`, the list starts with it, and clicking it
+/// gives `Some(None)`.
+fn choice_list<'a>(
+    ui: &mut egui::Ui,
+    salt: impl egui::AsIdSalt,
+    shown: &str,
+    none: Option<(&str, bool)>,
+    items: &'a [ChoiceItem],
+) -> Option<Option<&'a ChoiceItem>> {
+    let mut clicked = None;
+    let combo = craft_ui::ComboBox::from_id_salt(salt).selected_text(shown).width(ui.available_width()).truncate().show_ui(ui, |ui| {
+        if let Some((text, selected)) = none
+            && ui.selectable_label(selected, text).clicked()
+        {
+            clicked = Some(None);
+        }
+        for i in items {
+            if ui.selectable_label(i.taken, item_text(i)).clicked() {
+                clicked = Some(Some(i));
+            }
+        }
+    });
+    combo.response.on_hover_text(shown);
+    clicked
+}
+
+/// Ticks for `items`, scrolling past a few, and the item ticked or unticked, if any, with its
+/// new state.
+fn choice_ticks<'a>(ui: &mut egui::Ui, salt: impl egui::AsIdSalt, items: &'a [ChoiceItem]) -> Option<(&'a ChoiceItem, bool)> {
+    let mut changed = None;
+    ScrollArea::vertical().id_salt(salt).max_height(160.0).show(ui, |ui| {
+        for i in items {
+            let mut on = i.taken;
+            if ui.checkbox(&mut on, item_text(i)).changed() {
+                changed = Some((i, on));
+            }
+        }
+    });
+    changed
+}
+
 /// The kit groups of the selected item's series rules: a list of the series' kit and its
 /// alternatives, and a way back to the series' kit when the item took another.
 fn kit_groups(ui: &mut egui::Ui, muted: egui::Color32, id: u64, groups: &[KitGroupChoice]) -> Option<Action> {
     let mut action = None;
-    Grid::new("props-kit-groups").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-        for g in groups {
-            let run = |with: Option<&str>| Action::Run("position.swapKit", json!({"id": id, "kit": g.kit, "with": with}));
-            ui.label(RichText::new(g.group.as_str()).color(muted));
-            ui.vertical(|ui| {
-                let shown = g.items.iter().find(|i| i.taken).map_or_else(|| g.kit.clone(), item_text);
-                craft_ui::ComboBox::from_id_salt(("props-kit-group", g.kit.as_str())).selected_text(shown).width(180.0).show_ui(ui, |ui| {
-                    for i in &g.items {
-                        if ui.selectable_label(i.taken, item_text(i)).clicked() && !i.taken {
-                            action = Some(run(Some(i.accessory.as_str())));
-                        }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr("Kit group")).color(muted));
-                    if g.picked && ui.small_button(tr("Series' kit")).on_hover_text(tr("Take the series' kit again")).clicked() {
-                        action = Some(run(None));
-                    }
-                });
-            });
-            ui.end_row();
-        }
-    });
+    for g in groups {
+        let run = |with: Option<&str>| Action::Run("position.swapKit", json!({"id": id, "kit": g.kit, "with": with}));
+        heading(ui, muted, &g.group, tr("Kit group"));
+        ui.indent(("props-kit-group", g.kit.as_str()), |ui| {
+            let shown = g.items.iter().find(|i| i.taken).map_or_else(|| g.kit.clone(), item_text);
+            if let Some(Some(i)) = choice_list(ui, ("props-kit-group", g.kit.as_str()), &shown, None, &g.items)
+                && !i.taken
+            {
+                action = Some(run(Some(i.accessory.as_str())));
+            }
+            if g.picked && ui.small_button(tr("Series' kit")).on_hover_text(tr("Take the series' kit again")).clicked() {
+                action = Some(run(None));
+            }
+        });
+    }
+    action
+}
+
+/// The optional kit groups of the selected item's series, each with what the item adds of it: a
+/// list with "none" for a group that takes one or none, ticks for one that takes any.
+fn optional_kits(ui: &mut egui::Ui, muted: egui::Color32, id: u64, groups: &[OptionalGroup]) -> Option<Action> {
+    let mut action = None;
+    ui.label(RichText::new(tr("Optional kits")).strong());
+    for g in groups {
+        let run = |kit: &str, picked: bool| Action::Run("position.pickOptionalKit", json!({"id": id, "kit": kit, "picked": picked}));
+        heading(ui, muted, &g.group, pick_text(g.pick));
+        ui.indent(("props-optional", g.group.as_str()), |ui| {
+            if g.pick == Pick::Any {
+                if let Some((i, on)) = choice_ticks(ui, ("props-optional-any", g.group.as_str()), &g.items) {
+                    action = Some(run(&i.accessory, on));
+                }
+                return;
+            }
+            let none = format!("({})", tr("none"));
+            let current = g.items.iter().find(|i| i.taken);
+            let shown = current.map_or_else(|| none.clone(), item_text);
+            match choice_list(ui, ("props-optional-one", g.group.as_str()), &shown, Some((&none, current.is_none())), &g.items) {
+                Some(None) => action = current.map(|c| run(&c.accessory, false)),
+                Some(Some(i)) if !i.taken => action = Some(run(&i.accessory, true)),
+                _ => {}
+            }
+        });
+    }
     action
 }
 
@@ -82,70 +151,59 @@ fn kit_groups(ui: &mut egui::Ui, muted: egui::Color32, id: u64, groups: &[KitGro
 fn fittings(ui: &mut egui::Ui, muted: egui::Color32, id: u64, kits: &[KitChoices]) -> Option<Action> {
     let mut action = None;
     for kit in kits {
-        ui.label(RichText::new(format!("{} — {}", kit.kit, or_dash(&kit.description))).strong());
-        Grid::new(("props-fittings", kit.kit.as_str())).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-            for g in &kit.groups {
-                if let Some(a) = group(ui, muted, id, &kit.kit, g) {
-                    action = Some(a);
-                }
+        ui.add(egui::Label::new(RichText::new(format!("{} — {}", kit.kit, or_dash(&kit.description))).strong()).wrap());
+        for g in &kit.groups {
+            if let Some(a) = group(ui, muted, id, &kit.kit, g) {
+                action = Some(a);
             }
-        });
+        }
     }
     action
 }
 
-/// One choice group's row: its name, then its alternatives, what it allows and a way back to the
+/// One choice group: its name and what it allows, then its alternatives and a way back to the
 /// defaults.
 fn group(ui: &mut egui::Ui, muted: egui::Color32, id: u64, kit: &str, g: &ChoiceGroup) -> Option<Action> {
     let mut action = None;
     let run = |items: Option<Vec<&str>>| Action::Run("position.pickKit", json!({"id": id, "kit": kit, "group": g.group, "items": items}));
-    ui.label(RichText::new(g.group.as_str()).color(muted));
-    ui.vertical(|ui| {
-        let none = format!("({})", tr("none"));
+    heading(ui, muted, &g.group, pick_text(g.pick));
+    ui.indent(("props-pick", kit, g.group.as_str()), |ui| {
         match g.pick {
             Pick::One | Pick::UpToOne => {
+                let none = format!("({})", tr("none"));
                 let current = g.items.iter().find(|i| i.taken);
                 let shown = current.map_or_else(|| none.clone(), item_text);
-                craft_ui::ComboBox::from_id_salt(("props-pick", kit, g.group.as_str())).selected_text(shown).width(180.0).show_ui(ui, |ui| {
-                    if g.pick == Pick::UpToOne && ui.selectable_label(current.is_none(), none.as_str()).clicked() && current.is_some() {
-                        action = Some(run(Some(Vec::new())));
-                    }
-                    for i in &g.items {
-                        if ui.selectable_label(i.taken, item_text(i)).clicked() && !i.taken {
-                            action = Some(run(Some(vec![i.accessory.as_str()])));
-                        }
-                    }
-                });
+                let none = (g.pick == Pick::UpToOne).then_some((none.as_str(), current.is_none()));
+                match choice_list(ui, ("props-pick", kit, g.group.as_str()), &shown, none, &g.items) {
+                    Some(None) if current.is_some() => action = Some(run(Some(Vec::new()))),
+                    Some(Some(i)) if !i.taken => action = Some(run(Some(vec![i.accessory.as_str()]))),
+                    _ => {}
+                }
             }
             Pick::Any => {
-                for i in &g.items {
-                    let mut on = i.taken;
-                    if ui.checkbox(&mut on, item_text(i)).changed() {
-                        let keep = |x: &&ChoiceItem| if x.accessory == i.accessory { on } else { x.taken };
-                        action = Some(run(Some(g.items.iter().filter(keep).map(|x| x.accessory.as_str()).collect())));
-                    }
+                if let Some((i, on)) = choice_ticks(ui, ("props-pick-any", kit, g.group.as_str()), &g.items) {
+                    let keep = |x: &&ChoiceItem| if x.accessory == i.accessory { on } else { x.taken };
+                    action = Some(run(Some(g.items.iter().filter(keep).map(|x| x.accessory.as_str()).collect())));
                 }
             }
         }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(pick_text(g.pick)).color(muted));
-            if g.picked && ui.small_button(tr("Defaults")).on_hover_text(tr("Take the kit's defaults again")).clicked() {
-                action = Some(run(None));
-            }
-        });
+        if g.picked && ui.small_button(tr("Defaults")).on_hover_text(tr("Take the kit's defaults again")).clicked() {
+            action = Some(run(None));
+        }
     });
-    ui.end_row();
     action
 }
 
 pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     // The selected item's price, from the calculation the tables share.
     let selected = app.session.selection().position;
-    let (unit_price, kits, groups) = match crate::tables::job_calc(app) {
-        Some(Ok(calc)) => selected
-            .and_then(|id| calc.positions.iter().find(|p| p.id == id))
-            .map_or((None, Vec::new(), Vec::new()), |p| (Some(p.unit_price), p.bom.choices.clone(), p.bom.kit_groups.clone())),
-        _ => (None, Vec::new(), Vec::new()),
+    let (unit_price, kits, groups, optional) = match crate::tables::job_calc(app) {
+        Some(Ok(calc)) => {
+            selected.and_then(|id| calc.positions.iter().find(|p| p.id == id)).map_or((None, Vec::new(), Vec::new(), Vec::new()), |p| {
+                (Some(p.unit_price), p.bom.choices.clone(), p.bom.kit_groups.clone(), p.bom.optional_kits.clone())
+            })
+        }
+        _ => (None, Vec::new(), Vec::new(), Vec::new()),
     };
     let muted = app.tokens.muted;
     let mut action = None;
@@ -220,9 +278,14 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                 }
             });
         });
-        if !kits.is_empty() || !groups.is_empty() {
+        if !kits.is_empty() || !groups.is_empty() || !optional.is_empty() {
             CollapsingHeader::new(RichText::new(tr("Optional fittings")).strong()).id_salt("props-fittings").default_open(true).show(ui, |ui| {
                 if let Some(a) = kit_groups(ui, muted, p.id, &groups) {
+                    action = Some(a);
+                }
+                if !optional.is_empty()
+                    && let Some(a) = optional_kits(ui, muted, p.id, &optional)
+                {
                     action = Some(a);
                 }
                 if let Some(a) = fittings(ui, muted, p.id, &kits) {

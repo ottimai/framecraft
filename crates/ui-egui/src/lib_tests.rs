@@ -223,6 +223,44 @@ fn long_values_do_not_widen_the_properties() {
     assert!(long <= short + 1.0, "{long} vs {short}");
 }
 
+/// Long kit, group and accessory names cannot widen the properties panel: an item's kit group,
+/// optional kits and its kit's choice groups each put their name above their choices. Beside
+/// them, in a grid column of their own, a supplier's group names (`PAREGGIO SPESSORE VETRO
+/// FACCIATA`) once widened the panel from 280 to 455 points.
+#[test]
+fn long_choice_names_do_not_widen_the_properties() {
+    let size = egui::vec2(1440.0, 900.0);
+    let width = |name: &str| {
+        let mut toml = framecraft_catalog::DEMO70_TOML.to_string();
+        for g in ["Handle", "Extras", "Hinges", "Security", "Add-ons"] {
+            toml = toml.replace(&format!("group = \"{g}\""), &format!("group = \"{g}{name}\""));
+        }
+        toml = toml.replace("description = \"", &format!("description = \"{name} ")).replace("id = \"demo\"", "id = \"long\"");
+        let mut session = Session::new();
+        session.catalogs.push(std::sync::Arc::new(framecraft_catalog::Catalog::from_toml(&toml).unwrap()));
+        let mut app = FrameApp::new(session);
+        app.run("catalog.use", json!({"id": "long"})).unwrap();
+        let id = app.run("position.add", json!({"width": 1200, "height": 1400})).unwrap()["id"].as_u64().unwrap();
+        app.run("style.setOpening", json!({"id": id, "opening": "tilt_turn_left"})).unwrap();
+        app.run("position.pickOptionalKit", json!({"id": id, "kit": "K-RC2"})).unwrap();
+        app.run("position.pickOptionalKit", json!({"id": id, "kit": "K-DRP"})).unwrap();
+        // The item shows its kit group, both optional groups and its kit's choice groups.
+        let calc = crate::tables::job_calc(&mut app).unwrap().unwrap();
+        let bom = &calc.positions[0].bom;
+        assert_eq!([bom.kit_groups.len(), bom.optional_kits.len(), bom.choices.len()], [1, 2, 1]);
+        assert_eq!(bom.kit_groups[0].group, format!("Hinges{name}"));
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            sized_frame(&mut app, &ctx, size);
+        }
+        assert!(app.ui.error.is_none(), "{:?}", app.ui.error);
+        app.ui.panel_rects.iter().find(|(n, _)| *n == "properties").map(|(_, r)| r.width()).unwrap()
+    };
+    let short = width("");
+    let long = width(&" WITH A VERY LONG SUPPLIER NAME".repeat(4));
+    assert!(long <= short + 1.0, "{long} vs {short}");
+}
+
 #[test]
 fn closing_the_window_with_unsaved_changes_asks() {
     let ctx = egui::Context::default();

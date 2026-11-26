@@ -923,7 +923,8 @@ fn kit_groups_give_a_series_kit_rule_its_alternatives() {
     .join("\n");
     // g1 picks exactly one: every one-sash kit of both series, a two-sash one, a sliding one, a
     // hardware line's and one the archive has no rows for; a kit listed twice stays in its first
-    // group. g2 takes any (add-ons), and no rule's kit is in g3.
+    // group. g2 takes any (add-ons: S70's optional kits, but for its rule's kit), and no rule's
+    // kit is in g3.
     let knf = "ACME;S70 1ANTA FIN;g1;0;0;0\nACME;S70 1ANTA SCOMPARSA;g1;0;0;0\nACME;S70 2ANTE FIN;g1;0;0;0\nACME;S70 1AR;g1;0;0;0\n\
                ACME;S70 1A SC;g1;0;0;0\nACME;S70_X 1ANTA FIN;g1;0;0;0\nACME;s70 1ar scomparsa;g1;0;0;0\nACME;NOT IMPORTED;g1;0;0;0\n\
                ACME;PLANET 1ANTA FIN;g1;0;0;0\nACME;S70 1ANTA FIN;g3;0;0;0\nACME;S70 VASISTAS;g2;0;0;0\nACME;S70 VASISTAS MAN;g2;0;0;0\n\
@@ -951,10 +952,81 @@ fn kit_groups_give_a_series_kit_rule_its_alternatives() {
         ]
     );
     assert_eq!(rules("S70_X"), [(Applies::Casement, "S70_X 1ANTA FIN".into(), of(&["PLANET 1ANTA FIN"]))]);
+    let optional = |series: &str| cat.series(series).unwrap().optional_kits.iter().map(|g| (g.group.clone(), g.kits.clone())).collect::<Vec<_>>();
+    assert_eq!(optional("S70"), [("Accessori".to_string(), vec!["S70 VASISTAS MAN".to_string()])]);
+    assert_eq!(optional("S70_X"), []);
     let r = &import.report;
-    assert_eq!((r.tables.kit_group_rules, r.tables.kit_alternatives, r.tables.kit_groups_left_out), (3, 4, 2));
+    assert_eq!((r.tables.kit_group_rules, r.tables.kit_alternatives, r.tables.kit_groups_left_out), (3, 4, 1));
     assert!(r.skipped.iter().any(|s| s.starts_with("kit groups: 1 row")), "{:?}", r.skipped);
-    assert!(r.notes.iter().any(|n| n.contains("3 kit rules given 4 alternatives") && n.contains("2 groups left out")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("3 kit rules given 4 alternatives") && n.contains("1 groups left out")), "{:?}", r.notes);
+    cat.validate().unwrap();
+}
+
+#[test]
+fn kit_groups_of_one_or_none_or_any_are_a_series_optional_kits() {
+    use framecraft_catalog::{OptionalKits, Pick};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let names = [
+        "S70 1ANTA FIN",
+        "S70 1ANTA SCOMPARSA",
+        "S70 RC2",
+        "S70 RC3",
+        "S70_X RC2",
+        "GUARN 3LATI",
+        "GUARN 4LATI",
+        "NOT LINKED",
+        "S70 MANIGLIA A",
+        "S70 MANIGLIA B",
+        "S70 ZANZARIERA",
+        "S70 GOCCIOLATOIO",
+        "S70 UNLISTED",
+    ];
+    let kits = names.iter().map(|n| kit_row(n, 1, "H5", "1", "", None)).collect::<Vec<_>>().join("\n");
+    // g1 picks exactly one (the casement rule's alternatives); g2 and g3 one or none, g4 to g6
+    // any, one of them nameless and one named as g2; g7 is not in the groups table. The
+    // anti-burglary sets are named after their series (S70_X's is not S70's), the gaskets are
+    // shared and linked by the kit–series table, and an archive's kit it has no rows for, a
+    // repeat and a kit neither named after a series nor linked are left out.
+    let knf = "ACME;S70 1ANTA FIN;g1\nACME;S70 1ANTA SCOMPARSA;g1\nACME;S70 RC2;g2\nACME;S70 RC3;g2\nACME;S70_X RC2;g2\n\
+               ACME;NOT IMPORTED;g2\nACME;S70 1ANTA FIN;g2\nACME;GUARN 3LATI;g3\nACME;GUARN 4LATI;g3\nACME;NOT LINKED;g3\n\
+               ACME;S70 MANIGLIA A;g4\nACME;S70 MANIGLIA B;g4\nACME;s70 maniglia a;g4\nACME;S70 ZANZARIERA;g5\n\
+               ACME;S70 GOCCIOLATOIO;g6\nACME;S70 UNLISTED;g7";
+    let links = "ACME;GUARN 3LATI;l1;S70\nACME;GUARN 4LATI;l2;s70\nACME;GUARN 3LATI;l1;AL_62";
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        dxf("S70_X", "S70_X", "F200", section(70.0, 60.0, &["DESC:Telaio 70 X"])),
+        dxf("AL_62", "AL_62", "F300", section(70.0, 60.0, &["DESC:Telaio 62"])),
+        dxf("AL_45", "AL_45", "F400", section(45.0, 50.0, &["DESC:Telaio 45"])),
+        t("fit", "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;"),
+        t("kit", &kits),
+        t("kgo", "Ferramenta;0;g1\nAntieffrazione;1;g2\nGuarnizioni;1;g3\nManiglie;2;g4\n;2;g5\nAntieffrazione;2;g6"),
+        t("KNF", knf),
+        t("KPS", links),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let group = |name: &str, pick: Pick, kits: &[&str]| OptionalKits { group: name.into(), pick, kits: kits.iter().map(|k| k.to_string()).collect() };
+    assert_eq!(
+        cat.series("S70").unwrap().optional_kits,
+        [
+            group("Antieffrazione", Pick::UpToOne, &["S70 RC2", "S70 RC3"]),
+            group("Guarnizioni", Pick::UpToOne, &["GUARN 3LATI", "GUARN 4LATI"]),
+            group("Maniglie", Pick::Any, &["S70 MANIGLIA A", "S70 MANIGLIA B"]),
+            group("Kit", Pick::Any, &["S70 ZANZARIERA"]),
+            group("Antieffrazione 2", Pick::Any, &["S70 GOCCIOLATOIO"]),
+        ]
+    );
+    assert_eq!(cat.series("S70").unwrap().kits[0].accessory, "S70 1ANTA FIN");
+    assert_eq!(cat.series("S70_X").unwrap().optional_kits, [group("Antieffrazione", Pick::UpToOne, &["S70_X RC2"])]);
+    assert_eq!(cat.series("AL_62").unwrap().optional_kits, [group("Guarnizioni", Pick::UpToOne, &["GUARN 3LATI"])]);
+    assert_eq!(cat.series("AL_45").unwrap().optional_kits, []);
+    let r = &import.report.tables;
+    assert_eq!((r.optional_series, r.optional_groups, r.optional_kits, r.kit_groups_left_out), (3, 7, 10, 1));
+    assert!(
+        import.report.notes.iter().any(|n| n.contains("3 series given 7 groups of optional kits") && n.contains("(10 kits between them")),
+        "{:?}",
+        import.report.notes
+    );
     cat.validate().unwrap();
 }
 

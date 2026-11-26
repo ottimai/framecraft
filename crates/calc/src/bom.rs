@@ -189,15 +189,86 @@ fn swapped<'a>(position: &Position, rule: &'a KitRule, warnings: &mut Vec<String
 
 /// A rule's kit group, with the kit `taken` of it.
 fn kit_group(rule: &KitRule, group: &KitAlternatives, taken: &str, picked: bool, catalog: &Catalog) -> KitGroupChoice {
-    let describe = |code: &str| match catalog.kit(code) {
-        Ok(k) => k.description.clone(),
-        Err(_) => catalog.accessory(code).map(|a| a.description.clone()).unwrap_or_default(),
-    };
     let items = std::iter::once(rule.accessory.as_str())
         .chain(group.kits.iter().map(String::as_str))
-        .map(|code| ChoiceItem { accessory: code.to_string(), description: describe(code), default: code == rule.accessory, taken: code == taken })
+        .map(|code| ChoiceItem {
+            accessory: code.to_string(),
+            description: describe(catalog, code),
+            default: code == rule.accessory,
+            taken: code == taken,
+        })
         .collect();
     KitGroupChoice { kit: rule.accessory.clone(), group: group.group.clone(), picked, items }
+}
+
+/// A group of optional kits the window's series offers, with what the window adds of it (the
+/// incumbent's optional kits).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OptionalGroup {
+    pub group: String,
+    pub pick: Pick,
+    /// The group's kits, by code; `taken` marks those the window adds (none is a default).
+    pub items: Vec<ChoiceItem>,
+}
+
+/// The series' optional kit groups with what the position adds of each: of a group that takes one
+/// or none, the first it picks. A pick of a kit no group offers (the catalog or the series
+/// changed), or a second of a group that takes one, is warned about and left out.
+fn optional_groups(position: &Position, series: &Series, catalog: &Catalog, warnings: &mut Vec<String>) -> Vec<OptionalGroup> {
+    let mut warn = |w: String| {
+        if !warnings.contains(&w) {
+            warnings.push(w);
+        }
+    };
+    for k in &position.optional_kits {
+        if !series.optional_kits.iter().any(|g| g.kits.contains(k)) {
+            warn(format!("optional kit {k} is not one series {} offers: it is left out", series.code));
+        }
+    }
+    series
+        .optional_kits
+        .iter()
+        .map(|g| {
+            let mut took = 0;
+            let items = g
+                .kits
+                .iter()
+                .map(|code| {
+                    let mut taken = position.optional_kits.contains(code);
+                    if taken && g.pick != Pick::Any {
+                        took += 1;
+                        if took > 1 {
+                            warn(format!("optional kit group {} takes one kit or none: {code} is left out", g.group));
+                            taken = false;
+                        }
+                    }
+                    ChoiceItem { accessory: code.clone(), description: describe(catalog, code), default: false, taken }
+                })
+                .collect();
+            OptionalGroup { group: g.group.clone(), pick: g.pick, items }
+        })
+        .collect()
+}
+
+/// A kit's description, or an accessory's when `code` names no kit.
+fn describe(catalog: &Catalog, code: &str) -> String {
+    match catalog.kit(code) {
+        Ok(k) => k.description.clone(),
+        Err(_) => catalog.accessory(code).map(|a| a.description.clone()).unwrap_or_default(),
+    }
+}
+
+/// Adds what a kit rule (or an optional kit) takes to the window's accessory lines.
+fn add_lines(accessories: &mut Vec<AccessoryLine>, items: Vec<(&str, f64)>, catalog: &Catalog) -> Result<(), CalcError> {
+    for (code, n) in items.into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {
+        let a = catalog.accessory(code)?;
+        if let Some(line) = accessories.iter_mut().find(|l| l.code == a.code) {
+            line.qty += n;
+        } else {
+            accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: n, price: 0.0 });
+        }
+    }
+    Ok(())
 }
 
 /// One kit rule on one part of a window: `n` of what it names, at these sizes.
@@ -294,6 +365,8 @@ pub struct Bom {
     pub choices: Vec<KitChoices>,
     /// The kit groups of the series' rules the window uses, each rule's kit once.
     pub kit_groups: Vec<KitGroupChoice>,
+    /// The optional kit groups the window's series offers, with what the window adds.
+    pub optional_kits: Vec<OptionalGroup>,
     pub profiles: Vec<ProfileUse>,
     /// One window.
     pub thermal: Thermal,
@@ -713,15 +786,14 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
                 kit_groups.push(kit_group(rule, group, taken, picked, catalog));
             }
             let used = Used { position, catalog, sizes, n };
-            for (code, n) in used.items(taken, &mut choices, &mut warnings).into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {
-                let a = catalog.accessory(code)?;
-                if let Some(line) = accessories.iter_mut().find(|l| l.code == a.code) {
-                    line.qty += n;
-                } else {
-                    accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: n, price: 0.0 });
-                }
-            }
+            add_lines(&mut accessories, used.items(taken, &mut choices, &mut warnings), catalog)?;
         }
+    }
+    // The optional kits the position adds on: once per window, on the frame's sizes.
+    let optional_kits = optional_groups(position, series, catalog, &mut warnings);
+    let used = Used { position, catalog, sizes: KitSizes { width: style.width, height: style.height, sash: first_sash }, n: qty as f64 };
+    for code in optional_kits.iter().flat_map(|g| &g.items).filter(|i| i.taken).map(|i| i.accessory.as_str()) {
+        add_lines(&mut accessories, used.items(code, &mut choices, &mut warnings), catalog)?;
     }
     for line in &mut accessories {
         line.price = line.qty * catalog.accessory(&line.code).map_or(0.0, |a| a.price);
@@ -742,6 +814,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         accessories,
         choices,
         kit_groups,
+        optional_kits,
         profiles,
         thermal,
         weight,

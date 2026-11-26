@@ -80,15 +80,23 @@
 //! when the kit is named after no series, then its description), except that a mounting variant
 //! (`SCOMPARSA` concealed hinges, a `MONOBLOCCO` frame) stays its window's kit. A kit for another
 //! window, for two sashes or more (`2ANTE`, `2 A`), for a sliding window or named after another
-//! series is left out, and so is a group of another kind (they hold add-ons: a lock, a handle, an
-//! extra hinge). The archives' kit–series links leave out kits their own groups offer, so they
-//! are not checked.
+//! series is left out. The archives' kit–series links leave out kits their own groups offer, so
+//! they are not checked here.
+//!
+//! A group of another kind (`1` one or none, `2` any) holds add-ons: a lock, a handle, an
+//! anti-burglary set, a gasket on three sides or four. They are the series' optional kits (the
+//! incumbent asks for them when a style goes into a job), none taken unless the item picks one
+//! (`position.pickOptionalKit`). A series is offered a group's imported kits that are named after
+//! it (and not after a longer code that starts with its own) or that the `.KPS` table links to
+//! it, other than its own rules' kits and their alternatives; the archives name most add-ons
+//! after their series, and link the shared ones (a gasket kit of a whole range). A group of
+//! exactly one that no rule's kit is in is still left out: which window it is for is not read.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
     Accessory, Applies, Kit, KitAlternatives, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_ALTERNATIVES, MAX_KIT_CONDITIONS,
-    MAX_KIT_FACTOR, MAX_KIT_SIZE, Pick, Qty, Series, Unit,
+    MAX_KIT_FACTOR, MAX_KIT_SIZE, MAX_OPTIONAL_GROUPS, OptionalKits, Pick, Qty, Series, Unit,
 };
 use framecraft_geom::limits;
 
@@ -639,15 +647,21 @@ fn alternative_window(words: &[String]) -> Option<(Applies, u8)> {
 }
 
 /// What the kit groups gave the series' kit rules, for the report.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Grouped {
     /// Kit rules given alternatives.
     pub rules: usize,
     /// The alternatives, counted once per rule.
     pub alternatives: usize,
-    /// Kit groups that gave no rule an alternative: of another kind, with no kit a rule takes, or
-    /// none of whose other kits is for the same window.
-    pub left_out: usize,
+    /// The groups that gave a rule alternatives, by id.
+    pub used: BTreeSet<String>,
+}
+
+impl KitGroups {
+    /// The groups whose ids `used` doesn't hold.
+    pub(super) fn left_out(&self, used: impl Fn(&str) -> bool) -> usize {
+        self.members.keys().filter(|id| !used(id)).count()
+    }
 }
 
 /// Gives each series' kit rule whose kit is in a kit group of exactly one the group's other kits
@@ -659,7 +673,6 @@ pub(super) fn group_alternatives(series: &mut [Series], kits: &[Kit], groups: &K
         by_upper.entry(k.code.to_uppercase()).or_insert(k);
     }
     let mut n = Grouped::default();
-    let mut used: BTreeSet<&str> = BTreeSet::new();
     for s in series.iter_mut() {
         // Named after this series, and not after a longer code that starts with its own.
         let named =
@@ -688,14 +701,79 @@ pub(super) fn group_alternatives(series: &mut [Series], kits: &[Kit], groups: &K
             if alternatives.is_empty() {
                 continue;
             }
-            used.insert(id.as_str());
+            n.used.insert(id.clone());
             n.rules += 1;
             n.alternatives += alternatives.len();
             let group = if name.is_empty() { "Kit".to_string() } else { name.clone() };
             rule.alternatives = Some(KitAlternatives { group, kits: alternatives });
         }
     }
-    n.left_out = groups.members.len().saturating_sub(used.len());
+    n
+}
+
+/// What the kit groups that pick one or none, or any, gave the series, for the report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Optional {
+    /// Series given optional kit groups.
+    pub series: usize,
+    /// The groups, counted once per series.
+    pub groups: usize,
+    /// Their kits, counted once per series.
+    pub kits: usize,
+    /// The groups given to a series, by id.
+    pub used: BTreeSet<String>,
+}
+
+/// Gives each series the kit groups that pick one or none, or any, as optional kits: of each, the
+/// imported kits named after the series (and not after a longer code that starts with its own) or
+/// linked to it by the `.KPS` table, other than the series' own kits and their alternatives. A
+/// group with none of them is not the series'. Two groups with the same name are told apart by a
+/// number.
+pub(super) fn optional_kits(series: &mut [Series], kits: &[Kit], groups: &KitGroups, links: &Links) -> Optional {
+    let codes: Vec<String> = series.iter().map(|s| s.code.clone()).collect();
+    let mut by_upper: BTreeMap<String, &Kit> = BTreeMap::new();
+    for k in kits {
+        by_upper.entry(k.code.to_uppercase()).or_insert(k);
+    }
+    let none = BTreeSet::new();
+    let mut n = Optional::default();
+    for s in series.iter_mut() {
+        let linked = links.get(&s.code.to_uppercase()).unwrap_or(&none);
+        let named =
+            |kit: &str| after_series(kit, &s.code).is_some() && !codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some());
+        let own: BTreeSet<&str> = s
+            .kits
+            .iter()
+            .flat_map(|r| std::iter::once(r.accessory.as_str()).chain(r.alternatives.iter().flat_map(|a| a.kits.iter().map(String::as_str))))
+            .collect();
+        let mut offered: Vec<OptionalKits> = Vec::new();
+        for (id, members) in &groups.members {
+            let Some((name, pick)) = groups.listed.get(id).filter(|(_, p)| *p != Pick::One) else { continue };
+            let mut taken: Vec<String> = Vec::new();
+            for member in members {
+                let Some(k) = by_upper.get(member) else { continue };
+                if (named(&k.code) || linked.contains(&k.code)) && !own.contains(k.code.as_str()) && !taken.contains(&k.code) {
+                    taken.push(k.code.clone());
+                }
+            }
+            if taken.is_empty() || offered.len() >= MAX_OPTIONAL_GROUPS {
+                continue;
+            }
+            let base = if name.is_empty() { "Kit".to_string() } else { name.clone() };
+            let mut group = base.clone();
+            let mut i = 1;
+            while offered.iter().any(|g| g.group == group) {
+                i += 1;
+                group = format!("{base} {i}");
+            }
+            n.kits += taken.len();
+            n.used.insert(id.clone());
+            offered.push(OptionalKits { group, pick: *pick, kits: taken });
+        }
+        n.series += usize::from(!offered.is_empty());
+        n.groups += offered.len();
+        s.optional_kits = offered;
+    }
     n
 }
 

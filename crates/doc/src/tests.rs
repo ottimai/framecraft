@@ -361,3 +361,37 @@ fn json_round_trips_and_hostile_jobs_are_rejected() {
     assert_eq!(JobStatus::parse("in_production"), Some(JobStatus::InProduction));
     assert_eq!(JobStatus::parse("lost"), None);
 }
+
+/// A position's optional kits are named once each, within the cap; a job file without them reads,
+/// and one with them writes them back.
+#[test]
+fn optional_kits_are_validated() {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(1200.0, 1400.0)).unwrap();
+    job.update_position(id, |p| {
+        p.optional_kits = vec!["K-RC2".into(), "K-DRP".into()];
+        Ok(())
+    })
+    .unwrap();
+    let before = job.clone();
+    let broken = [
+        vec![" ".to_string()],
+        vec!["x".repeat(limits::MAX_TEXT + 1)],
+        vec!["K-RC2".into(), "K-RC2".into()],
+        (0..=MAX_KIT_PICKS).map(|n| n.to_string()).collect(),
+    ];
+    for (n, kits) in broken.into_iter().enumerate() {
+        let r = job.update_position(id, |p| {
+            p.optional_kits = kits;
+            Ok(())
+        });
+        assert!(r.is_err(), "{n}");
+        assert_eq!(job, before, "{n}");
+    }
+    let text = serde_json::to_string(&job).unwrap();
+    assert!(text.contains(r#""optional_kits":["K-RC2","K-DRP"]"#), "{text}");
+    assert_eq!(serde_json::from_str::<Job>(&text).unwrap(), job);
+    let mut bare = Job::new("J", "demo");
+    bare.add_position(window(1200.0, 1400.0)).unwrap();
+    assert!(!serde_json::to_string(&bare).unwrap().contains("optional_kits"));
+}
