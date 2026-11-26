@@ -63,6 +63,12 @@
 //! starts with this one's (`DSLIDE_PA80 1 ANTA` is not series `DSLIDE`'s). A kit named like a
 //! casement's but described as a door's (`Porta 1 anta…`) is the door's, and one described as a
 //! tilt-turn's (`1 anta ribalta`) is neither.
+//!
+//! Some makers name their kits after a hardware line instead (`PLANET 1ANTA FIN`) and list the
+//! series each kit is for in the `.KPS` table, one row per kit and series: maker; kit name; id;
+//! series code. A series none of whose kits is named for a window takes one the table links to
+//! it, read the same way from its whole name, a described one first. A lock's kit (`SERRATURA 1
+//! ANTA`) is no window's, nor, as a French window's, one named `PORTA/FINESTRA`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -104,12 +110,18 @@ struct Raw {
     plain: BTreeMap<(String, bool), usize>,
 }
 
+/// The kits the `.KPS` table lists for each series: kit names by series code, upper case.
+pub(super) type Links = BTreeMap<String, BTreeSet<String>>;
+
 /// The kit rows of an archive.
 #[derive(Default)]
 pub(super) struct Kits {
     by_name: BTreeMap<String, Raw>,
     /// The choice groups the `.kgo` table lists: name and how many to pick, by id.
     groups: BTreeMap<String, (String, Pick)>,
+    links: Links,
+    /// How many links `links` holds, capped at the catalog's limit.
+    linked: usize,
     /// Rows that are not taken.
     pub(super) left_out: usize,
 }
@@ -200,6 +212,25 @@ impl Kits {
             self.groups.entry(id).or_insert((name, pick));
         }
         true
+    }
+
+    /// Reads one row of the `.KPS` table: maker; kit name; id; a series the kit is for. False when
+    /// it names no kit or no series.
+    pub(super) fn link(&mut self, f: &[&str]) -> bool {
+        let field = |i: usize| f.get(i).copied().unwrap_or_default();
+        let (kit, series) = (clip(field(1)), clip(field(3)).to_uppercase());
+        if kit.is_empty() || series.is_empty() {
+            return false;
+        }
+        if self.linked < limits::MAX_CATALOG_ITEMS && self.links.entry(series).or_default().insert(kit) {
+            self.linked += 1;
+        }
+        true
+    }
+
+    /// The kit–series links read so far, taken out.
+    pub(super) fn take_links(&mut self) -> Links {
+        std::mem::take(&mut self.links)
     }
 
     /// The kits whose rows name an accessory of the catalog in the unit they count it in (pieces,
@@ -455,6 +486,11 @@ fn scale(d: &KitDim, k: f64) -> KitDim {
     KitDim { width: d.width * k, height: d.height * k, sash: 0.0, mm: d.mm * k }
 }
 
+/// The words of a kit name, upper case, split at spaces, underscores and hyphens.
+fn name_words(name: &str) -> Vec<String> {
+    name.to_uppercase().split([' ', '_', '-']).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
 /// The words of a kit name after the series' code, upper case; `None` when the name doesn't
 /// start with the code and a separator.
 fn after_series(kit: &str, series: &str) -> Option<Vec<String>> {
@@ -463,7 +499,7 @@ fn after_series(kit: &str, series: &str) -> Option<Vec<String>> {
     if !rest.starts_with([' ', '_', '-']) {
         return None;
     }
-    Some(rest.split([' ', '_', '-']).filter(|w| !w.is_empty()).map(str::to_string).collect())
+    Some(name_words(rest))
 }
 
 /// The one-sash window or one-leaf door a kit name describes, if any, and how far down it comes
@@ -472,8 +508,8 @@ fn after_series(kit: &str, series: &str) -> Option<Vec<String>> {
 fn window(words: &[String]) -> Option<(Applies, u8)> {
     let has = |w: &str| words.iter().any(|x| x == w);
     // A kit that only handles a sash's sizing errors carries no hardware for it, and one named
-    // for a handle first (`MARTELLINA 1A IN`) is that handle's.
-    let handle = words.first().is_some_and(|w| ["MARTELL", "MANIGLI", "CREMONES", "POMELL"].iter().any(|h| w.starts_with(h)));
+    // for a handle or lock first (`MARTELLINA 1A IN`, `SERRATURA 1 ANTA`) is that part's.
+    let handle = words.first().is_some_and(|w| ["MARTELL", "MANIGLI", "CREMONES", "POMELL", "SERRATUR"].iter().any(|h| w.starts_with(h)));
     if has("ERRORI") || has("ERRORE") || handle {
         return None;
     }
@@ -483,8 +519,10 @@ fn window(words: &[String]) -> Option<(Applies, u8)> {
     }
     let sliding = ["ALZ", "ALZANTE", "SCORREVOLE", "SCORR", "SLIDE"].iter().any(|w| has(w))
         || words.iter().any(|w| w.ends_with("FISSE") || w.ends_with("FISSA"));
-    // A French window (`PF`) is neither a door nor, by its name alone, a window kit.
-    if sliding || has("PF") {
+    // A French window (`PF`, `PORTA FINESTRA`) is neither a door nor, by its name alone, a window
+    // kit.
+    let french = has("PF") || pair("PORTA", "FINESTRA") || words.iter().any(|w| w.replace('/', "") == "PORTAFINESTRA");
+    if sliding || french {
         return None;
     }
     let one = ["1ANTA", "F1A", "1A", "1AE"].iter().any(|w| has(w)) || pair("1", "ANTA") || pair("1", "AE") || pair("1", "A");
@@ -528,31 +566,62 @@ fn described(applies: Applies, rank: u8, description: &str) -> Option<(Applies, 
     (!w.iter().any(|x| x.starts_with("RIBALT"))).then_some((applies, rank))
 }
 
-/// Adds a kit rule per one-sash window a series' kits are named for; returns how many series got
-/// one.
-pub(super) fn attach(series: &mut [Series], kits: &[Kit]) -> usize {
+/// How many series got kit rules: in all, and with one the `.KPS` table linked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Attached {
+    pub series: usize,
+    pub linked: usize,
+}
+
+/// How far down a kit comes among a series' kits for the same window (lower first): whether the
+/// archive only links it to the series, its rank by name, and whether a linked one has no
+/// description.
+type Key = (bool, u8, bool);
+
+/// The window a kit is for and how far down it comes for the series `code`: a kit named after the
+/// series (and not after a longer code that starts with it) before one the archive only links to
+/// it, and of those a described one first (`PLANET VASISTAS` before a bare `VASISTAS`); `None`
+/// when it is neither, or for no one-sash window.
+fn candidate(k: &Kit, code: &str, linked: bool, other: bool) -> Option<(Applies, Key)> {
+    if sliding(&k.description) {
+        return None;
+    }
+    let (words, by_link) = match after_series(&k.code, code) {
+        Some(w) if !other => (w, false),
+        _ if linked => (name_words(&k.code), true),
+        _ => return None,
+    };
+    let (applies, rank) = window(&words).and_then(|(a, r)| described(a, r, &k.description))?;
+    Some((applies, (by_link, rank, by_link && k.description.trim().is_empty())))
+}
+
+/// Adds a kit rule per one-sash window a series' kits are named for, or the archive links to it.
+pub(super) fn attach(series: &mut [Series], kits: &[Kit], links: &Links) -> Attached {
     let codes: Vec<String> = series.iter().map(|s| s.code.clone()).collect();
-    let mut n = 0;
+    let none = BTreeSet::new();
+    let mut n = Attached::default();
     for s in series.iter_mut() {
+        let linked = links.get(&s.code.to_uppercase()).unwrap_or(&none);
         // A kit named after a longer series code that starts with this one's is that series'.
         let other = |kit: &str| codes.iter().any(|c| c.len() > s.code.len() && after_series(kit, c).is_some());
-        let mut best: Vec<(Applies, u8, &str)> = Vec::new();
-        for k in kits.iter().filter(|k| !sliding(&k.description) && !other(&k.code)) {
-            let named = after_series(&k.code, &s.code).and_then(|w| window(&w));
-            let Some((applies, rank)) = named.and_then(|(a, r)| described(a, r, &k.description)) else { continue };
+        let mut best: Vec<(Applies, Key, &str)> = Vec::new();
+        for k in kits {
+            let Some((applies, key)) = candidate(k, &s.code, linked.contains(&k.code), other(&k.code)) else { continue };
             match best.iter_mut().find(|(a, ..)| *a == applies) {
-                Some((_, r, slot)) if (rank, k.code.len(), k.code.as_str()) < (*r, slot.len(), *slot) => (*r, *slot) = (rank, &k.code),
+                Some((_, r, slot)) if (key, k.code.len(), k.code.as_str()) < (*r, slot.len(), *slot) => (*r, *slot) = (key, &k.code),
                 Some(_) => {}
-                None => best.push((applies, rank, &k.code)),
+                None => best.push((applies, key, &k.code)),
             }
         }
-        let before = s.kits.len();
-        for (applies, _, code) in best {
+        let (before, mut by_link) = (s.kits.len(), false);
+        for (applies, (link, ..), code) in best {
             if s.kits.iter().all(|r| r.applies != applies) && s.kits.len() < limits::MAX_CATALOG_ITEMS {
                 s.kits.push(KitRule { applies, accessory: code.to_string(), qty: Qty::Each { n: 1.0 } });
+                by_link |= link;
             }
         }
-        n += usize::from(s.kits.len() > before);
+        n.series += usize::from(s.kits.len() > before);
+        n.linked += usize::from(by_link);
     }
     n
 }

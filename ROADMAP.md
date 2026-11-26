@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~8–19 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.y: kit rules checked against the kits' descriptions) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.z: kits linked to series by the archive's `.KPS` table) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -81,6 +81,13 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-26** · M1.z: kits linked to series by the archive's `.KPS` table. Some makers name
+  their kits after a hardware line (Alsistem's `PLANET 1ANTA FIN`, Aluk's `67IW 1AR` for `77IW`)
+  and list the series each is for in a kit–series table; a series none of whose kits is named for
+  a window now takes one that table links to it, a described one first. Lock kits (`SERRATURA 1
+  ANTA`) and French-window kits (`PORTA/FINESTRA`) are left out. Over the 89 archives 818 series
+  get kit rules (596), 240 of them by link, and 564 a door kit (389); no rule was lost, and the
+  30 distinct kits added were each checked against their descriptions.
 - **2026-11-26** · M1.y: kit rules checked against the kits' descriptions. The `.fpz` import no
   longer takes a sliding window's kit by its description (`scorrevole`, `alzante`, `1 binario`), a
   kit for a sash's sizing errors, a handle's kit or one named after a longer series code

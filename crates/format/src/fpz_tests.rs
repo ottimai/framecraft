@@ -279,7 +279,7 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
 #[test]
 fn damaged_tables_never_panic() {
     let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
-    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit", "cls", "CCP"] {
+    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit", "kgo", "KPS", "cls", "CCP"] {
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
         let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
         let import = import("acme.fpz", &z).unwrap();
@@ -846,6 +846,58 @@ fn kit_rules_skip_sliding_error_and_other_series_kits() {
         [rule(Applies::Door, "S70 1ANTA BATTENTE"), rule(Applies::Casement, "S70 1ANTA FIN"), rule(Applies::Hung, "S70 VASISTAS MARTELLINA")]
     );
     assert_eq!(rules("S70_X"), [rule(Applies::TiltTurn, "S70_X 1AR"), rule(Applies::Door, "S70_X P 1AE")]);
+    cat.validate().unwrap();
+}
+
+#[test]
+fn kits_linked_to_a_series_attach_when_none_is_named_for_it() {
+    use framecraft_catalog::Applies;
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let kits = [
+        // Named after a hardware line, not a series.
+        kit_row("PLANET 1ANTA FIN", 1, "H5", "1", "", None),
+        kit_row("PLANET TOPLINE 1ANTA FIN", 1, "H5", "1", "", None),
+        kit_row("PLANET 1AR", 1, "H5", "1", "", None),
+        kit_row("PLANET CREMONESE 1A", 1, "H5", "1", "", None),
+        kit_row("PLANET 1A SC PAR", 1, "H5", "1", "", Some((2, "1 anta scorrevole parallela"))),
+        kit_row("PLANET VASISTAS", 1, "H5", "1", "", Some((2, "1 anta finestra a vasistas"))),
+        kit_row("VASISTAS", 1, "H5", "1", "", Some((2, ""))),
+        kit_row("SERRATURA 1 ANTA", 1, "H5", "1", "", None),
+        kit_row("PORTA/FINESTRA 1 A", 1, "H5", "1", "", None),
+        kit_row("S70 1ANTA FIN", 1, "H5", "1", "", None),
+    ]
+    .join("\n");
+    // AL_62 takes the shorter of two linked casement kits, the linked tilt-turn kit and the
+    // described hopper kit, not the handle's, the lock's, the French window's or the sliding
+    // window's; AL_45, linked to a lock's and a French window's kit only, takes none. S70 keeps
+    // the kit named after it over a linked one.
+    let links = "ACME;PLANET 1ANTA FIN;g1;AL_62\nACME;PLANET TOPLINE 1ANTA FIN;g2;al_62\nACME;PLANET 1AR;g3;AL_62\n\
+                 ACME;PLANET CREMONESE 1A;g4;AL_62\nACME;PLANET 1A SC PAR;g5;AL_62\nACME;PLANET 1ANTA FIN;g1;S70\n\
+                 ACME;PLANET 1AR;g3;S70\nACME;VASISTAS;g8;AL_62\nACME;PLANET VASISTAS;g9;AL_62\n\
+                 ACME;SERRATURA 1 ANTA;g10;AL_62\nACME;PORTA/FINESTRA 1 A;g11;AL_62\nACME;SERRATURA 1 ANTA;g10;AL_45\n\
+                 ACME;PORTA/FINESTRA 1 A;g11;AL_45\nACME;;g6;AL_62\nACME;PLANET 1AR;g7;";
+    let z = zip_of(&[
+        dxf("AL_62", "AL_62", "F100", section(70.0, 60.0, &["DESC:Telaio 62"])),
+        dxf("AL_45", "AL_45", "F300", section(45.0, 50.0, &["DESC:Telaio 45"])),
+        dxf("S70", "S70", "F200", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        t("fit", "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;"),
+        t("kit", &kits),
+        t("KPS", links),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let rules =
+        |series: &str| -> Vec<(Applies, String)> { cat.series(series).unwrap().kits.iter().map(|r| (r.applies, r.accessory.clone())).collect() };
+    let rule = |a: Applies, k: &str| (a, k.to_string());
+    assert_eq!(
+        rules("AL_62"),
+        [rule(Applies::Casement, "PLANET 1ANTA FIN"), rule(Applies::TiltTurn, "PLANET 1AR"), rule(Applies::Hung, "PLANET VASISTAS")]
+    );
+    assert_eq!(rules("S70"), [rule(Applies::Casement, "S70 1ANTA FIN"), rule(Applies::TiltTurn, "PLANET 1AR")]);
+    assert_eq!(rules("AL_45"), []);
+    let r = &import.report;
+    assert_eq!((r.tables.kit_series, r.tables.kit_series_linked), (2, 2));
+    assert!(r.skipped.iter().any(|s| s.contains("kit series links: 2 rows")), "{:?}", r.skipped);
     cat.validate().unwrap();
 }
 

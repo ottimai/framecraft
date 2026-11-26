@@ -103,8 +103,10 @@ the rest lack a frame or sash in the use tables or a glazing table. Checked in t
 imported aluminium series with nothing entered by hand: a new 1200 × 1400 mm two-light window
 (one fixed light, one casement) took the picked frame, sash, mullion, beads, colour and glass and
 calculated from the archive's own profile and glass prices. On the 90 archives the import reads
-today, 49,858 kits import (47,272 before sized rows were read) and 596 series get kit rules (707
-before sliding, sizing-error, handle and other series' kits were left out; 389 of them a door's). 149,916 of their 499,156 items hang on the window's size: 138,543 on conditions (92,894 on
+today, 49,858 kits import (47,272 before sized rows were read) and 818 series get kit rules (596
+by name alone, before the archive's kit–series links were read: 240 now take a kit only the `.KPS`
+table ties to them, as Alsistem's series take its `PLANET` hardware lines; 564 of them a door's).
+Sliding, sizing-error, handle, lock, French-window and other series' kits are left out. 149,916 of their 499,156 items hang on the window's size: 138,543 on conditions (92,894 on
 the height, 29,938 on the width, 11,763 on the first sash's width) and 11,377 counted by
 distance. 12,028 kits have choice groups, 20,964 in all (5,639 of exactly one, 8,613 of one or
 none, 6,712 of any) with 72,171 alternatives, 15,878 picked by default; before they were read

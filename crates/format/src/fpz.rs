@@ -179,11 +179,11 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         counts.roles, counts.defaults, counts.beads
     ));
     report.notes.push(format!(
-        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} of their items only on some sizes or counted by distance (on the window's width, height, perimeter, three sides, first sash's width or a formula of its width and height); {} rows with other gaskets, profiles, formulas or conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
-        counts.kits, counts.kit_items_sized, counts.kit_rows_left_out, counts.kit_series
+        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} of their items only on some sizes or counted by distance (on the window's width, height, perimeter, three sides, first sash's width or a formula of its width and height); {} rows with other gaskets, profiles, formulas or conditions left out. Kits for a series' one-sash casement, tilt-turn or hopper window or one-leaf door were attached to it in {} series, once per sash of that kind: matched by name, or in {} of them by the archive's kit–series links, check them.",
+        counts.kits, counts.kit_items_sized, counts.kit_rows_left_out, counts.kit_series, counts.kit_series_linked
     ));
     report.notes.push(format!(
-        "From the archive's kit choice groups: {} groups in the kits with {} alternatives between them, {} picked by default. A window takes the picked ones (of a group of exactly one with none picked, the first that fits its size): the job does not pick others yet.",
+        "From the archive's kit choice groups: {} groups in the kits with {} alternatives between them, {} picked by default. A window takes the picked ones (of a group of exactly one with none picked, the first that fits its size) unless its item picks others.",
         counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked
     ));
     report.notes.push(format!(

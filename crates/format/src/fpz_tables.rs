@@ -13,7 +13,8 @@
 //!   the same uses on one row: series; code; ; ; use; use; ….
 //! - `.PRT`: the profile list: series; code; description; …; the glazing rebate (mm) in the sixth
 //!   field, which keys the glazing table.
-//! - `.kit` and `.kgo`: accessory kits and their choice groups, read by the `kits` module.
+//! - `.kit`, `.kgo` and `.KPS`: accessory kits, their choice groups and the series each kit is
+//!   for, read by the `kits` module.
 //! - `.cls` and `.CCP`: colour groups and profile prices per group, read by the `colours` module
 //!   with the `.pro` rows in other finishes.
 //! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
@@ -103,8 +104,10 @@ pub struct TableCounts {
     pub kit_choice_items: usize,
     /// Of those, the ones picked by default.
     pub kit_choice_picked: usize,
-    /// Series given kit rules by their kits' names.
+    /// Series given kit rules by their kits' names or the archive's kit–series links.
     pub kit_series: usize,
+    /// Of those, the series given one by a link (`.KPS`) alone.
+    pub kit_series_linked: usize,
     /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
     pub priced_finishes: usize,
     /// Finishes listed with no usable price: no profile priced both ways, or a median below the
@@ -160,7 +163,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "cls" | "ccp")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "kps" | "cls" | "ccp")
     }
 
     /// Reads one table file.
@@ -183,6 +186,7 @@ impl Tables {
                 "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
                 "kit" => self.kits.row(&f),
                 "kgo" => self.kits.group(&f),
+                "kps" => self.kits.link(&f),
                 "cls" => self.finishes.class(&f),
                 "ccp" => self.finishes.group_price(&f),
                 _ => true,
@@ -198,6 +202,7 @@ impl Tables {
                     "pns" => "glazing",
                     "kit" => "kits",
                     "kgo" => "kit choice groups",
+                    "kps" => "kit series links",
                     "cls" => "colour groups",
                     "ccp" => "colour-group prices",
                     _ => "colours",
@@ -335,7 +340,7 @@ impl Tables {
 
     /// Prices the profiles in `series`, sets the series up, and returns the accessories, glass,
     /// colours and kits, each sorted by code and capped at the catalog's limit.
-    pub(super) fn apply(self, series: &mut [Series], report: &mut ImportReport) -> Added {
+    pub(super) fn apply(mut self, series: &mut [Series], report: &mut ImportReport) -> Added {
         let mut counts = TableCounts::default();
         for s in series.iter_mut() {
             for p in &mut s.profiles {
@@ -382,9 +387,11 @@ impl Tables {
             report.skip(format!("{table}: {n} {} without a usable code, price or thickness", if n == 1 { "row" } else { "rows" }));
         }
         counts.kit_rows_left_out = self.kits.left_out;
+        let links = self.kits.take_links();
         let (kits, choices) = self.kits.build(&accessories);
         (counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked) = (choices.groups, choices.items, choices.picked);
-        counts.kit_series = kits::attach(series, &kits);
+        let attached = kits::attach(series, &kits, &links);
+        (counts.kit_series, counts.kit_series_linked) = (attached.series, attached.linked);
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);
