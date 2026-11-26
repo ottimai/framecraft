@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~11–24 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~9–21 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.v: sized kit rows) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-26 · **Change:** minor (M1.w: kit choice groups) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~33%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~11–24 h** one agent | estimated |
-| Remaining to full parity | **~284–562 h** one agent | estimated |
+| Remaining to alpha | **~9–21 h** one agent | estimated |
+| Remaining to full parity | **~282–559 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -32,20 +32,20 @@ series, design rectangular windows and doors from fixed lights, hinged sashes an
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
 series. A catalog's tables are edited in the Database window. A real supplier's series imports with
-its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
+its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits (sized rows and choice groups included), colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 9–20 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 5–13 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 45% | 9–20 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 48% | 5–13 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,12 +75,19 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: a kit's choice groups, hardware makers' kits, and one real series checked by hand end to end: 7–16 h.
+1. Supplier catalogs: picking a kit's optional fittings per position, hardware makers' kits, and one real series checked by hand end to end: 5–13 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-26** · M1.w: kit choice groups. A kit item can be one of a choice group's
+  alternatives (the manual's optional kits and fittings), a group taking exactly one, one or none,
+  or any of them; a window takes the ones picked by default, and of a group of exactly one with
+  none picked the first that fits its size. The `.fpz` import reads the groups from the `.kgo`
+  table and each row's group and default from the kit table: 12,028 of the 49,858 kits from 90
+  public archives have choice groups, 20,964 groups with 72,171 alternatives, 15,878 picked by
+  default. Until now every alternative was counted. Picking others per position is next.
 - **2026-11-26** · M1.v: sized kit rows. A kit item can hang on the window's size, as the
   manual's range and distance systems do: up to eight conditions, each a size in a range (the
   window's width, height, perimeter, three sides, the first sash's width, or a formula of the width

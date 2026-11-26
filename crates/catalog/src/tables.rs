@@ -3,6 +3,8 @@
 //! certificates. Every table is optional in a catalog file, so a catalog written before they
 //! existed loads unchanged; an empty table changes no calculation.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 /// An opaque infill (a sandwich panel, a sheet) a light takes instead of glass. A light names it
@@ -68,6 +70,36 @@ pub struct KitItem {
     /// fewer than `qty` (locking points along the height).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub every: Option<KitEvery>,
+    /// The item is one of a choice group's alternatives, in the kit only when picked (a handle
+    /// in one of two finishes, corner cleats or a welded corner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<KitChoice>,
+}
+
+/// How many of a choice group's items a window takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pick {
+    /// Exactly one.
+    #[default]
+    One,
+    /// One or none.
+    UpToOne,
+    /// Any of them, or none.
+    Any,
+}
+
+/// The choice group a kit item belongs to. A kit's items with the same group name are one group,
+/// all with the same [`Pick`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitChoice {
+    pub group: String,
+    #[serde(default)]
+    pub pick: Pick,
+    /// Picked unless the job picks otherwise.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub default: bool,
 }
 
 /// The most size conditions one kit item can have.
@@ -159,7 +191,7 @@ impl KitEvery {
 impl KitItem {
     /// A fixed quantity of an accessory.
     pub fn each(accessory: impl Into<String>, qty: f64) -> KitItem {
-        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0, when: Vec::new(), every: None }
+        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0, when: Vec::new(), every: None, choice: None }
     }
 
     /// A length of an accessory that follows the window (see [`KitItem::width`]).
@@ -178,8 +210,46 @@ impl KitItem {
     }
 }
 
+impl Kit {
+    /// How many of each item (in order) one kit holds on a window of these sizes. Of a choice
+    /// group, the items picked by default count; a group of exactly one with none picked takes its
+    /// first item that fits the window.
+    pub fn amounts(&self, at: KitSizes) -> Vec<f64> {
+        // Per group: whether it is one with none picked, and whether that one is found.
+        let mut open: BTreeMap<&str, bool> = BTreeMap::new();
+        let mut picked: BTreeSet<&str> = BTreeSet::new();
+        for c in self.items.iter().filter_map(|i| i.choice.as_ref()) {
+            if c.default {
+                picked.insert(&c.group);
+            } else if c.pick == Pick::One {
+                open.insert(&c.group, false);
+            }
+        }
+        self.items
+            .iter()
+            .map(|i| match &i.choice {
+                None => i.amount(at),
+                Some(c) if c.default => i.amount(at),
+                Some(c) if picked.contains(c.group.as_str()) => 0.0,
+                Some(c) => match open.get_mut(c.group.as_str()) {
+                    Some(found @ false) => {
+                        let n = i.amount(at);
+                        *found = n > 0.0;
+                        n
+                    }
+                    _ => 0.0,
+                },
+            })
+            .collect()
+    }
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// The production phases labour is charged by.

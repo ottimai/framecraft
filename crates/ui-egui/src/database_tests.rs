@@ -228,6 +228,13 @@ fn a_profile_shows_its_section_drawing() {
     assert!(section_fit(&[vec![[5.0, 5.0], [5.0, 5.0]]], [240.0, 150.0]).is_some_and(|f| f.0.is_finite()));
 }
 
+/// A kit whose items the list text can't hold edits them as JSON, and saves them back unchanged.
+fn kit_items_stay_json(record: &serde_json::Value) {
+    let kit = editor(table("kits").unwrap(), record["code"].as_str().map(str::to_string), record);
+    assert!(matches!(kit.fields.iter().find(|f| f.name == "items").map(|f| &f.kind), Some(FieldKind::Json)));
+    assert_eq!(record_of(&kit).unwrap().get("items"), record.get("items"));
+}
+
 /// List fields read as text a fabricator types, a value per `;` and a row per line, in Italian
 /// too (decimal commas), and save back as the same record; a line that doesn't read says which.
 #[test]
@@ -280,14 +287,17 @@ fn list_fields_are_written_as_text_not_json() {
         assert!(matches!(kind("sash_min"), Some((FieldKind::List(Shape::Numbers), _))));
         // A kit rule's quantity is a choice of formulas: still JSON.
         assert!(matches!(kind("kits"), Some((FieldKind::Json, _))));
-        // So are a kit's items when one hangs on the window's size: the conditions are kept.
+        // So are a kit's items when one hangs on the window's size or is one of a choice
+        // group's alternatives: the conditions and the group are kept.
         let sized = json!({"code": "K-S", "description": "", "items": [
             {"accessory": "A-HDL", "qty": 1.0, "when": [{"of": {"height": 1.0}, "min": 1200.0, "max": 2400.0}]},
             {"accessory": "A-TTG", "qty": 2.0, "every": {"of": {"width": 1.0, "height": 2.0}, "mm": 500.0}},
         ]});
-        let kit = editor(table("kits").unwrap(), Some("K-S".into()), &sized);
-        assert!(matches!(kit.fields.iter().find(|f| f.name == "items").map(|f| &f.kind), Some(FieldKind::Json)));
-        assert_eq!(record_of(&kit).unwrap().get("items"), sized.get("items"));
+        let grouped = json!({"code": "K-G", "description": "", "items": [
+            {"accessory": "A-HDL", "qty": 1.0, "choice": {"group": "Handle", "pick": "one", "default": true}},
+        ]});
+        kit_items_stay_json(&sized);
+        kit_items_stay_json(&grouped);
         let back = record_of(&ed).unwrap();
         for k in ["defaults", "sash_min", "sash_max", "beads"] {
             assert_eq!(back.get(k), s.get(k), "{k}");

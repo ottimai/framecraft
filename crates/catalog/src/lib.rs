@@ -14,8 +14,8 @@ mod demo;
 mod tables;
 pub use demo::{DEMO70_TOML, demo70};
 pub use tables::{
-    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitDim, KitEvery, KitItem, KitRange, KitSizes, LabourRate,
-    MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, PriceList, ProfileThermal, Treatment,
+    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitSizes, LabourRate,
+    MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, Pick, PriceList, ProfileThermal, Treatment,
 };
 
 /// Why a catalog cannot be used.
@@ -712,7 +712,14 @@ impl Catalog {
             text("kit code", &k.code, true)?;
             text("kit description", &k.description, false)?;
             count("kit items", k.items.len())?;
+            let mut picks: std::collections::BTreeMap<&str, Pick> = std::collections::BTreeMap::new();
             for i in &k.items {
+                if let Some(c) = &i.choice {
+                    text(&format!("kit {} choice group", k.code), &c.group, true)?;
+                    if *picks.entry(&c.group).or_insert(c.pick) != c.pick {
+                        return Err(CatalogError::Invalid(format!("kit {}: choice group {} mixes how many to pick", k.code, c.group)));
+                    }
+                }
                 self.accessory(&i.accessory)?;
                 check_range(&format!("kit {} quantity", k.code), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
                 check_range(&format!("kit {} width factor", k.code), i.width, 0.0, MAX_KIT_FACTOR)?;

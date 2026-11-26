@@ -619,7 +619,7 @@ fn junk_in_kit_sizes_never_panics_and_validates() {
         "é",
         "\u{0}",
     ];
-    let fields = [10, 12, 13, 15, 16, 23, 24, 25, 26, 27, 29, 30, 31, 32, 44, 45, 46, 47, 74, 75, 76, 77, 80, 81];
+    let fields = [10, 12, 13, 15, 16, 23, 24, 25, 26, 27, 29, 30, 31, 32, 34, 35, 38, 44, 45, 46, 47, 74, 75, 76, 77, 80, 81];
     let mut seed = 0x2545_f491_u32;
     let mut next = move || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -630,6 +630,8 @@ fn junk_in_kit_sizes_never_panics_and_validates() {
         // A few junk fields a row, on a gasket's measure and a plausible quantity.
         let (kind, code) = if n % 2 == 0 { (1, "A1") } else { (4, "G7") };
         let mut set = vec![(12, ["1", "2", "3", "4", "5"][n % 5]), (23, ["1", "5", "101"][n % 3]), (15, "L/2"), (27, "2000"), (24, "300"), (81, "2")];
+        // Choice groups: listed, unlisted and a name shared by two ids, picked or not.
+        set.extend([(38, ["", "{A}", "{B}", "{C}", "{D}"][n % 5]), (34, ["0", "1", "-1"][n % 3]), (35, ["", "Same", "Same"][n % 3])]);
         if kind == 4 {
             set.push((13, "2*L+H"));
         }
@@ -640,11 +642,79 @@ fn junk_in_kit_sizes_never_panics_and_validates() {
         dxf("S70", "S70", "F1", section(70.0, 60.0, &[])),
         ("Accessori/ACME/a.fit".into(), b"ACME;S;A1;;Screw;ACC. PEZZO;1;1;GR;0.5\r\nACME;G;G7;;Gasket;GUARNIZIONE;4;1;GR;1.2".to_vec()),
         ("Accessori/ACME/a.kit".into(), rows.join("\r\n").into_bytes()),
+        (
+            "Accessori/ACME/a.kgo".into(),
+            [";;", "Same;0;{A}", "Same;1;{B}", "x;2;{C}", "y;9;{D}", "z;-1;{D}", "\u{0};0;\u{0}", "Same;0;{A}", &"w".repeat(500), "0;0;0"]
+                .join("\r\n")
+                .into_bytes(),
+        ),
     ]);
     let import = import("acme.fpz", &z).unwrap();
     import.catalog.validate().unwrap();
     let r = &import.report.tables;
-    assert!(r.kit_items_sized > 0 && r.kit_rows_left_out > 0, "{r:?}");
+    assert!(r.kit_items_sized > 0 && r.kit_rows_left_out > 0 && r.kit_choice_items > 0, "{r:?}");
+}
+
+#[test]
+fn kit_rows_in_choice_groups_are_alternatives_picked_by_default() {
+    use framecraft_catalog::{KitChoice, Pick};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let k = "S70 1ANTA FIN";
+    let alt = |code: &str, qty: &str, id: &str, name: &str, default: &str, more: &[(usize, &str)]| {
+        let mut set = vec![(38, id), (35, name), (34, default)];
+        set.extend_from_slice(more);
+        sized_row(k, 1, code, qty, &set)
+    };
+    let kits = [
+        sized_row(k, 1, "A1", "2", &[]),
+        // A handle in one of two finishes: exactly one, the silver one picked.
+        alt("H5", "1", "{G-HANDLE}", "Row's name", "1", &[]),
+        alt("H6", "1", "{G-HANDLE}", "", "0", &[]),
+        // A group the table doesn't list: any, named by the row; not added to the plain screws.
+        alt("A1", "4", "{G-CORNER}", "Corner", "0", &[]),
+        // Another group with the same name, and a picked row only on some heights.
+        alt("H5", "1", "{G-STOP}", "", "1", &[(23, "1"), (27, "1200")]),
+        // A row with a group id of 0 is outside any group, as it is with none.
+        sized_row(k, 1, "A1", "1", &[(38, "0"), (34, "1")]),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        t(
+            "fit",
+            "ACME;SCREWS;A1;;Screw 4x20;ACC. PEZZO;1;100;GR;0.5000;;;;0;1;\n\
+             ACME;HANDLES;H5;;Handle silver;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;HANDLES;H6;;Handle bronze;ACC. PEZZO;1;1;GR;7.0000;;;;0;1;",
+        ),
+        t("kit", &kits),
+        // The groups table may come after the kits; a row of an unknown count is bad.
+        t("KGO", "Handle;0;{G-HANDLE}\nHandle;1;{G-STOP}\nOdd;7;{G-ODD}\n;2;"),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let items = &cat.kits.iter().find(|x| x.code == k).unwrap().items;
+    let choice = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default });
+    let got: Vec<(&str, f64, Option<KitChoice>)> = items.iter().map(|i| (i.accessory.as_str(), i.qty, i.choice.clone())).collect();
+    assert_eq!(
+        got,
+        [
+            ("A1", 3.0, None),
+            ("H5", 1.0, choice("Handle", Pick::One, true)),
+            ("H6", 1.0, choice("Handle", Pick::One, false)),
+            ("A1", 4.0, choice("Corner", Pick::Any, false)),
+            ("H5", 1.0, choice("Handle 2", Pick::UpToOne, true)),
+        ]
+    );
+    assert_eq!(items[4].when.len(), 1);
+    let r = &import.report;
+    assert_eq!((r.tables.kit_groups, r.tables.kit_choice_items, r.tables.kit_choice_picked), (3, 4, 2));
+    assert!(r.skipped.iter().any(|s| s.starts_with("kit choice groups: 2 rows")), "{:?}", r.skipped);
+    assert!(r.notes.iter().any(|n| n.contains("3 groups in the kits with 4 alternatives")), "{:?}", r.notes);
+    cat.validate().unwrap();
+    // A window takes the plain screws and the picked handle and stop.
+    let at = framecraft_catalog::KitSizes { width: 1000.0, height: 1000.0, sash: 1000.0 };
+    let kit = cat.kit(k).unwrap();
+    assert_eq!(kit.amounts(at), [3.0, 1.0, 0.0, 0.0, 1.0]);
 }
 
 #[test]

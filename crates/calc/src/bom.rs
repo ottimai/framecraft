@@ -554,9 +554,10 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             if n <= 0.0 {
                 continue;
             }
-            // A rule names an accessory, or a kit of them.
+            // A rule names an accessory, or a kit of them (of a choice group, the items picked by
+            // default).
             let items: Vec<(&str, f64)> = match catalog.kit(&rule.accessory) {
-                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.amount(sizes))).collect(),
+                Ok(kit) => kit.items.iter().zip(kit.amounts(sizes)).map(|(i, k)| (i.accessory.as_str(), n * k)).collect(),
                 Err(_) => vec![(rule.accessory.as_str(), n)],
             };
             for (code, n) in items.into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {

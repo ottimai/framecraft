@@ -226,3 +226,54 @@ fn a_kit_item_can_hang_on_the_window_size() {
         assert!(bad.validate().is_err(), "{n}");
     }
 }
+
+#[test]
+fn a_kit_counts_the_picked_items_of_a_choice_group() {
+    use super::{Kit, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
+    let pick = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default });
+    let alt = |code: &str, choice: Option<KitChoice>| KitItem { choice, ..KitItem::each(code, 1.0) };
+    let tall = KitRange { of: KitDim::HEIGHT, min: 1500.0, max: 3000.0 };
+    let kit = Kit {
+        code: "K-CHOICE".into(),
+        description: String::new(),
+        items: vec![
+            KitItem::each("A-HDL", 2.0),
+            // A handle in one of two finishes: the default counts, the other doesn't.
+            alt("A-HDL", pick("Handle", Pick::One, false)),
+            alt("A-HDL", pick("Handle", Pick::One, true)),
+            // None picked of exactly one: the first that fits the window counts.
+            KitItem { when: vec![tall], ..alt("A-HDL", pick("Cleat", Pick::One, false)) },
+            alt("A-HDL", pick("Cleat", Pick::One, false)),
+            alt("A-HDL", pick("Cleat", Pick::One, false)),
+            // None picked of one or none, or of any: nothing counts.
+            alt("A-HDL", pick("Lock", Pick::UpToOne, false)),
+            alt("A-HDL", pick("Extra", Pick::Any, false)),
+            // Several picked: all count (size variants keep their own conditions).
+            alt("A-HDL", pick("Stay", Pick::Any, true)),
+            KitItem { when: vec![tall], ..alt("A-HDL", pick("Stay", Pick::Any, true)) },
+        ],
+    };
+    assert_eq!(kit.amounts(at), [2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(kit.amounts(KitSizes { height: 2000.0, ..at }), [2.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
+
+    let mut c = demo70().unwrap();
+    c.kits.push(kit.clone());
+    c.validate().unwrap();
+    let text = c.to_toml().unwrap();
+    assert_eq!(Catalog::from_toml(&text).unwrap().kits.last(), Some(&kit));
+    // An item outside any group, and a group's item not picked, write no more than they need.
+    assert!(!text.contains("default = false") && !text.contains("choice = {}"));
+
+    let broken: [fn(&mut KitItem); 3] = [
+        |i| i.choice = Some(KitChoice { group: " ".into(), pick: Pick::One, default: false }),
+        |i| i.choice = Some(KitChoice { group: "Handle".into(), pick: Pick::Any, default: false }),
+        |i| i.choice = Some(KitChoice { group: "x".repeat(70_000), pick: Pick::One, default: false }),
+    ];
+    for (n, f) in broken.iter().enumerate() {
+        let mut bad = c.clone();
+        let Some(i) = bad.kits.last_mut().and_then(|k| k.items.first_mut()) else { panic!("no item") };
+        f(i);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+}

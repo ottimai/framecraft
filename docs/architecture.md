@@ -90,8 +90,8 @@ does the same for every label the window builds from the engine's tables.
   tables `format::fpz_setup` picks each series' roles, defaults (door leaf, bottom rail and
   threshold included) and bead rules; `format::fpz_kits`
   keeps the kits' piece rows and gaskets by the metre (measured on the window by a code or a
-  formula of its width and height), with their size conditions and counts by distance, and
-  attaches kits to series by name (one-sash windows and
+  formula of its width and height), with their size conditions, counts by distance and choice
+  groups (`.kgo`), and attaches kits to series by name (one-sash windows and
   one-leaf doors); `format::fpz_colours` prices
   each finish and colour group per kg over the mill finish from the profiles priced both ways. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an

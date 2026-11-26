@@ -44,6 +44,13 @@
 //! are counted and left out, and a kit with none of its rows taken is not kept. Rows with no
 //! condition and no distance add up by accessory; the others each stay an item of their own.
 //!
+//! A row may be one of a kit's choice group's alternatives (the incumbent's optional kits and
+//! fittings: a handle in one of two finishes, corner cleats or a welded corner), named by the
+//! group's id in field 39 and picked by default when field 35 is `1`. The groups are listed in the
+//! archive's `.kgo` table, one per row: name; how many to pick (`0` exactly one, `1` one or none,
+//! `2` any); id. A group the table doesn't list takes any, named by field 36. Such a row stays an
+//! item of its own, and two groups of one kit with the same name are told apart by a number.
+//!
 //! Archives don't say which kit a window takes; the incumbent's styles name it. Kits are named
 //! after their series and window, though (`<series> 1ANTA FIN`, `<series>_FIN 1 ANTA`, `<series>
 //! 1AR`, `<series> VASISTAS …`, `<series> 1ANTA PORTA INT`), so a series gets one kit rule each
@@ -55,7 +62,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
-    Accessory, Applies, Kit, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_CONDITIONS, MAX_KIT_FACTOR, MAX_KIT_SIZE, Qty, Series, Unit,
+    Accessory, Applies, Kit, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_CONDITIONS, MAX_KIT_FACTOR, MAX_KIT_SIZE, Pick, Qty,
+    Series, Unit,
 };
 use framecraft_geom::limits;
 
@@ -71,10 +79,21 @@ const DISTANCE: (usize, usize, usize, usize) = (24, 25, 81, 80);
 /// A row's length offset (mm): not read, so a row with one is left out.
 const OFFSET: usize = 16;
 
+/// A row's choice group: whether it is picked by default, the group's name and its id.
+const CHOICE: (usize, usize, usize) = (34, 35, 38);
+
+/// The choice group a row names: its id, the name the row gives it and whether the row is
+/// picked by default.
+struct RawChoice {
+    id: String,
+    name: String,
+    default: bool,
+}
+
 /// A kit as its rows give it.
 struct Raw {
     description: String,
-    items: Vec<KitItem>,
+    items: Vec<(KitItem, Option<RawChoice>)>,
     /// Where the item later plain rows of an accessory add to is, by its code and whether it is
     /// a length.
     plain: BTreeMap<(String, bool), usize>,
@@ -84,8 +103,21 @@ struct Raw {
 #[derive(Default)]
 pub(super) struct Kits {
     by_name: BTreeMap<String, Raw>,
+    /// The choice groups the `.kgo` table lists: name and how many to pick, by id.
+    groups: BTreeMap<String, (String, Pick)>,
     /// Rows that are not taken.
     pub(super) left_out: usize,
+}
+
+/// What the kits' choice groups came to, for the report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct ChoiceCounts {
+    /// Choice groups, counted once per kit.
+    pub groups: usize,
+    /// Items in them.
+    pub items: usize,
+    /// Of those, items picked by default.
+    pub picked: usize,
 }
 
 fn zero(s: &str) -> bool {
@@ -114,10 +146,13 @@ impl Kits {
             return true;
         };
         let kit = self.by_name.entry(name).or_insert_with(|| Raw { description: clip(field(2)), items: Vec::new(), plain: BTreeMap::new() });
-        let steady = when.is_empty() && every.is_none();
+        let (default, group, id) = CHOICE;
+        let id = clip(field(id));
+        let choice = (!id.is_empty() && id != "0").then(|| RawChoice { id, name: clip(field(group)), default: field(default) == "1" });
+        let steady = when.is_empty() && every.is_none() && choice.is_none();
         let merge = if steady { kit.plain.get(&(code.clone(), length.is_some())).copied() } else { None };
         if let Some(i) = merge.filter(|i| *i < kit.items.len()) {
-            let Some(item) = kit.items.get_mut(i) else { return true };
+            let Some((item, _)) = kit.items.get_mut(i) else { return true };
             match length {
                 Some((w, h)) => (item.width, item.height) = ((item.width + qty * w).min(MAX_KIT_FACTOR), (item.height + qty * h).min(MAX_KIT_FACTOR)),
                 None => item.qty = (item.qty + qty).min(f64::from(limits::MAX_QTY)),
@@ -138,30 +173,92 @@ impl Kits {
         if steady {
             kit.plain.insert((code, length.is_some()), kit.items.len());
         }
-        kit.items.push(item);
+        kit.items.push((item, choice));
+        true
+    }
+
+    /// Reads one row of the `.kgo` table: a choice group's name, how many to pick and id; false
+    /// when it has no id or an unknown count. A group listed twice keeps its first row.
+    pub(super) fn group(&mut self, f: &[&str]) -> bool {
+        let field = |i: usize| f.get(i).copied().unwrap_or_default();
+        let (name, id) = (clip(field(0)), clip(field(2)));
+        let pick = match field(1) {
+            "0" => Pick::One,
+            "1" => Pick::UpToOne,
+            "2" => Pick::Any,
+            _ => return false,
+        };
+        if id.is_empty() || id == "0" {
+            return false;
+        }
+        if self.groups.len() < limits::MAX_CATALOG_ITEMS {
+            self.groups.entry(id).or_insert((name, pick));
+        }
         true
     }
 
     /// The kits whose rows name an accessory of the catalog in the unit they count it in (pieces,
     /// or metres for a length), sorted by code. A kit named like an accessory is left out (a kit
     /// rule names either).
-    pub(super) fn build(self, accessories: &[Accessory]) -> Vec<Kit> {
+    pub(super) fn build(self, accessories: &[Accessory]) -> (Vec<Kit>, ChoiceCounts) {
         let unit_of = |u: Unit| -> BTreeSet<&str> { accessories.iter().filter(|a| a.unit == u).map(|a| a.code.as_str()).collect() };
         let (pieces, metres) = (unit_of(Unit::Piece), unit_of(Unit::Metre));
         let all: BTreeSet<&str> = accessories.iter().map(|a| a.code.as_str()).collect();
-        self.by_name
+        let groups = &self.groups;
+        let mut counts = ChoiceCounts::default();
+        let kits = self
+            .by_name
             .into_iter()
             .filter(|(code, _)| !all.contains(code.as_str()))
             .filter_map(|(code, raw)| {
-                let fits = |i: &KitItem| {
+                let fits = |(i, _): &(KitItem, Option<RawChoice>)| {
                     if i.width == 0.0 && i.height == 0.0 { pieces.contains(i.accessory.as_str()) } else { metres.contains(i.accessory.as_str()) }
                 };
-                let mut items: Vec<KitItem> = raw.items.into_iter().filter(fits).collect();
-                // Stable: an accessory's rows keep the archive's order.
-                items.sort_by(|a, b| a.accessory.cmp(&b.accessory));
+                // A group's name in this kit, by its id.
+                let mut names: BTreeMap<String, String> = BTreeMap::new();
+                let mut items: Vec<KitItem> = raw
+                    .items
+                    .into_iter()
+                    .filter(fits)
+                    .map(|(mut item, choice)| {
+                        if let Some(c) = choice {
+                            let (listed, pick) = groups.get(&c.id).map_or(("", Pick::Any), |(n, p)| (n.as_str(), *p));
+                            let group = match names.get(&c.id) {
+                                Some(n) => n.clone(),
+                                None => {
+                                    let base = [listed, c.name.as_str()].into_iter().find(|n| !n.is_empty()).unwrap_or("Choice").to_string();
+                                    let taken = |n: &String| names.values().any(|v| v == n);
+                                    let mut name = base.clone();
+                                    let mut k = 2;
+                                    while taken(&name) {
+                                        name = format!("{base} {k}");
+                                        k += 1;
+                                    }
+                                    names.insert(c.id, name.clone());
+                                    name
+                                }
+                            };
+                            item.choice = Some(KitChoice { group, pick, default: c.default });
+                        }
+                        item
+                    })
+                    .collect();
+                // Stable: the items outside any group by accessory, each one's rows in the archive's
+                // order, then the groups' alternatives in the archive's order (a group of exactly
+                // one with none picked takes its first that fits).
+                items.sort_by(|a, b| match (&a.choice, &b.choice) {
+                    (None, None) => a.accessory.cmp(&b.accessory),
+                    (x, y) => x.is_some().cmp(&y.is_some()),
+                });
+                counts.groups += names.len();
+                for c in items.iter().filter_map(|i| i.choice.as_ref()) {
+                    counts.items += 1;
+                    counts.picked += usize::from(c.default);
+                }
                 (!items.is_empty()).then_some(Kit { code, description: raw.description, items })
             })
-            .collect()
+            .collect();
+        (kits, counts)
     }
 }
 

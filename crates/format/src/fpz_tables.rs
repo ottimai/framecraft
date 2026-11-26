@@ -13,7 +13,7 @@
 //!   the same uses on one row: series; code; ; ; use; use; ….
 //! - `.PRT`: the profile list: series; code; description; …; the glazing rebate (mm) in the sixth
 //!   field, which keys the glazing table.
-//! - `.kit`: accessory kits, read by the `kits` module.
+//! - `.kit` and `.kgo`: accessory kits and their choice groups, read by the `kits` module.
 //! - `.cls` and `.CCP`: colour groups and profile prices per group, read by the `colours` module
 //!   with the `.pro` rows in other finishes.
 //! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
@@ -97,6 +97,12 @@ pub struct TableCounts {
     pub kit_rows_left_out: usize,
     /// Kit items that hang on the window's size (a condition or a count by distance).
     pub kit_items_sized: usize,
+    /// Choice groups in the kits, counted once per kit.
+    pub kit_groups: usize,
+    /// Kit items that are one of a choice group's alternatives.
+    pub kit_choice_items: usize,
+    /// Of those, the ones picked by default.
+    pub kit_choice_picked: usize,
     /// Series given kit rules by their kits' names.
     pub kit_series: usize,
     /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
@@ -154,7 +160,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "cls" | "ccp")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "cls" | "ccp")
     }
 
     /// Reads one table file.
@@ -176,6 +182,7 @@ impl Tables {
                 "prt" => self.rebate(field(0), field(1), field(5)),
                 "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
                 "kit" => self.kits.row(&f),
+                "kgo" => self.kits.group(&f),
                 "cls" => self.finishes.class(&f),
                 "ccp" => self.finishes.group_price(&f),
                 _ => true,
@@ -190,6 +197,7 @@ impl Tables {
                     "prt" => "profile list",
                     "pns" => "glazing",
                     "kit" => "kits",
+                    "kgo" => "kit choice groups",
                     "cls" => "colour groups",
                     "ccp" => "colour-group prices",
                     _ => "colours",
@@ -374,7 +382,8 @@ impl Tables {
             report.skip(format!("{table}: {n} {} without a usable code, price or thickness", if n == 1 { "row" } else { "rows" }));
         }
         counts.kit_rows_left_out = self.kits.left_out;
-        let kits = self.kits.build(&accessories);
+        let (kits, choices) = self.kits.build(&accessories);
+        (counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked) = (choices.groups, choices.items, choices.picked);
         counts.kit_series = kits::attach(series, &kits);
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();

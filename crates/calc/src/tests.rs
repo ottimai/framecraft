@@ -513,6 +513,36 @@ fn a_kit_item_on_the_window_size_counts_only_on_its_sizes() {
 }
 
 #[test]
+fn a_kit_takes_the_picked_items_of_its_choice_groups() {
+    use framecraft_catalog::{Accessory, KitChoice, KitItem, Pick, Qty, Unit};
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = Qty::Each { n: 1.0 };
+    for code in ["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"] {
+        c.accessories.push(Accessory { code: code.into(), description: String::new(), unit: Unit::Piece, price: 1.0 });
+    }
+    let alt = |code: &str, group: &str, pick: Pick, default: bool| KitItem {
+        choice: Some(KitChoice { group: group.into(), pick, default }),
+        ..KitItem::each(code, 1.0)
+    };
+    let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
+    kit.items.extend([
+        alt("X-SILVER", "Handle", Pick::One, false),
+        alt("X-BRONZE", "Handle", Pick::One, true),
+        alt("X-CLEAT", "Corner", Pick::One, false),
+        alt("X-WELD", "Corner", Pick::One, false),
+        alt("X-STOP", "Stop", Pick::UpToOne, false),
+    ]);
+    c.validate().unwrap();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0, 0.0, 0.0]);
+    // An alternative left out is not a line at all.
+    assert!(!b.accessories.iter().any(|a| a.code == "X-SILVER"));
+}
+
+#[test]
 fn listed_transmittances_override_the_series_and_glass() {
     let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
     let mut c = cat();
