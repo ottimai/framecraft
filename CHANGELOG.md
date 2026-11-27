@@ -7,6 +7,12 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-27
+
+Supplier catalogs cut closer to FP Pro: faces, overlaps, glass bites, mullion reach and
+corner joints now come from the archives' calculation lines and node files. Import the archives
+again after updating. New: two-sash windows with no mullion, and Define profiles.
+
 ### Added
 
 - Define profiles: pick the profile each piece takes from its series, one side or every side of
