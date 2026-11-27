@@ -258,7 +258,7 @@ fn u16_at(b: &[u8], at: usize) -> Option<u16> {
 }
 
 /// A node's profile name (`S70\F100.DXF`) as the series folder and code, uppercase.
-fn key(name: &str) -> Option<Key> {
+pub(super) fn key(name: &str) -> Option<Key> {
     let mut parts = name.rsplit(['\\', '/']).filter(|p| !p.trim().is_empty());
     let file = parts.next()?.trim();
     let series = parts.next()?.trim();

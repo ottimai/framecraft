@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~5–12 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.al: glass bites and the mullions' reach into the frame from the node files) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.am: the profiles' corner joints from the styles' preview drawings) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~5–12 h** one agent | estimated |
-| Remaining to full parity | **~275–550 h** one agent | estimated |
+| Remaining to alpha | **~5–11 h** one agent | estimated |
+| Remaining to full parity | **~274–549 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -38,14 +38,14 @@ the manuals' screenshots; the other screens have not.
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 1–4 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 1–3 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 54% | 1–4 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 55% | 1–3 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,15 +75,26 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Correct cuts from supplier catalogs: how each imported profile's corners are joined (all are
-   cut mitred now) and which way a turned drawing's depth runs, then a two-sash window and a door
-   of one real series checked by hand: 1–3 h (in gap 1).
+1. Correct cuts from supplier catalogs: which way a turned drawing's depth runs, then a two-sash
+   window and a door of one real series checked by hand: 1–2 h (in gap 1).
 2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.am: the profiles' corner joints from the styles' preview drawings. Every
+  imported frame, sash and bead was cut mitred, but many series cut their beads square with the
+  horizontals running through, and some their frames. A style file (`str/*.STR`) draws its
+  pieces in a preview, each bar by its four corners, before it lists them: a bar with slanted
+  ends is mitred, one cut square is long or short as the horizontals or the verticals run
+  through. A frame, sash or bead takes the most common over its series' styles, else over every
+  style with a profile of its code (a range's styles draw their beads from a folder of common
+  profiles). Over the same 20 public archives 9,132 of 9,223 styles match their pieces and give
+  3,394 frames, sashes and beads a joint: 2,357 mitred, 673 long (573 of them beads) and 364
+  short (289 frames). Aluk 45N's bead K1606 is now cut 1144 mm across and 1291.2 mm up, square,
+  on a 1144 × 1344 mm light, hand-checked. Supplier data 54 → 55%; gap 1 1–3 h, alpha 5–11 h,
+  total 274–549 h.
 - **2026-11-27** · M1.al: glass bites and the mullions' reach into the frame from the node
   files. An imported profile's glass ran to the line its face ends at, and a mullion or transom
   stopped at the frame's, so the glass was cut too big and the mullions too short. The node files

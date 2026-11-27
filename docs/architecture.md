@@ -119,7 +119,9 @@ does the same for every label the window builds from the engine's tables.
   a sash on its frame), the most common on the series' default frame, negative for a flush leaf,
   each profile's glass bite from the nodes of its beads and their glass (where the glass's edge
   is from the line the face ends at, negative), and each mullion's and transom's engagement from
-  the frame–mullion nodes. FrameCraft reads the drawings, those values and those tables,
+  the frame–mullion nodes; `format::fpz_styles` sets each frame's, sash's and bead's joint from
+  its series' styles (the bars of each style's preview, before its section drawings: mitred, or
+  cut square with the horizontals or the verticals running through). FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer
   reads it again.

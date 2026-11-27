@@ -19,6 +19,10 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
   face ends at, and a mullion or transom is cut to reach into the frame by the nodes' amount
   instead of stopping at it (M1.al). Import the archives again to get them. A profile's glass
   bite can now be negative; a light too small for its glass is an error.
+- Supplier catalogs cut the corners of frames, sashes and glazing beads the way the series'
+  styles draw them. A profile the styles show cut square is cut square, with the horizontals or
+  the verticals running through, instead of every corner being mitred (M1.am). Import the
+  archives again to get them.
 
 ## [0.2.0] - 2026-11-27
 

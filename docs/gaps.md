@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.al: glass bites and the mullions' reach into the frame from the node files) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.am: the profiles' corner joints from the styles' preview drawings) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, and each sash's overlap, each profile's glass bite and each mullion's and transom's reach into the frame from the node files; not how the profiles' corners are joined (all mitred), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–4 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite and each mullion's and transom's reach into the frame from the node files, and each frame's, sash's and bead's corner joint from the styles' preview drawings; not the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~275–550 h. To alpha: gaps 1 and 2, ~5–12 h.
+Total ~274–549 h. To alpha: gaps 1 and 2, ~5–11 h.
 
 ## Entries
 
@@ -331,8 +331,26 @@ wall's assembled mullions, which its archive files under the mullion code. Aluk'
 1200 × 1400 mm now cuts its glass to 1040 × 1240 mm, 7 mm short of the sash's 1054 × 1254 mm line
 on each side, and a fixed window of the same size split by a mullion cuts
 the mullion to 1353 mm (1400 − 2 × 28 + 2 × 4.5) and each glass to 543 × 1330 mm, worked out by
-hand from the nodes. Still not read: how a profile's corners are joined (every imported profile
-is cut mitred), and which way the depth runs in a turned drawing (read as drawn).
+hand from the nodes.
+
+Corner joints (M1.am). Until M1.am every imported frame, sash and bead was cut mitred. A style
+file (`Profili/<maker>/<system>/str/…/*.STR`) draws each piece of its window in a preview, a
+bar by its four corners (outer start, outer end, inner end, inner start), before its tree lists
+the pieces, in the same order, with their profile drawings and use codes; the glass and panels
+the tree lists without a preview are dropped when the counts differ, and a style whose counts
+still differ is not read. A level bar whose inner corners are set in from its outer ones is
+mitred. One with both ends square either runs past the bar it meets or stops on it: the
+horizontals running through is a long joint, the verticals a short one. A frame, sash or bead
+takes the most common over the styles of its own series, else over every style that names a
+profile of its code (a range's styles often draw their beads from a folder of common profiles,
+of which each series has its own copy). Only a style's first part, up to its section drawings,
+is read, up to 256 MiB of styles an archive; the rest are counted unread. Over the same 20
+archives 9,132 of 9,223 styles match their pieces and give 3,394 profiles a joint: 2,357
+mitred, 673 long (573 beads, 91 frames, 9 sashes) and 364 short (289 frames, 74 sashes, 1
+bead). Aluk's 45N bead K1606 is now cut 1144 mm across and 1291.2 mm up, square, on the 1144 ×
+1344 mm light of a fixed window (the bead's face 26.4 mm), worked out by hand. Still not read:
+a joint per corner (a profile takes one joint at all its corners), and which way the depth runs
+in a turned drawing (read as drawn).
 
 ### 2. Comparison with the manuals
 

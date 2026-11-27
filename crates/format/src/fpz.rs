@@ -12,7 +12,8 @@
 //! roles, series defaults and glazing beads (the `setup` module), accessory kits (the `kits`
 //! module) and what each finish and colour group costs per kg (the `colours` module). The node
 //! files place each sash on its frame, which with the drawings' calculation lines gives faces and
-//! sash overlaps (the `calc_lines` module). Everything else in the archive (structure and block
+//! sash overlaps (the `calc_lines` module), and the styles' preview drawings how each frame, sash and
+//! bead is joined at its corners (the `styles` module). Everything else in the archive (structure and block
 //! files, the other tables, `.ADD` files, the binary `SHAPES.DAT`) is counted in the
 //! [`ImportReport`] and left alone; nothing in an archive is ever run.
 //!
@@ -39,17 +40,20 @@ mod hardware;
 mod kits;
 #[path = "fpz_setup.rs"]
 mod setup;
+#[path = "fpz_styles.rs"]
+mod styles;
 #[path = "fpz_tables.rs"]
 mod tables;
 
 pub use calc_lines::CalcCounts;
 use calc_lines::{Calc, Calcs, Nodes};
+pub use styles::JointCounts;
 pub use tables::TableCounts;
 use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 22;
+pub const IMPORT_VERSION: u32 = 23;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +71,8 @@ pub struct ImportReport {
     pub tables: TableCounts,
     /// What the drawings' calculation lines and the node files gave.
     pub calc: CalcCounts,
+    /// How the styles show the profiles joined at their corners.
+    pub joints: JointCounts,
     /// Why items were skipped, one line each (at most [`MAX_REPORTED`], then a count).
     pub skipped: Vec<String>,
     /// Archive members not imported, counted by kind (extension, lowercase).
@@ -89,9 +95,13 @@ pub(crate) struct Caps {
     /// A data table in `Accessori/<maker>/`: a maker's accessory list can pass 20 MiB.
     pub table: u64,
     pub total: u64,
+    /// The fronts of the archive's styles, read up to their section drawings (see the `styles`
+    /// module), between them; past it the rest are left unread.
+    pub styles: u64,
 }
 
-pub(crate) const CAPS: Caps = Caps { entries: 50_000, member: 16 * 1024 * 1024, table: 64 * 1024 * 1024, total: 1024 * 1024 * 1024 };
+pub(crate) const CAPS: Caps =
+    Caps { entries: 50_000, member: 16 * 1024 * 1024, table: 64 * 1024 * 1024, total: 1024 * 1024 * 1024, styles: 256 * 1024 * 1024 };
 
 impl ImportReport {
     fn skip(&mut self, why: String) {
@@ -133,6 +143,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     let mut tables = Tables::default();
     let mut hardware = hardware::Hardware::default();
     let mut nodes = Nodes::default();
+    let mut styles = styles::Styles::new(caps.styles);
     let entries: Vec<(usize, String, bool)> =
         (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
     for (index, path, is_dir) in entries {
@@ -162,6 +173,11 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
                     }
                     Err(Budget::Member(why)) => report.skip(why),
                     Err(Budget::Total(e)) => return Err(e),
+                }
+            }
+            [p, _, _, s, _, ..] if p.eq_ignore_ascii_case("profili") && s.eq_ignore_ascii_case("str") && upper.ends_with(".STR") => {
+                if let Err(why) = z.by_index(index).map_err(|e| e.to_string()).and_then(|f| styles.take(f).map_err(|e| e.to_string())) {
+                    report.skip(format!("{path}: {why}"));
                 }
             }
             [_] if upper == "ARCHIVE_REQUEST.XML" || upper == "SETUP_MANIFEST.XML" => {
@@ -218,6 +234,8 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     report.tables = counts;
     let calc = calc_lines::apply(&mut series, &calcs, &nodes);
     report.calc = calc;
+    let joints = styles::apply(&mut series, &styles);
+    report.joints = joints;
     report.notes.push(format!(
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
         counts.priced_profiles, report.profiles, counts.accessories, counts.glass, counts.colours
@@ -267,6 +285,17 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         calc.engagements,
         calc.engagements_default
     ));
+    if joints.styles + joints.unread > 0 {
+        report.notes.push(format!(
+            "From the styles' preview drawings: {} of {} styles matched their pieces, and show {} frame, sash and bead profiles mitred at their corners, {} cut square with the horizontals running through and {} with the verticals; the others are mitred.{}",
+            joints.matched,
+            joints.styles,
+            joints.mitred,
+            joints.long,
+            joints.short,
+            if joints.unread > 0 { format!(" {} styles were left unread, past the {} read of them.", joints.unread, size(caps.styles)) } else { String::new() }
+        ));
+    }
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
     );
@@ -613,6 +642,9 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
 #[cfg(test)]
 #[path = "fpz_calc_lines_tests.rs"]
 mod calc_lines_tests;
+#[cfg(test)]
+#[path = "fpz_styles_tests.rs"]
+mod styles_tests;
 #[cfg(test)]
 #[path = "fpz_tests.rs"]
 mod tests;
