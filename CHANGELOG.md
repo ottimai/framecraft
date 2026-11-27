@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to FrameCraft. The version is [semantic](https://semver.org/): before 1.0, a
+release with new features raises the minor number and one with only fixes the patch number. Each
+section, `## [X.Y.Z] - date`, becomes that release's notes ([updates](docs/updates.md)).
+The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
+
+## [0.2.0] - 2026-11-27
+
+The first published release: one Windows executable, `framecraft-windows-x64.exe`, with nothing
+to install. Application ▸ Check for updates… installs later releases.
+
+### Added
+
+- Check for updates… downloads the latest release's executable, checks it against its `.sha256`,
+  and swaps it in on restart (M1.aa).
+- Supplier kits from `.fpz` archives:
+  - rows only on some sizes, or counted by distance (M1.v);
+  - choice groups, where an item picks the alternatives (M1.w);
+  - optional fittings per position (M1.x);
+  - kit groups, where an item swaps in another kit of its window's group (M1.ab);
+  - optional kits that take one or none, or any (M1.ac).
+- Kits are matched to their series by name and description (M1.y), and by the archive's kit–series
+  links (M1.z). They are also matched where an older archive cut the series' code to eight
+  characters (M1.ad).
+- The hardware makers' selection tables (Roto, GU) become hardware sets, with a kit for each hand
+  (M1.ae).
+- Kit profiles cut to length, such as drive rods and tracks, go on the cutting list and the bar
+  plan. A piece can be measured on:
+  - the window's size (M1.af);
+  - the handle's height (M1.ag);
+  - the outer box (M1.ah);
+  - the sash's outer size (M1.ai).
+
+### Fixed
+
+- A kit of a sash's transmission rods is no longer taken as the window's own kit (M1.ai).
+
+## [0.1.0]
+
+Not published. The workspace, the job model, the catalog with the Demo 70 series, and the bill of
+materials, costs and bar optimisation. Also `.framecraft` job files, `.fpz` profile archive
+import, elevation drawings and PDF printouts. The rest:
+
+- the engine's commands with undo;
+- the desktop app with its ribbon, control channel and CLI;
+- Italian;
+- the Database window with the catalog tables and price lists;
+- prices, accessories, glass and colours, the series' defaults, glazing beads and kits, read from
+  `.fpz` tables;
+- one-leaf doors.
+
+These came as milestones M1.0 to M1.u.
