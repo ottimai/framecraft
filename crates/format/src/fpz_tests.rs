@@ -427,6 +427,9 @@ fn a_gasket_formula_is_read_only_when_it_adds_width_and_height() {
     assert_eq!(linear("2H+L"), Some((1.0, 2.0)));
     assert_eq!(linear(" H"), Some((0.0, 1.0)));
     assert_eq!(linear("L+L+0,5*H"), Some((2.0, 0.5)));
+    // The outer box: the window's outer width and height.
+    assert_eq!(linear("2*LBOX+4*HBOX"), Some((2.0, 4.0)));
+    assert_eq!(linear("2*lbox+2*hbox+4*H"), Some((2.0, 6.0)));
     for junk in [
         "",
         "SX",
@@ -476,6 +479,12 @@ fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
     assert_eq!(formula("H+30-HMAN-238"), at(1.0, -1.0, -208.0));
     assert_eq!(formula("2HND-HND"), at(0.0, 1.0, 0.0));
     assert_eq!(formula("HND-HND+5"), at(0.0, 0.0, 5.0));
+    // The outer box's width and height, the window's outer size.
+    assert_eq!(formula("LBOX-98"), d(1.0, 0.0, -98.0));
+    assert_eq!(formula("(LBOX/2)-28"), d(0.5, 0.0, -28.0));
+    assert_eq!(formula("hbox-59"), d(0.0, 1.0, -59.0));
+    assert_eq!(formula("2LBOX+4*HBOX"), d(2.0, 4.0, 0.0));
+    assert_eq!(formula("4*H+4*LBOX"), d(4.0, 4.0, 0.0));
     for junk in [
         "",
         "H+AE+AE",
@@ -488,7 +497,13 @@ fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
         "H/HND",
         "HND/(HND-HND)",
         "200*HND",
-        "LBOX/2",
+        "LBOX1",
+        "LBOXX",
+        "BOX",
+        "LBOX*HBOX",
+        "H/HBOX",
+        "LBOX+AE",
+        "SX+HSX+HSX",
         "L1",
         "L*H",
         "L/H",
@@ -719,6 +734,63 @@ fn kit_rows_on_the_handle_height_are_imported() {
     cat.validate().unwrap();
 }
 
+/// Kit rows measured on the outer box (`LBOX`, `HBOX`: the window's outer width and height)
+/// are read: a sliding frame's track across the width, its jambs' pieces with an offset, a gasket
+/// round the frame and a row only up to a box width; a row on the box and another variable
+/// isn't, nor one that multiplies the box's sizes.
+#[test]
+fn kit_rows_on_the_outer_box_are_imported() {
+    use framecraft_catalog::{KitDim, KitRange};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let k = "S70 1AR";
+    let kits = [
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "LBOX-98")]),
+        sized_row(k, 10, "R10", "2", &[(12, "5"), (13, "HBOX"), (16, "-42")]),
+        sized_row(k, 4, "G7", "1", &[(12, "5"), (13, "2*LBOX+4*HBOX")]),
+        sized_row(k, 1, "H5", "1", &[(23, "5"), (15, "LBOX"), (26, "0"), (27, "1500")]),
+        // Left out: the box and the sash's overlap, the box's area.
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "LBOX+AE")]),
+        sized_row(k, 4, "G7", "1", &[(12, "5"), (13, "LBOX*HBOX")]),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "R10", section(10.0, 4.0, &["DESC:Binario"])),
+        t(
+            "fit",
+            "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;",
+        ),
+        t("kit", &kits),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    // An item's accessory, count, width and height factors, cut and conditions.
+    type Item<'a> = (&'a str, f64, f64, f64, Option<KitDim>, &'a [KitRange]);
+    let items: Vec<Item> = cat
+        .kits
+        .iter()
+        .find(|x| x.code == k)
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| (i.accessory.as_str(), i.qty, i.width, i.height, i.cut, i.when.as_slice()))
+        .collect();
+    let dim = |width: f64, height: f64, mm: f64| Some(KitDim { width, height, mm, ..KitDim::default() });
+    let narrow = [KitRange { of: KitDim::WIDTH, min: 0.0, max: 1500.0 }];
+    assert_eq!(
+        items,
+        [
+            ("G7", 1.0, 2.0, 4.0, None, &[][..]),
+            ("H5", 1.0, 0.0, 0.0, None, &narrow[..]),
+            ("R10", 1.0, 0.0, 0.0, dim(1.0, 0.0, -98.0), &[][..]),
+            ("R10", 2.0, 0.0, 0.0, dim(0.0, 1.0, -42.0), &[][..]),
+        ]
+    );
+    let r = &import.report.tables;
+    assert_eq!((r.kit_profile_items, r.kit_items_sized, r.kit_rows_left_out), (2, 1, 2));
+    cat.validate().unwrap();
+}
+
 #[test]
 fn junk_in_kit_sizes_never_panics_and_validates() {
     let junk = [
@@ -748,6 +820,9 @@ fn junk_in_kit_sizes_never_panics_and_validates() {
         "H-HMAN-215",
         "HND",
         "99*HND-L",
+        "LBOX-98",
+        "2*LBOX+4*HBOX",
+        "LBOX*HBOX",
         "é",
         "\u{0}",
     ];

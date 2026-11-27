@@ -91,7 +91,8 @@ does the same for every label the window builds from the engine's tables.
   tables `format::fpz_setup` picks each series' roles, defaults (door leaf, bottom rail and
   threshold included) and bead rules; `format::fpz_kits`
   keeps the kits' piece rows, gaskets by the metre and profiles cut to length (measured on the
-  window by a code or a formula of its width, height and handle height, plus the row's length
+  window by a code or a formula of its width, height (also named `LBOX`, `HBOX`, the outer box)
+  and handle height, plus the row's length
   offset; a piece on the handle's height takes the item's or the kit's own, else it is left out
   with a warning; a kit's
   profile missing from the series is copied from its range's common series), with their size

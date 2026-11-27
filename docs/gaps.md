@@ -107,7 +107,7 @@ read against their names (Domal's `DSLC160` handles and RC2 kits, Metra's locks 
 three- or four-sided gaskets shared through `.KPS`). Still missing: the
 0/1 flag in a row's 37th field (meaning unknown), the
 kit rows left out (other conditions, and formulas with other variables: `AE` (most likely
-the sash's overlap), `O1`, `LBOX`, `HBOX`; a piece as long as the first sash's width,
+the sash's overlap), the sashes' widths `O1`…`On`, `SX`; a piece as long as the first sash's width,
 code `101`), gaskets and sizes measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,
 where the incumbent measures it at the hardware groove by default), the hardware makers'
@@ -219,8 +219,28 @@ Checked with the CLI:
   tilt-and-slide's fittings): NC6374 is cut to 983 mm (`HND-67`) with the handle at 1050 mm, and is left out with the
   warning without it.
 
-Still read as unknown, so the row is left out: `AE`, `O1`…`On` (the sashes' widths), `LBOX` and
-`HBOX` (the box), and the other standard variables.
+Rows on the outer box. A kit formula may name the width and height of the window's outer box,
+`LBOX` and `HBOX`: Domal's sliding tracks and drips (`LBOX-98`, `LBOX/2` with an offset of
+−111), Alumil's frame gaskets (`2*LBOX+4*HBOX`, beside the sash's `4*L+4*H`). The manual lists
+them as the width and height of the outer box (FP PRO USO 9.5, §6.6), which is the window's
+outer size: what `L` and `H` already stand for in FrameCraft. These rows are now read as `L` and
+`H` (an approximation already made for `L` and `H`, which the incumbent measures on the
+opening). Over the 90 public archives 8,496 more profile pieces, 1,103 more gasket and 1,465
+more piece items import, 41 more profiles are copied into the series that take them, 710 more
+kits are kept and 44 more optional kits are offered (Domal's TOP65 drips, Gastaldello's NT65
+cover profile, Ponzio's PON_100 RC3 kit). Diffed against the M1.ag library, no kit rule is lost.
+Fourteen items change: Alumil's M11000 and SD95 gaskets, where a box row now adds to the plain
+row of the same gasket (M11000 P2AI_SR's 220-11-002-01: `L+2*H+H` once and `LBOX+2*HBOX`
+twice, 3 widths and 7 heights), as rows with no condition add up by accessory.
+
+Checked with the CLI:
+- Domal TECNICI MAR19, TOP65 casement at 1200 × 1400 mm with its optional kit
+  `TOP65 WOOD GOCCIOLATOIO F1A`: the drip D3091045 is cut to 1058 mm (`LBOX`, offset −142). The
+  two-sash kit F2A cuts 556 and 489 mm (`LBOX/2`, offsets −44 and −111). Before, neither kit was
+  offered.
+
+Still read as unknown, so the row is left out: `AE`, `O1`…`On` (the sashes' widths), `SX`, `HSX`,
+`AM`, and the other standard variables.
 
 ### 2. Comparison with the manuals
 

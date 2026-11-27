@@ -44,14 +44,16 @@
 //!   field 26 is set, never more than it.
 //!
 //! A size formula is a sum or difference of numbers and of `L`, `H` and `P` (the perimeter),
-//!   each times or divided by a number, with brackets (`L/2+45`, `(4*L)+130`, `H-300`). The
+//!   each times or divided by a number, with brackets (`L/2+45`, `(4*L)+130`, `H-300`). It may
+//!   name the handle's height (`HND`, `HMAN`) and the outer box's width and height (`LBOX`,
+//!   `HBOX`, the window's outer size: a sliding frame's track is `LBOX-98`). The
 //!   whole distances are rounded down: suppliers write a row's distance as `2*L+4*H+2000` over
 //!   2000 mm to round it up, which only makes sense on that reading. A sash's width is its outer
 //!   width (the incumbent measures it at the hardware groove by default).
 //!
 //! Rows on other conditions (a sash's weight or another sash's width, which profiles or tracks a
-//! sliding window has, other formula variables such as the handle's height, a range with no
-//! size), a distance with no size, an offset on a piece accessory, gaskets measured some other
+//! sliding window has, other formula variables such as the sash's overlap `AE` and the sashes'
+//! widths `O1`…, a range with no size), a distance with no size, an offset on a piece accessory, gaskets measured some other
 //! way and profiles cut to a formula that isn't read are counted and left out, and a kit with
 //! none of its rows taken is not kept. Rows with no
 //! condition and no distance add up by accessory; the others each stay an item of their own.
@@ -539,8 +541,9 @@ fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
     }
 }
 
-/// The width and height factors of a length formula that adds `L` and `H`, each times a
-/// number (`2*L+3*H`, `2H+L`, ` h`); `None` for any other formula (one on the handle's height).
+/// The width and height factors of a length formula that adds `L` and `H` (or `LBOX` and
+/// `HBOX`), each times a number (`2*L+3*H`, `2H+L`, ` h`, `2*LBOX+4*HBOX`); `None` for any other
+/// formula (one on the handle's height).
 pub(super) fn linear(formula: &str) -> Option<(f64, f64)> {
     let d = self::formula(formula)?;
     let (w, h) = (d.width, d.height);
@@ -552,12 +555,13 @@ const MAX_FORMULA: usize = 64;
 const MAX_DEPTH: usize = 8;
 
 /// A size formula: sums and differences of numbers and of `L` (the width), `H` (the height), `P`
-/// (the perimeter) and the handle's height, each times or divided by numbers, with brackets;
-/// either case, spaces allowed, a decimal point or comma, `2H` for `2*H` (`L/2+45`, `(4*L)+130`,
-/// `2*L+5*H+2000`, `H-HMAN-215`). The handle's height is a variable the incumbent asks for when
-/// a window goes into a job, named `HND` by its manual and `HMAN` by some archives. `None` for any
-/// other formula (another variable: `AE`, `O1`, `LBOX`), one that multiplies two sizes or divides
-/// by one or by zero, and one with a factor or constant out of bounds.
+/// (the perimeter), `LBOX` and `HBOX` (the outer box's width and height) and the handle's height,
+/// each times or divided by numbers, with brackets; either case, spaces allowed, a decimal point
+/// or comma, `2H` for `2*H` (`L/2+45`, `(4*L)+130`, `2*L+5*H+2000`, `LBOX-98`, `H-HMAN-215`).
+/// The handle's height is a variable the incumbent asks for when a window goes into a job, named
+/// `HND` by its manual and `HMAN` by some archives. `None` for any other formula (another
+/// variable: `AE`, `O1`, `SX`), one that multiplies two sizes or divides by one or by zero, and
+/// one with a factor or constant out of bounds.
 pub(super) fn formula(text: &str) -> Option<KitDim> {
     let t: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_uppercase).collect();
     if t.is_empty() || t.len() > MAX_FORMULA {
@@ -650,8 +654,9 @@ impl Parser<'_> {
         }
     }
 
-    /// A variable's whole name, then what it is: `LBOX`, `H1` and `HMAN2` are other names, not
-    /// read.
+    /// A variable's whole name, then what it is: `LBOX`, `H1` and `HMAN2` are names of their own.
+    /// `LBOX` and `HBOX` are the width and height of the incumbent's outer box, the window's
+    /// outer size: what a kit's sizes hold, and what `L` and `H` stand in for.
     fn variable(&mut self) -> Option<KitDim> {
         let from = self.at;
         while self.peek().is_some_and(|c| c.is_alphanumeric() || c == '_') {
@@ -659,8 +664,8 @@ impl Parser<'_> {
         }
         let name: String = self.t.get(from..self.at)?.iter().collect();
         match name.as_str() {
-            "L" => Some(KitDim::WIDTH),
-            "H" => Some(KitDim::HEIGHT),
+            "L" | "LBOX" => Some(KitDim::WIDTH),
+            "H" | "HBOX" => Some(KitDim::HEIGHT),
             "P" => Some(KitDim { width: 2.0, height: 2.0, ..KitDim::default() }),
             "HND" | "HMAN" => Some(KitDim::HANDLE),
             _ => None,

@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~6–13 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ag: kit pieces on the handle's height) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ah: kit rows on the outer box) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -75,12 +75,21 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: the kit rows still left out (formulas of the sash's overlap, the sash widths and the box, `AE`, `O1`, `LBOX`; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
+1. Supplier catalogs: the kit rows still left out (formulas of the sash's overlap and the sash widths, `AE`, `O1`, `SX`; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ah: kit rows on the outer box. A kit formula on the outer box's width and
+  height (`LBOX`, `HBOX`: Domal's tracks and drips `LBOX-98`, Alumil's frame gaskets
+  `2*LBOX+4*HBOX`) was left out. The manual defines the box as the window's outer size, which
+  FrameCraft's `L` and `H` already are, so the rows are read as `L` and `H`. Over the 90 public
+  archives 8,496 more profile pieces, 1,103 gaskets and 1,465 pieces import, 41 more profiles
+  are copied in, 710 more kits are kept and 44 more optional kits are offered; no kit rule is
+  lost, and 14 Alumil gaskets add their box rows to their plain ones. Domal's TOP65 casement at
+  1200 mm cuts its drip to 1058 mm, read by hand against the kit's row. Gap 1 2–5 h, alpha
+  6–13 h, total 276–551 h.
 - **2026-11-27** · M1.ag: kit pieces on the handle's height. A kit's rows measured on the
   handle's height (`HMAN`, `HND` in a formula: Aluk's drive rods `H-HMAN-215` and `HMAN-123`,
   Metra's `HND-67`) were left out. The incumbent asks for the height when a window goes into a
