@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~6–14 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~6–13 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.af: kit profiles cut to length) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ag: kit pieces on the handle's height) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~6–14 h** one agent | estimated |
-| Remaining to full parity | **~277–552 h** one agent | estimated |
+| Remaining to alpha | **~6–13 h** one agent | estimated |
+| Remaining to full parity | **~276–551 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -38,14 +38,14 @@ the manuals' screenshots; the other screens have not.
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 2–6 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 2–5 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 53% | 2–6 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 53% | 2–5 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,11 +75,24 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: the kit rows still left out (handle-height formulas, other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–6 h.
+1. Supplier catalogs: the kit rows still left out (formulas of the sash's overlap, the sash widths and the box, `AE`, `O1`, `LBOX`; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
+
+- **2026-11-27** · M1.ag: kit pieces on the handle's height. A kit's rows measured on the
+  handle's height (`HMAN`, `HND` in a formula: Aluk's drive rods `H-HMAN-215` and `HMAN-123`,
+  Metra's `HND-67`) were left out. The incumbent asks for the height when a window goes into a
+  job, and the archives store none. Now the pieces are cut on the item's handle height
+  (Properties ▸ Item, `position.setHardware`), else on the highest the kit's own items are made
+  for.
+  With neither they are left out, with a warning that names them; FrameCraft invents no height.
+  Over the 90 public archives 1,718 more kit items import, all profile pieces (Aluk 123–125 per
+  archive, Metra 109–110, Ponzio 20), and 37 more profiles are copied in. No kit rule or item is
+  lost. Aluk's 45N 1300 × 1500 mm tilt-turn with the handle at 1000 mm cuts its drive rod to 328
+  and 857 mm as well as the three pieces before, read by hand against the kit's rows. Gap 1
+  2–5 h, alpha 6–13 h, total 276–551 h.
 
 - **2026-11-27** · M1.af: kit profiles cut to length. A kit's rows of kind 10 are profiles cut
   to length: drive rods, tracks, a sliding sash's interlock. Each piece is the window's height,

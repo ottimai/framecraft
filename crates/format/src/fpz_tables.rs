@@ -102,6 +102,8 @@ pub struct TableCounts {
     pub kit_profile_items: usize,
     /// Kit items that are gaskets cut to the window's size and a length offset.
     pub kit_offset_items: usize,
+    /// Kit items cut, counted or taken on the handle's height (`HND`, `HMAN`).
+    pub kit_handle_items: usize,
     /// Profiles copied into a series from another for the kits it takes.
     pub kit_profiles_copied: usize,
     /// Choice groups in the kits, counted once per kit.
@@ -435,6 +437,7 @@ impl Tables {
         counts.kit_profiles_copied = kits::copy_profiles(series, &kits, &sources);
         counts.kit_profile_items = kits.iter().flat_map(|k| &k.items).filter(|i| i.profile).count();
         counts.kit_offset_items = kits.iter().flat_map(|k| &k.items).filter(|i| !i.profile && i.cut.is_some()).count();
+        counts.kit_handle_items = kits.iter().flat_map(|k| &k.items).filter(|i| i.on_handle()).count();
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);

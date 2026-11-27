@@ -240,6 +240,11 @@ impl KitItem {
         self.cut.map(|c| c.on(at))
     }
 
+    /// Whether the item is cut, counted or taken on the handle's height.
+    pub fn on_handle(&self) -> bool {
+        self.cut.is_some_and(|c| c.handle != 0.0) || self.every.is_some_and(|e| e.of.handle != 0.0) || self.when.iter().any(|r| r.of.handle != 0.0)
+    }
+
     /// What picks the item in its choice group: its named option, else its accessory.
     pub fn key(&self) -> &str {
         match &self.choice {

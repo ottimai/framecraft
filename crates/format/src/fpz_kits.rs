@@ -540,22 +540,24 @@ fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
 }
 
 /// The width and height factors of a length formula that adds `L` and `H`, each times a
-/// number (`2*L+3*H`, `2H+L`, ` h`); `None` for any other formula.
+/// number (`2*L+3*H`, `2H+L`, ` h`); `None` for any other formula (one on the handle's height).
 pub(super) fn linear(formula: &str) -> Option<(f64, f64)> {
     let d = self::formula(formula)?;
     let (w, h) = (d.width, d.height);
-    (d.mm == 0.0 && w >= 0.0 && h >= 0.0 && (w > 0.0 || h > 0.0) && w <= MAX_KIT_FACTOR && h <= MAX_KIT_FACTOR).then_some((w, h))
+    (d.mm == 0.0 && d.handle == 0.0 && w >= 0.0 && h >= 0.0 && (w > 0.0 || h > 0.0) && w <= MAX_KIT_FACTOR && h <= MAX_KIT_FACTOR).then_some((w, h))
 }
 
 /// The longest formula read, and the deepest brackets.
 const MAX_FORMULA: usize = 64;
 const MAX_DEPTH: usize = 8;
 
-/// A size formula: sums and differences of numbers and of `L` (the width), `H` (the height) and
-/// `P` (the perimeter), each times or divided by numbers, with brackets; either case, spaces
-/// allowed, a decimal point or comma, `2H` for `2*H` (`L/2+45`, `(4*L)+130`, `2*L+5*H+2000`).
-/// `None` for any other formula, one that multiplies two sizes or divides by one or by zero, and
-/// one with a factor or constant out of bounds.
+/// A size formula: sums and differences of numbers and of `L` (the width), `H` (the height), `P`
+/// (the perimeter) and the handle's height, each times or divided by numbers, with brackets;
+/// either case, spaces allowed, a decimal point or comma, `2H` for `2*H` (`L/2+45`, `(4*L)+130`,
+/// `2*L+5*H+2000`, `H-HMAN-215`). The handle's height is a variable the incumbent asks for when
+/// a window goes into a job, named `HND` by its manual and `HMAN` by some archives. `None` for any
+/// other formula (another variable: `AE`, `O1`, `LBOX`), one that multiplies two sizes or divides
+/// by one or by zero, and one with a factor or constant out of bounds.
 pub(super) fn formula(text: &str) -> Option<KitDim> {
     let t: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_uppercase).collect();
     if t.is_empty() || t.len() > MAX_FORMULA {
@@ -564,10 +566,11 @@ pub(super) fn formula(text: &str) -> Option<KitDim> {
     let mut p = Parser { t: &t, at: 0 };
     let d = p.sum(0)?;
     let ok = p.at == t.len()
-        && [d.width, d.height].iter().all(|v| v.abs() <= MAX_KIT_FACTOR)
+        && [d.width, d.height, d.handle].iter().all(|v| v.abs() <= MAX_KIT_FACTOR)
         && d.mm.abs() <= MAX_KIT_SIZE
-        && [d.width, d.height, d.mm].iter().all(|v| v.is_finite());
-    ok.then_some(KitDim { width: d.width + 0.0, height: d.height + 0.0, mm: d.mm + 0.0, ..KitDim::default() })
+        && [d.width, d.height, d.handle, d.mm].iter().all(|v| v.is_finite());
+    // `+ 0.0` turns a -0 into 0.
+    ok.then_some(KitDim { width: d.width + 0.0, height: d.height + 0.0, handle: d.handle + 0.0, mm: d.mm + 0.0, ..KitDim::default() })
 }
 
 struct Parser<'a> {
@@ -586,7 +589,13 @@ impl Parser<'_> {
             self.at += 1;
             let k = if op == '+' { 1.0 } else { -1.0 };
             let e = self.product(depth)?;
-            d = KitDim { width: d.width + k * e.width, height: d.height + k * e.height, mm: d.mm + k * e.mm, ..KitDim::default() };
+            d = KitDim {
+                width: d.width + k * e.width,
+                height: d.height + k * e.height,
+                handle: d.handle + k * e.handle,
+                mm: d.mm + k * e.mm,
+                ..KitDim::default()
+            };
         }
         Some(d)
     }
@@ -609,7 +618,7 @@ impl Parser<'_> {
             } else {
                 return None;
             };
-            if ![d.width, d.height, d.mm].iter().all(|v| v.is_finite()) {
+            if ![d.width, d.height, d.handle, d.mm].iter().all(|v| v.is_finite()) {
                 return None;
             }
         }
@@ -641,28 +650,30 @@ impl Parser<'_> {
         }
     }
 
+    /// A variable's whole name, then what it is: `LBOX`, `H1` and `HMAN2` are other names, not
+    /// read.
     fn variable(&mut self) -> Option<KitDim> {
-        let d = match self.peek()? {
-            'L' => KitDim::WIDTH,
-            'H' => KitDim::HEIGHT,
-            'P' => KitDim { width: 2.0, height: 2.0, ..KitDim::default() },
-            _ => return None,
-        };
-        self.at += 1;
-        // `LBOX`, `H1`, `HL`: another name, not read.
-        if self.peek().is_some_and(|c| c.is_alphanumeric() || c == '_') {
-            return None;
+        let from = self.at;
+        while self.peek().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            self.at += 1;
         }
-        Some(d)
+        let name: String = self.t.get(from..self.at)?.iter().collect();
+        match name.as_str() {
+            "L" => Some(KitDim::WIDTH),
+            "H" => Some(KitDim::HEIGHT),
+            "P" => Some(KitDim { width: 2.0, height: 2.0, ..KitDim::default() }),
+            "HND" | "HMAN" => Some(KitDim::HANDLE),
+            _ => None,
+        }
     }
 }
 
 fn constant(d: &KitDim) -> bool {
-    d.width == 0.0 && d.height == 0.0
+    d.width == 0.0 && d.height == 0.0 && d.handle == 0.0
 }
 
 fn scale(d: &KitDim, k: f64) -> KitDim {
-    KitDim { width: d.width * k, height: d.height * k, mm: d.mm * k, ..KitDim::default() }
+    KitDim { width: d.width * k, height: d.height * k, handle: d.handle * k, mm: d.mm * k, ..KitDim::default() }
 }
 
 /// The words of a kit name, upper case, split at spaces, underscores and hyphens.

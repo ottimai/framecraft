@@ -42,7 +42,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 17;
+pub const IMPORT_VERSION: u32 = 18;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -207,8 +207,8 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         counts.kits, counts.kit_items_sized, counts.kit_rows_left_out, counts.kit_series, counts.kit_series_linked
     ));
     report.notes.push(format!(
-        "From the archive's kit table: {} kit items are profiles cut to length (a drive rod, a track), each piece the window's height, width or a formula of them plus the row's length offset, in the cutting list with square cuts; {} gaskets are cut to the window's size and an offset; {} of those profiles were copied into the series whose kits cut them from the series that has them (most are a range's common profiles).",
-        counts.kit_profile_items, counts.kit_offset_items, counts.kit_profiles_copied
+        "From the archive's kit table: {} kit items are profiles cut to length (a drive rod, a track), each piece the window's height, width or a formula of them plus the row's length offset, in the cutting list with square cuts; {} gaskets are cut to the window's size and an offset; {} of those profiles were copied into the series whose kits cut them from the series that has them (most are a range's common profiles). {} kit items are measured on the handle's height (`HND`, `HMAN`), which the archive doesn't give: set it on each window, or they are left out.",
+        counts.kit_profile_items, counts.kit_offset_items, counts.kit_profiles_copied, counts.kit_handle_items
     ));
     report.notes.push(format!(
         "From the archive's kit choice groups: {} groups in the kits with {} alternatives between them, {} picked by default. A window takes the picked ones (of a group of exactly one with none picked, the first that fits its size) unless its item picks others.",

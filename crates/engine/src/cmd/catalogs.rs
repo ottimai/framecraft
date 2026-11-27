@@ -195,6 +195,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "optional_kits": report.tables.optional_kits,
         "kit_profile_items": report.tables.kit_profile_items,
         "kit_offset_items": report.tables.kit_offset_items,
+        "kit_handle_items": report.tables.kit_handle_items,
         "kit_profiles_copied": report.tables.kit_profiles_copied,
         "hardware_sets": catalog.hardware.len(),
         "hardware_kits": report.tables.hardware_kits,

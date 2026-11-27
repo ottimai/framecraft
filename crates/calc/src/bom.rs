@@ -314,15 +314,38 @@ impl<'a> Used<'a> {
     /// names an accessory, or a kit of them: of a choice group, the items the position picks,
     /// else the kit's defaults. A kit with choice groups is listed in `choices` once. Without a
     /// handle height of the position's own, a kit is measured on the highest one it has items
-    /// for ([`Kit::handle_height`]).
+    /// for ([`Kit::handle_height`]); with neither, the items measured on the handle's height
+    /// are left out, with a warning (the incumbent asks for the height when a window goes into a
+    /// job, and an archive gives none).
     fn items(&self, code: &'a str, choices: &mut Vec<KitChoices>, warnings: &mut Vec<String>) -> Vec<Take<'a>> {
         let Ok(kit) = self.catalog.kit(code) else { return vec![Take { code, n: self.n, cut: None }] };
         let mut sizes = self.sizes;
-        if sizes.handle == 0.0 {
-            sizes.handle = kit.handle_height(sizes).unwrap_or(0.0);
+        let mut handle = sizes.handle > 0.0;
+        if !handle && let Some(h) = kit.handle_height(sizes) {
+            sizes.handle = h;
+            handle = true;
         }
         let chosen = chosen(self.position, kit, warnings);
-        let taken = kit.taken(sizes, &chosen);
+        let mut taken = kit.taken(sizes, &chosen);
+        if !handle {
+            let mut left: Vec<&str> = Vec::new();
+            for (i, t) in kit.items.iter().zip(taken.iter_mut()) {
+                if !i.on_handle() {
+                    continue;
+                }
+                // Named only when the window's other sizes would take it.
+                if *t && i.when.iter().filter(|r| r.of.handle == 0.0).all(|r| r.holds(sizes)) && !left.contains(&i.accessory.as_str()) {
+                    left.push(&i.accessory);
+                }
+                *t = false;
+            }
+            if !left.is_empty() {
+                let w = format!("kit {} measures {} on the handle's height, and the position gives none: left out", kit.code, left.join(", "));
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
+        }
         if kit.items.iter().any(|i| i.choice.is_some()) && !choices.iter().any(|c| c.kit == kit.code) {
             choices.push(kit_choices(kit, &chosen, &taken, self.catalog));
         }

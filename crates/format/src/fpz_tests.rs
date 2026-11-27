@@ -468,11 +468,26 @@ fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
     assert_eq!(formula("0,5*L"), d(0.5, 0.0, 0.0));
     assert_eq!(formula("1000"), d(0.0, 0.0, 1000.0));
     assert_eq!(formula("L-L"), d(0.0, 0.0, 0.0));
+    // The handle's height, by the manual's name and the archives' other one.
+    let at = |height: f64, handle: f64, mm: f64| Some(KitDim { height, handle, mm, ..KitDim::default() });
+    assert_eq!(formula(" HND"), at(0.0, 1.0, 0.0));
+    assert_eq!(formula("H-HMAN-215"), at(1.0, -1.0, -215.0));
+    assert_eq!(formula("(hnd-40)/2"), at(0.0, 0.5, -20.0));
+    assert_eq!(formula("H+30-HMAN-238"), at(1.0, -1.0, -208.0));
+    assert_eq!(formula("2HND-HND"), at(0.0, 1.0, 0.0));
+    assert_eq!(formula("HND-HND+5"), at(0.0, 0.0, 5.0));
     for junk in [
         "",
         "H+AE+AE",
         "O1+AE+AE",
-        "HND",
+        "H+AE-HND-125",
+        "HMAM-180",
+        "HNDX",
+        "HMAN2",
+        "HND*H",
+        "H/HND",
+        "HND/(HND-HND)",
+        "200*HND",
         "LBOX/2",
         "L1",
         "L*H",
@@ -609,12 +624,12 @@ fn kit_profiles_cut_to_length_and_offsets_are_imported() {
         // A profile no series has is dropped.
         sized_row(k, 10, "NOPE", "1", &[(12, "1")]),
         // Left out: the first sash's width, an unknown code, an offset that isn't a number, a
-        // handle-height formula, a length out of bounds, an offset on a piece accessory and on a
-        // gasket that isn't a number.
+        // formula on a variable not read, a length out of bounds, an offset on a piece accessory
+        // and on a gasket that isn't a number.
         sized_row(k, 10, "R10", "1", &[(12, "101")]),
         sized_row(k, 10, "R10", "1", &[(12, "9")]),
         sized_row(k, 10, "R10", "1", &[(12, "1"), (16, "x")]),
-        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "HND-30")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "AE-30")]),
         sized_row(k, 10, "R10", "1", &[(12, "1"), (16, "2e6")]),
         sized_row(k, 1, "H5", "1", &[(16, "10")]),
         sized_row(k, 4, "G7", "1", &[(12, "3"), (16, "x")]),
@@ -665,6 +680,45 @@ fn kit_profiles_cut_to_length_and_offsets_are_imported() {
     cat.validate().unwrap();
 }
 
+/// Kit rows measured on the handle's height (`HND`, `HMAN`) are read: a drive rod above the
+/// handle, one below it, one as long as the handle is high, with the row's length offset; a
+/// gasket can't be measured on it, nor a row on another variable.
+#[test]
+fn kit_rows_on_the_handle_height_are_imported() {
+    use framecraft_catalog::KitDim;
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let k = "S70 1AR";
+    let kits = [
+        sized_row(k, 1, "H5", "1", &[]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "H-HMAN-215"), (16, "43")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "HMAN-123")]),
+        sized_row(k, 10, "R10", "2", &[(12, "5"), (13, " HND")]),
+        // Left out: a gasket on the handle's height, a rod on the sash's overlap as well.
+        sized_row(k, 4, "G7", "1", &[(12, "5"), (13, "HND")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "H+AE-HND-125")]),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "R10", section(10.0, 4.0, &["DESC:Asta"])),
+        t(
+            "fit",
+            "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;",
+        ),
+        t("kit", &kits),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let cuts: Vec<(&str, f64, Option<KitDim>)> =
+        cat.kits.iter().find(|x| x.code == k).unwrap().items.iter().map(|i| (i.accessory.as_str(), i.qty, i.cut)).collect();
+    let at = |height: f64, handle: f64, mm: f64| Some(KitDim { height, handle, mm, ..KitDim::default() });
+    assert_eq!(cuts, [("H5", 1.0, None), ("R10", 1.0, at(1.0, -1.0, -172.0)), ("R10", 1.0, at(0.0, 1.0, -123.0)), ("R10", 2.0, at(0.0, 1.0, 0.0))]);
+    let r = &import.report.tables;
+    assert_eq!((r.kit_handle_items, r.kit_profile_items, r.kit_rows_left_out), (3, 3, 2));
+    assert!(import.report.notes.iter().any(|n| n.contains("3 kit items are measured on the handle's height")), "{:?}", import.report.notes);
+    cat.validate().unwrap();
+}
+
 #[test]
 fn junk_in_kit_sizes_never_panics_and_validates() {
     let junk = [
@@ -691,6 +745,9 @@ fn junk_in_kit_sizes_never_panics_and_validates() {
         "2*L+5*H+2000",
         "P/0,0001",
         "99*P-99*P+L",
+        "H-HMAN-215",
+        "HND",
+        "99*HND-L",
         "é",
         "\u{0}",
     ];

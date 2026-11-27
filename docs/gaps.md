@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, and the hardware makers' selection tables as hardware sets (an item takes one by hand); not their two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–6 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, and the hardware makers' selection tables as hardware sets (an item takes one by hand); not their two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–5 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~277–552 h. To alpha: gaps 1 and 2, ~6–14 h.
+Total ~276–551 h. To alpha: gaps 1 and 2, ~6–13 h.
 
 ## Entries
 
@@ -106,8 +106,8 @@ groups with 4896 kits (Domal 286 groups, Metra 406, Ponzio 168, Aluk 26); sample
 read against their names (Domal's `DSLC160` handles and RC2 kits, Metra's locks and
 three- or four-sided gaskets shared through `.KPS`). Still missing: the
 0/1 flag in a row's 37th field (meaning unknown), the
-kit rows left out (other conditions, and formulas with other variables: the handle's height
-`HMAN` or `HND`, and `AE`, `O1`, `LBOX`, `HBOX`; a piece as long as the first sash's width,
+kit rows left out (other conditions, and formulas with other variables: `AE` (most likely
+the sash's overlap), `O1`, `LBOX`, `HBOX`; a piece as long as the first sash's width,
 code `101`), gaskets and sizes measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,
 where the incumbent measures it at the hardware groove by default), the hardware makers'
@@ -194,8 +194,33 @@ Checked with the CLI:
 - Gastaldello's ECO68 tilt-turn cuts its 299003 to the height and the width.
 
 No archive prices a kit's profile. The pieces add their weight (0.252 kg on the 1000 × 1400 mm
-Ponzio window) and are priced only when the catalog has a price for them. Rows on the handle's
-height (`HMAN`, `HND`) are still left out.
+Ponzio window) and are priced only when the catalog has a price for them.
+
+Rows on the handle's height. A kit formula may name the handle's height, `HMAN` or `HND`:
+Aluk's drive rods above and below the handle (`H-HMAN-215`, `HMAN-123`), Metra's sliding
+sash's (`HND-67`). The manuals list both as the variables for the handle's height, which the
+incumbent asks for when a window goes into a job; the archives store no value for them. These
+rows are now read (`KitDim::HANDLE`). The pieces are cut on the item's handle height
+(Properties ▸ Item, `position.setHardware`'s `handle`), else on the highest handle height the
+kit's own items are made for, as a hardware set's kit is sized. With neither, the pieces on the handle's height are left out and the window
+is warned about, naming them (`kit 45N 1AR measures K1450 on the handle's height, and the
+position gives none: left out`); a piece is named only when the window's other sizes would take
+it. FrameCraft invents no default height. Over the 90 public archives 1,718 more kit items
+import, all profile pieces (123–125 in each Aluk archive, 109–110 in Metra's, 20 in Ponzio's),
+and 37 more profiles are copied into the series that take them. Diffed against the M1.af
+library, no kit rule or item is lost, and every item gained is on the handle's height.
+
+Checked with the CLI:
+- Aluk REV02 APR17, 45N tilt-turn at 1300 × 1500 mm: with the handle at 1000 mm K1450 is cut to
+  328 (`H-HMAN-215+43`) and 857 mm (`HMAN-143`, for widths 1257.1–1457), besides 615.5, 551.5
+  and 551 mm; at 600 mm to 728 and 457 mm. `HMAN-123` is for widths up to 1257 and is not taken.
+  With no height the three other pieces are cut and the window is warned about.
+- Metra WIZARD UPG GIU19, NC65STH at 2400 × 2200 mm with its optional kit SK01-MHA-01 (a
+  tilt-and-slide's fittings): NC6374 is cut to 983 mm (`HND-67`) with the handle at 1050 mm, and is left out with the
+  warning without it.
+
+Still read as unknown, so the row is left out: `AE`, `O1`…`On` (the sashes' widths), `LBOX` and
+`HBOX` (the box), and the other standard variables.
 
 ### 2. Comparison with the manuals
 

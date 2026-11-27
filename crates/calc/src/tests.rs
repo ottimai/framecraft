@@ -940,3 +940,61 @@ fn a_kits_profile_pieces_are_cut_weighed_and_priced() {
     let b = bom(job.positions.front().unwrap(), &with(vec![rod("D70-350", -1400.0)])).unwrap();
     assert!(b.warnings.is_empty() && b.cuts == base.cuts, "{:?}", b.warnings);
 }
+
+/// A kit's pieces cut on the handle's height (the incumbent's HND or HMAN, asked for when a
+/// window goes into a job): measured on the position's handle height, else on the kit's own,
+/// else left out with one warning that names those the window's other sizes would take.
+#[test]
+fn kit_pieces_on_the_handle_height_take_the_positions_or_the_kits_or_are_left_out() {
+    use framecraft_catalog::{KitDim, KitItem, KitRange};
+    let job_at = |handle: f64| {
+        let mut job = Job::new("J", "demo");
+        let id = job.add_position(window(1000.0, 1400.0, 3)).unwrap();
+        job.update_position(id, |pos| {
+            pos.handle = handle;
+            pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })
+        })
+        .unwrap();
+        job
+    };
+    let with = |items: Vec<KitItem>| {
+        let mut c = cat();
+        c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.extend(items);
+        c.validate().unwrap();
+        c
+    };
+    // The rod above the handle (H - HMAN - 215) and the one below it (HMAN - 123); one only on
+    // windows 2 to 3 m wide.
+    let above = KitItem::pieces("D70-350", 1.0, KitDim { height: 1.0, handle: -1.0, mm: -215.0, ..KitDim::default() });
+    let below = KitItem::pieces("D70-350", 1.0, KitDim { handle: 1.0, mm: -123.0, ..KitDim::default() });
+    let wide = KitItem {
+        when: vec![KitRange { of: KitDim::WIDTH, min: 2000.0, max: 3000.0 }],
+        ..KitItem::pieces("D70-300", 1.0, KitDim { handle: 1.0, ..KitDim::default() })
+    };
+    let c = with(vec![above.clone(), below.clone(), wide]);
+    let pieces = |b: &crate::Bom| -> Vec<(String, f64, u64)> {
+        b.cuts.iter().filter(|l| l.role == Role::Other).map(|l| (l.profile.clone(), l.length, l.qty)).collect()
+    };
+    let base = bom(job_at(0.0).positions.front().unwrap(), &cat()).unwrap();
+
+    // The position's handle at 1000 mm: 1400 - 1000 - 215 and 1000 - 123, three windows.
+    let b = bom(job_at(1000.0).positions.front().unwrap(), &c).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut got = pieces(&b);
+    got.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(got, [("D70-350".to_string(), 185.0, 3), ("D70-350".to_string(), 877.0, 3)]);
+
+    // None given: left out, said once, naming only what the window's width would take.
+    let b = bom(job_at(0.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(b.warnings, ["kit K-TT measures D70-350 on the handle's height, and the position gives none: left out"]);
+    assert_eq!(b.cuts, base.cuts);
+    assert!(pieces(&b).is_empty());
+
+    // The kit's own: an item made for handles from 600 mm.
+    let own = KitItem { when: vec![KitRange { of: KitDim::HANDLE, min: 600.0, max: 1000.0 }], ..KitItem::each("A-RCP", 1.0) };
+    let b = bom(job_at(0.0).positions.front().unwrap(), &with(vec![above, below, own])).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut got = pieces(&b);
+    got.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(got, [("D70-350".to_string(), 477.0, 3), ("D70-350".to_string(), 585.0, 3)]);
+}
