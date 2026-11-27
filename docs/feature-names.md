@@ -60,7 +60,8 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Thermal transmittance (Thermal T.) | Thermal transmittance, Uw | `calc.thermal` | By the area method |
 | Sheet (style printout) | Style sheet | `print.styleSheets` | The printout id is `style-sheets` |
 | Cutting list, bar plan | Cutting list, bar plan | `print.cuttingList`, `print.barPlan` | |
-| Detailed estimate | Estimate printout | `print.estimate` | The customer offer is not built yet (gap 8) |
+| Detailed estimate | Estimate printout | `print.estimate` | |
+| Offer to customer (the separate offer program) | Offer to customer | `print.offer` | A PDF with the job's positions and totals, dressed in a theme colour with a cover, letter, page about the company, closing text, terms of sale and back cover. The incumbent sets these up in its offer program's own windows; FrameCraft keeps them in one form, Customer offer setup (`offer.setup`), saved per user with the CE setup |
 | Production times | Production times | `position.setTimes` | Stored per item. Not yet scheduled |
 
 ## FrameCraft's own

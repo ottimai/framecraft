@@ -5,7 +5,7 @@
 use framecraft_geom::kurbo::{Affine, Shape};
 use framecraft_geom::{BezPath, Point, Rect, Vec2};
 
-use crate::font;
+use crate::{Picture, font};
 
 /// The most items one scene holds; drawing past it is dropped (a style is capped far below).
 pub const MAX_ITEMS: usize = 200_000;
@@ -58,6 +58,8 @@ pub enum Item {
     /// A label in the built-in stroke font; `at` is on its baseline. A vertical label reads bottom
     /// to top.
     Text { text: String, at: Point, size: f64, color: Color, align: Align, vertical: bool },
+    /// A picture stretched over `rect` (callers keep its proportions with [`Picture::fit`]).
+    Image { picture: Picture, rect: Rect },
 }
 
 impl Item {
@@ -83,6 +85,8 @@ impl Item {
             Item::Text { text, at, size, color, align, vertical } => {
                 Item::Text { text: text.clone(), at: a * *at, size: *size, color: *color, align: *align, vertical: *vertical }
             }
+            // Pictures stay upright: they cover the box round their moved corners.
+            Item::Image { picture, rect } => Item::Image { picture: picture.clone(), rect: a.transform_rect_bbox(*rect) },
         }
     }
 }
@@ -144,6 +148,16 @@ impl Scene {
 
     pub fn text_vertical(&mut self, text: impl Into<String>, at: Point, size: f64, color: Color, align: Align) {
         self.push(Item::Text { text: text.into(), at, size, color, align, vertical: true });
+    }
+
+    /// `picture` fitted into `room`, keeping its proportions; nothing when `room` is empty or not
+    /// finite.
+    pub fn image(&mut self, picture: &Picture, room: Rect) {
+        let r = picture.fit(room);
+        let finite = [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite() && v.abs() < 1e7);
+        if finite && r.width() > 0.0 && r.height() > 0.0 {
+            self.push(Item::Image { picture: picture.clone(), rect: r });
+        }
     }
 
     /// Draws `other` here, its top left at `offset`.

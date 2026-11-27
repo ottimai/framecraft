@@ -7,7 +7,7 @@ use super::{PAGE_H, PAGE_W, PdfError, Printout, page, pages, print, to_pdf};
 
 /// Job J1: a 1200 × 1400 Demo 70 window with a mullion and a casement on the right, twice, and a
 /// fixed 800 × 600 light.
-fn job() -> (Job, Catalog) {
+pub(crate) fn job() -> (Job, Catalog) {
     let catalog = demo70().unwrap();
     let mut job = Job::new("J1", &catalog.id);
     job.customer.name = "Synthetic Customer".into();
@@ -26,7 +26,7 @@ fn job() -> (Job, Catalog) {
     (job, catalog)
 }
 
-fn texts(pages: &[Scene]) -> Vec<String> {
+pub(crate) fn texts(pages: &[Scene]) -> Vec<String> {
     pages.iter().flat_map(|s| s.texts().map(str::to_string)).collect()
 }
 

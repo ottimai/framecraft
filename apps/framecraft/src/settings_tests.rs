@@ -29,6 +29,7 @@ fn settings_round_trip_and_a_bad_file_gives_the_defaults() {
         theme: Some("dark".into()),
         catalog: Some("mine".into()),
         ce: Some(ce),
+        offer: Some(framecraft_engine::cmd::offer::OfferSetup { company: "Synthetic Windows Ltd".into(), about: true, ..Default::default() }),
         update_source: Some("someone/fork".into()),
     };
     s.save(&dir).unwrap();
@@ -37,7 +38,38 @@ fn settings_round_trip_and_a_bad_file_gives_the_defaults() {
     assert_eq!(Settings::load(&dir), Settings::default());
     std::fs::write(dir.join("settings.toml"), "language = \"en\"\nfuture = true\n").unwrap();
     assert_eq!(Settings::load(&dir).language.as_deref(), Some("en"), "unknown keys are ignored");
-    std::fs::write(dir.join("settings.toml"), vec![b'#'; 65 * 1024]).unwrap();
+    std::fs::write(dir.join("settings.toml"), vec![b'#'; crate::settings::MAX_BYTES as usize + 1]).unwrap();
     assert_eq!(Settings::load(&dir), Settings::default(), "too big");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The longest offer `offer.setup` takes, every text full of characters the file escapes, is
+/// saved and read back: the size cap doesn't drop it.
+#[test]
+fn the_longest_offer_setup_fits_in_the_file() {
+    use framecraft_engine::cmd::offer::{MAX_ADDRESS, MAX_LINE, MAX_OFFER_TEXT, MAX_PICTURE_PATH, OfferSetup};
+    let dir = std::env::temp_dir().join(format!("framecraft-settings-offer-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = |n: usize| "\"\\".repeat(n / 2);
+    let offer = OfferSetup {
+        company: text(MAX_LINE),
+        address: "\n".repeat(MAX_ADDRESS),
+        phone: text(MAX_LINE),
+        email: text(MAX_LINE),
+        web: text(MAX_LINE),
+        vat_no: text(MAX_LINE),
+        cover_title: text(MAX_LINE),
+        logo: text(MAX_PICTURE_PATH),
+        cover_photo: text(MAX_PICTURE_PATH),
+        about_picture: text(MAX_PICTURE_PATH),
+        letter_text: text(MAX_OFFER_TEXT),
+        about_text: text(MAX_OFFER_TEXT),
+        closing_text: text(MAX_OFFER_TEXT),
+        terms_text: text(MAX_OFFER_TEXT),
+        ..OfferSetup::default()
+    };
+    let s = Settings { offer: Some(offer), ..Settings::default() };
+    s.save(&dir).unwrap();
+    assert_eq!(Settings::load(&dir), s);
     let _ = std::fs::remove_dir_all(&dir);
 }

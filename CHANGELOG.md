@@ -7,6 +7,21 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-27
+
+The offer to the customer: the job's positions and totals as a PDF in your colours, with your
+logo and texts.
+
+### Added
+
+- The offer to the customer (Estimate ▸ Print ▸ Offer to customer, `print.offer`): the job's
+  positions and totals as a PDF for the customer, after FP Pro's offer program (M1.av). Pick one
+  of its six colour themes or any colour, add the company's logo, and choose the parts: a cover
+  with a title and a photo, a covering letter, a page about the company with a picture, a text
+  after the totals, the general terms of sale and a back cover. Customer offer setup
+  (`offer.setup`) keeps them with your settings; the company's name and address default to the CE
+  marking setup's.
+
 ## [0.3.3] - 2026-11-27
 
 A light takes the glazing bead for the rebate of the profile holding its glass.

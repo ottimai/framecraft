@@ -8,6 +8,7 @@ pub mod edit;
 pub mod export;
 pub mod file;
 pub mod job;
+pub mod offer;
 pub mod position;
 pub mod price_lists;
 pub mod style;
@@ -73,6 +74,7 @@ fn registry() -> &'static Registry {
         list.extend(price_lists::specs());
         list.extend(calc::specs());
         list.extend(export::specs());
+        list.extend(offer::specs());
         list.extend(edit::specs());
         list.extend(app::specs());
         let mut index = HashMap::new();

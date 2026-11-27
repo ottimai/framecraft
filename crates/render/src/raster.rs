@@ -1,10 +1,11 @@
 //! A scene to pixels on tiny-skia.
 
 use framecraft_geom::BezPath;
-use framecraft_geom::kurbo::PathEl;
-use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
+use framecraft_geom::Rect;
+use framecraft_geom::kurbo::{PathEl, Shape};
+use tiny_skia::{FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, StrokeDash, Transform};
 
-use crate::{Color, Item, RenderError, Scene};
+use crate::{Color, Item, Picture, RenderError, Scene};
 
 /// The longest side of an image (px).
 pub const MAX_SIDE: u32 = 16_384;
@@ -58,6 +59,36 @@ fn draw(pix: &mut Pixmap, item: &Item, t: Transform) {
         Item::Text { color, .. } => {
             if let Some((path, width)) = item.text_strokes() {
                 stroke(pix, &path, *color, width, None, true, t);
+            }
+        }
+        Item::Image { picture, rect } => image(pix, picture, *rect, t),
+    }
+}
+
+/// A PNG drawn over `rect`; a JPEG (no decoder here) as a light box with a cross where it goes.
+fn image(pix: &mut Pixmap, picture: &Picture, rect: Rect, t: Transform) {
+    let (w, h) = (rect.width(), rect.height());
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return;
+    }
+    match picture.decode() {
+        Some(src) => {
+            let sx = w / f64::from(src.width());
+            let sy = h / f64::from(src.height());
+            let at = t.pre_translate(rect.x0 as f32, rect.y0 as f32).pre_scale(sx as f32, sy as f32);
+            let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+            pix.draw_pixmap(0, 0, src.as_ref(), &paint, at, None);
+        }
+        None => {
+            let shade = Color::rgb(0xe4, 0xe7, 0xeb);
+            let ink = Color::rgb(0x9a, 0xa1, 0xa8);
+            if let Some(p) = to_path(&rect.to_path(0.1)) {
+                pix.fill_path(&p, &paint(shade), FillRule::Winding, t, None);
+            }
+            let cross = crate::polyline(&[rect.origin(), framecraft_geom::Point::new(rect.x1, rect.y1)]);
+            let back = crate::polyline(&[framecraft_geom::Point::new(rect.x1, rect.y0), framecraft_geom::Point::new(rect.x0, rect.y1)]);
+            for p in [rect.to_path(0.1), cross, back] {
+                stroke(pix, &p, ink, (w.min(h) / 100.0).max(0.5), None, false, t);
             }
         }
     }

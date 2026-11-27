@@ -28,6 +28,7 @@ pub const FORM_FIRST: &[&str] = &[
     "style.split",
     "job.setExpenses",
     "ce.setup",
+    "offer.setup",
     "app.options",
 ];
 
@@ -66,12 +67,20 @@ pub const NUMBERS: &[&str] = &[
 ];
 
 /// Parameter names whose value is a yes or no.
-pub const SWITCHES: &[&str] = &["discard", "dimensions"];
+pub const SWITCHES: &[&str] = &["discard", "dimensions", "cover", "letter", "about", "about_picture_first", "closing", "terms", "back_cover"];
+
+/// Parameters whose text runs over several lines: the customer offer's address and texts.
+pub const LONG_TEXTS: &[&str] = &["address", "letter_text", "about_text", "closing_text", "terms_text"];
+
+/// The customer offer's pictures, read from PNG or JPEG files.
+const PICTURES: &[&str] = &["logo", "cover_photo", "about_picture"];
 
 /// What a field asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     Text,
+    /// Text over several lines.
+    LongText,
     Number,
     /// Yes or no; the field's value is `true` or `false`.
     Switch,
@@ -172,7 +181,7 @@ impl Form {
                 Kind::Switch => Value::Bool(text == "true"),
                 Kind::Set(_) => Value::Array(text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(Value::from).collect()),
                 Kind::Json => serde_json::from_str(text).unwrap_or_else(|_| Value::from(text)),
-                Kind::Text | Kind::Choice(_) | Kind::Path { .. } => Value::from(text),
+                Kind::Text | Kind::LongText | Kind::Choice(_) | Kind::Path { .. } => Value::from(text),
             };
             m.insert(f.name.into(), value);
         }
@@ -242,6 +251,11 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
     let catalog = s.doc().ok().map(|d| d.catalog.clone());
     match d.name {
         "path" => Kind::Path { save: !matches!(cmd, "file.open" | "catalog.import"), extensions: extensions(d.note) },
+        "theme" if cmd == "offer.setup" => {
+            Kind::Choice(framecraft_engine::cmd::offer::THEMES.iter().map(|(id, _)| (id.to_string(), theme_label(id).to_string())).collect())
+        }
+        n if cmd == "offer.setup" && PICTURES.contains(&n) => Kind::Path { save: false, extensions: vec!["png", "jpg", "jpeg"] },
+        n if cmd == "offer.setup" && LONG_TEXTS.contains(&n) => Kind::LongText,
         "printouts" => Kind::Set(list_of(d.note)),
         "series" => {
             Kind::Choice(catalog.map(|c| c.series.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.name))).collect()).unwrap_or_default())
@@ -273,6 +287,19 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
             Some(c) => Kind::Choice(c.into_iter().map(|(v, desc)| (v.to_string(), choice_label(v, desc))).collect()),
             None => Kind::Text,
         },
+    }
+}
+
+/// How one of the customer offer's colour themes reads.
+pub fn theme_label(id: &str) -> &str {
+    match id {
+        "orange" => tr("Orange"),
+        "light-blue" => tr("Light blue"),
+        "grey" => tr("Grey"),
+        "black" => tr("Black"),
+        "green" => tr("Green"),
+        "violet" => tr("Violet"),
+        other => other,
     }
 }
 
@@ -468,12 +495,61 @@ pub fn label(name: &str) -> &str {
         "dop_prefix" => tr("DoP number prefix"),
         "next_dop" => tr("Next DoP number"),
         "theme" => tr("Theme"),
+        "company" => tr("Company"),
+        "web" => tr("Website"),
+        "vat_no" => tr("VAT number"),
+        "logo" => tr("Logo"),
+        "cover" => tr("Cover"),
+        "cover_title" => tr("Cover title"),
+        "cover_photo" => tr("Cover photo"),
+        "letter" => tr("Covering letter"),
+        "letter_text" => tr("Letter text"),
+        "about" => tr("About us page"),
+        "about_text" => tr("About us text"),
+        "about_picture" => tr("About us picture"),
+        "about_picture_first" => tr("Picture above the text"),
+        "closing" => tr("Text after the totals"),
+        "closing_text" => tr("Closing text"),
+        "terms" => tr("General terms of sale"),
+        "terms_text" => tr("Terms text"),
+        "back_cover" => tr("Back cover"),
         "widths" => tr("Widths"),
         "heights" => tr("Heights"),
         "customer" => tr("Customer"),
         "discount_pct" => tr("Customer discount %"),
         other => other,
     }
+}
+
+/// What field `name` of the customer offer's setup form opens with.
+fn offer_initial(name: &str, o: &framecraft_engine::cmd::offer::OfferSetup) -> Option<String> {
+    let on = |b: bool| Some(b.to_string());
+    let text = match name {
+        "cover" => return on(o.cover),
+        "letter" => return on(o.letter),
+        "about" => return on(o.about),
+        "about_picture_first" => return on(o.about_picture_first),
+        "closing" => return on(o.closing),
+        "terms" => return on(o.terms),
+        "back_cover" => return on(o.back_cover),
+        "theme" => &o.theme,
+        "company" => &o.company,
+        "address" => &o.address,
+        "phone" => &o.phone,
+        "email" => &o.email,
+        "web" => &o.web,
+        "vat_no" => &o.vat_no,
+        "logo" => &o.logo,
+        "cover_title" => &o.cover_title,
+        "cover_photo" => &o.cover_photo,
+        "letter_text" => &o.letter_text,
+        "about_text" => &o.about_text,
+        "about_picture" => &o.about_picture,
+        "closing_text" => &o.closing_text,
+        "terms_text" => &o.terms_text,
+        _ => return None,
+    };
+    Some(text.clone())
 }
 
 /// A short unit or format to show after a number or text field (`mm`, `%`, `YYYY-MM-DD`).
@@ -565,6 +641,7 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
             "catalog" => s.options.catalog.clone().or_else(|| s.doc().ok().map(|d| d.catalog.id.clone())),
             _ => None,
         },
+        "offer.setup" => offer_initial(name, &s.offer),
         "ce.setup" => Some(match name {
             "manufacturer" => s.ce.manufacturer.clone(),
             "address" => s.ce.address.clone(),
@@ -760,7 +837,11 @@ pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
     let dialogs = &mut *app.dialogs;
     let mut open = true;
     let mut answer = None;
+    // Enter in a multi-line field is a new line, not OK.
+    let mut typing_lines = false;
     let title = form.title.clone();
+    // A long form (the customer offer's) scrolls inside the window.
+    let max_height = (ctx.content_rect().height() - 160.0).max(200.0);
     egui::Window::new(title.as_str())
         .id(egui::Id::unique(("form", form.id)))
         .collapsible(false)
@@ -768,17 +849,19 @@ pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
-            Grid::new(("form-grid", form.id)).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
-                for f in &mut form.fields {
-                    let r = ui.label(label(f.name));
-                    if !f.note.is_empty() {
-                        r.on_hover_text(tr(f.note));
+            egui::ScrollArea::vertical().max_height(max_height).show(ui, |ui| {
+                Grid::new(("form-grid", form.id)).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
+                    for f in &mut form.fields {
+                        let r = ui.label(label(f.name));
+                        if !f.note.is_empty() {
+                            r.on_hover_text(tr(f.note));
+                        }
+                        typing_lines |= field_ui(ui, f, dialogs, &title, &name);
+                        let u = if matches!(f.kind, Kind::Number | Kind::Text) { unit(f.note) } else { "" };
+                        ui.label(RichText::new(tr(u)).color(muted));
+                        ui.end_row();
                     }
-                    field_ui(ui, f, dialogs, &title, &name);
-                    let u = if matches!(f.kind, Kind::Number | Kind::Text) { unit(f.note) } else { "" };
-                    ui.label(RichText::new(tr(u)).color(muted));
-                    ui.end_row();
-                }
+                });
             });
             if let Some(e) = &form.error {
                 ui.colored_label(error, e.as_str());
@@ -795,7 +878,7 @@ pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
         });
     if ctx.input(|i| i.key_pressed(Key::Escape)) || !open {
         answer = Some(false);
-    } else if answer.is_none() && ctx.input(|i| i.key_pressed(Key::Enter)) {
+    } else if answer.is_none() && !typing_lines && ctx.input(|i| i.key_pressed(Key::Enter)) {
         answer = Some(true);
     }
     match answer {
@@ -808,13 +891,18 @@ pub fn show(app: &mut FrameApp, ctx: &egui::Context) {
     }
 }
 
-fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: &str, name: &str) {
+/// Field `f`'s input. True when it is a multi-line field being typed in.
+fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: &str, name: &str) -> bool {
     const WIDTH: f32 = 240.0;
     match &f.kind {
         Kind::Text | Kind::Number | Kind::Json => {
             // Sized, not just a desired width: a grid cell would squeeze an empty field to a few
             // characters.
             ui.add_sized([WIDTH, ui.spacing().interact_size.y], TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name)));
+        }
+        Kind::LongText => {
+            let r = ui.add_sized([WIDTH, 4.0 * ui.spacing().interact_size.y], TextEdit::multiline(&mut f.value).id_salt(("form-field", f.name)));
+            return r.has_focus();
         }
         Kind::Switch => {
             let mut on = f.value == "true";
@@ -866,6 +954,7 @@ fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: 
             });
         }
     }
+    false
 }
 
 #[cfg(test)]

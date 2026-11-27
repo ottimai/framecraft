@@ -176,6 +176,8 @@ pub struct Session {
     pub catalog_history: crate::cmd::database::CatalogHistory,
     /// The company's CE marking details (`ce.setup`); the desktop app saves them.
     pub ce: crate::cmd::database::CeSetup,
+    /// How the customer offer looks (`offer.setup`); the desktop app saves it.
+    pub offer: crate::cmd::offer::OfferSetup,
     /// The application options (`app.options`); the desktop app saves them.
     pub options: crate::cmd::app::AppOptions,
     /// The catalogs kept between sessions, when the surface set one up (see [`Library`]).
@@ -231,6 +233,7 @@ impl Session {
             closed_in_group: Vec::new(),
             catalog_history: Default::default(),
             ce: Default::default(),
+            offer: Default::default(),
             options: Default::default(),
             library: None,
             fresh: Vec::new(),

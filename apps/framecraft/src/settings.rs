@@ -6,11 +6,14 @@
 use std::path::{Path, PathBuf};
 
 use framecraft_engine::cmd::database::CeSetup;
+use framecraft_engine::cmd::offer::OfferSetup;
 use framecraft_i18n::Lang;
 use serde::{Deserialize, Serialize};
 
-/// The settings file holds no more than this; a bigger one is not read.
-const MAX_BYTES: u64 = 64 * 1024;
+/// The settings file holds no more than this; a bigger one is not read, so a corrupt or hostile
+/// file can't fill memory. Room for the customer offer's four long texts (`offer.setup` caps each
+/// at 16 KiB) written out with their escapes, and the rest.
+pub(crate) const MAX_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -27,6 +30,9 @@ pub struct Settings {
     /// The company's CE-marking details (CE setup).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ce: Option<CeSetup>,
+    /// How the customer offer looks (Customer offer setup).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<OfferSetup>,
     /// Where Check for updates looks (`owner/repo` or an `https://` address); unset is
     /// FrameCraft's own repository. Only edited in the file.
     #[serde(skip_serializing_if = "Option::is_none")]

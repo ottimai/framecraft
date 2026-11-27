@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use framecraft_engine::Session;
 use framecraft_engine::cmd::database::CeSetup;
+use framecraft_engine::cmd::offer::OfferSetup;
 use framecraft_engine::file_access::Roots;
 use framecraft_i18n::{Lang, tr};
 use framecraft_ui_egui::{Dialogs, FrameApp, theme};
@@ -101,11 +102,19 @@ struct Seen {
     catalog: Option<String>,
     /// The CE-marking details (`ce.setup`).
     ce: CeSetup,
+    /// The customer offer's setup (`offer.setup`).
+    offer: OfferSetup,
 }
 
 impl Seen {
     fn of(app: &FrameApp) -> Seen {
-        Seen { lang: framecraft_i18n::current(), dark: app.tokens.dark, catalog: app.session.options.catalog.clone(), ce: app.session.ce.clone() }
+        Seen {
+            lang: framecraft_i18n::current(),
+            dark: app.tokens.dark,
+            catalog: app.session.options.catalog.clone(),
+            ce: app.session.ce.clone(),
+            offer: app.session.offer.clone(),
+        }
     }
 }
 
@@ -125,6 +134,9 @@ impl Prefs {
         }
         if self.seen.ce != now.ce {
             self.settings.ce = Some(now.ce.clone()).filter(|c| *c != CeSetup::default());
+        }
+        if self.seen.offer != now.offer {
+            self.settings.offer = Some(now.offer.clone()).filter(|o| *o != OfferSetup::default());
         }
         self.seen = now;
         if let Some(dir) = &self.dir
@@ -259,6 +271,7 @@ fn main() -> eframe::Result {
         app.tokens = theme::Tokens::dark();
     }
     app.session.ce = saved.ce.clone().unwrap_or_default();
+    app.session.offer = saved.offer.clone().unwrap_or_default();
     let prefs = Prefs { dir, seen: Seen::of(&app), settings: saved };
 
     let queue: control_server::Queue = Arc::new(Mutex::new(Vec::new()));
@@ -316,7 +329,7 @@ fn viewport() -> egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{CeSetup, Prefs, Seen, Session, roots, session, settings::Settings, viewport};
+    use super::{CeSetup, OfferSetup, Prefs, Seen, Session, roots, session, settings::Settings, viewport};
     use framecraft_i18n::Lang;
 
     #[test]
@@ -332,12 +345,13 @@ mod tests {
         p.note(Seen { lang: Lang::En, dark: true, ..Seen::default() });
         assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: Some("dark".into()), ..Settings::default() });
         let ce = CeSetup { manufacturer: "Serramenti Rossi".into(), next_dop: 7, ..CeSetup::default() };
-        p.note(Seen { lang: Lang::En, dark: true, catalog: Some("mine".into()), ce: ce.clone() });
+        let offer = OfferSetup { theme: "orange".into(), letter_text: "Dear customer,\n\nhere is our offer.".into(), ..OfferSetup::default() };
+        p.note(Seen { lang: Lang::En, dark: true, catalog: Some("mine".into()), ce: ce.clone(), offer: offer.clone() });
         let s = Settings::load(&dir);
-        assert_eq!((s.catalog.as_deref(), s.ce), (Some("mine"), Some(ce)));
+        assert_eq!((s.catalog.as_deref(), s.ce, s.offer), (Some("mine"), Some(ce), Some(offer)));
         p.note(Seen { lang: Lang::En, dark: true, ..Seen::default() });
         let s = Settings::load(&dir);
-        assert_eq!((s.catalog, s.ce), (None, None), "cleared");
+        assert_eq!((s.catalog, s.ce, s.offer), (None, None, None), "cleared");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

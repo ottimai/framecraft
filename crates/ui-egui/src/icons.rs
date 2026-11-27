@@ -78,7 +78,7 @@ pub fn glyph(id: &str) -> Glyph {
         "catalog.list" => Glyph::Database,
         "app.quit" => Glyph::Exit,
         "app.checkForUpdates" => Glyph::Download,
-        "app.setLanguage" | "app.options" | "ce.setup" => Glyph::Form,
+        "app.setLanguage" | "app.options" | "ce.setup" | "offer.setup" => Glyph::Form,
         "database.glasses" | "database.glassThermal" => Glyph::Glass,
         "database.profiles" | "database.series" | "database.profileThermal" => Glyph::Bars,
         _ if id.starts_with("database.") => Glyph::Database,
