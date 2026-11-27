@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ah: kit rows on the outer box) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ai: kit rows on the sash's size) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -66,7 +66,7 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 53% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, the profiles they cut to length (drive rods, tracks, copied in from a range's common series), their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in) and its optional add-on kits (an item ticks them), door kits, colour prices per kg and the hardware makers' one-sash selection tables (`.roto`, `.gu`, as hardware sets an item takes by hand) import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks); kit pieces on the handle's height are cut on the item's handle height (the archives store none; the incumbent asks for it, FrameCraft takes it in Properties and warns without one), and rows on the outer box (`LBOX`, `HBOX`) on the window's outer size; the makers' two-sash tables, rows on other conditions and formulas of other variables (`AE`, `O1`, `SX`) do not import |
+| Supplier data | 20% | 53% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, the profiles they cut to length (drive rods, tracks, copied in from a range's common series), their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in) and its optional add-on kits (an item ticks them), door kits, colour prices per kg and the hardware makers' one-sash selection tables (`.roto`, `.gu`, as hardware sets an item takes by hand) import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks); kit pieces on the handle's height are cut on the item's handle height (the archives store none; the incumbent asks for it, FrameCraft takes it in Properties and warns without one), rows on the outer box (`LBOX`, `HBOX`) on the window's outer size, and rows on the sash's size (`H+AE+AE`, `O1+AE+AE`) on the outer size of the sash the kit is fitted to; the makers' two-sash tables, gaskets measured on the sash, rows on other conditions and formulas of other variables (`AE` once, `O2`…, `SX`) do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
@@ -121,6 +121,12 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.ai, kit rows on the sash's size: kit formulas with `AE` twice for each side
+  (`H+AE+AE`, `O1+AE+AE`, halved, with an offset or the handle's height) are read on the outer
+  size of the sash the kit is fitted to; 5,135 more profile pieces and 24,307 pieces over the 90
+  archives, 3 more profiles copied, 365 more kits and 2 more optional kits, no item lost. A kit of
+  a sash's rods alone is no window's kit. Supplier data stays 53%, ready ~34%; gap 1 2–5 h, alpha
+  6–13 h, total 276–551 h.
 - 2026-11-27: M1.ah, kit rows on the outer box: kit formulas with `LBOX` or `HBOX` are read on
   the window's outer size, as `L` and `H` are; 8,496 more profile pieces, 1,103 gaskets and
   1,465 pieces over the 90 archives, 41 more profiles copied, 710 more kits and 44 more

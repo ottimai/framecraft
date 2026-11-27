@@ -106,9 +106,9 @@ groups with 4896 kits (Domal 286 groups, Metra 406, Ponzio 168, Aluk 26); sample
 read against their names (Domal's `DSLC160` handles and RC2 kits, Metra's locks and
 three- or four-sided gaskets shared through `.KPS`). Still missing: the
 0/1 flag in a row's 37th field (meaning unknown), the
-kit rows left out (other conditions, and formulas with other variables: `AE` (most likely
-the sash's overlap), the sashes' widths `O1`…`On`, `SX`; a piece as long as the first sash's width,
-code `101`), gaskets and sizes measured on the
+kit rows left out (other conditions, and formulas with other variables: `AE` other than once on
+each side, the other sashes' widths `O2`…`On`, `SX`; a piece as long as the first sash's width,
+code `101`), gaskets measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,
 where the incumbent measures it at the hardware groove by default), the hardware makers'
 two-sash tables (below), a form for sized and grouped kit items in the Database window (they are
@@ -239,8 +239,44 @@ Checked with the CLI:
   two-sash kit F2A cuts 556 and 489 mm (`LBOX/2`, offsets −44 and −111). Before, neither kit was
   offered.
 
-Still read as unknown, so the row is left out: `AE`, `O1`…`On` (the sashes' widths), `SX`, `HSX`,
-`AM`, and the other standard variables.
+Rows on the sash. A kit formula may name the sash's size: the opening's height or width, or
+the first sash's width `O1`, with `AE` added once for each side, `H+AE+AE`, `L+AE+AE`,
+`O1+AE+AE`, halved, with an offset or less the handle's height (`H+AE+AE-HND`). Few cuts are
+measured so (Metra's NC6374 sliding rod, `(O1+AE+AE)/2` 1,245 rows), but most size conditions
+are: 12,773 rows on `H+AE+AE` and 15,912 on `O1+AE+AE`, Metra's track sets and scissor stays by
+the sash's width among them. The manual lists `AE` as the AE value of one of the opening's
+profiles and `O1`… as the casement sashes' widths (FP PRO USO 9.5, §6.6). Added on both sides
+of the opening it is the profiles' overlap, and the formula is the outer size of the sash the
+kit is fitted to: what FrameCraft measures for each sash (`KitDim::SASH`, `SASH_HEIGHT`). These
+rows are now read when `AE` comes twice for each side the formula names. A kit on the frame or a
+fixed light reads the first sash's size, as the rows by the sash's width already did. Over the
+90 public archives 5,135 more profile pieces (2,109 of them on the handle's height too) and
+24,307 more piece items import, 3 more profiles are copied in, 365 more kits are kept and 2
+more optional kits are offered. Diffed against the M1.ah library, no kit item is lost.
+
+One of the kits now kept holds only a sash's transmission rods (Ponzio's `PSCUDO 1A - ASTE`,
+*aste di trasmissione*, rods picked by `O1+AE+AE-200`). By its shorter name it took PSCUDO's
+casement from the window's own kit `PSCUDO 1ANTA PERSIANA` in 16 archives. A kit named for its
+rods (`ASTE`) is now that part's, as a handle's or lock's kit is, and no window's; a window's kit
+with a lever rod says `ASTA` (`AL-WOOD A-B 2 A ASTA A LEVA`).
+
+Checked with the CLI:
+- Metra WIZARD UPG GIU19 (clienti, Italian), NC65STH casement left at 1400 × 1600 mm with its
+  optional kit SK01-MHA-01 and the handle at 1050 mm: the sash is 1220 × 1420 mm, and NC6374 is
+  cut to 650 (`(H+AE+AE)/2`, −60), 199.5 (`H+AE+AE-HND`, −170.5), 983 (`HND`, −67), 593
+  (`O1+AE+AE`, −627) and 1012.5 mm (−207.5, for sash widths up to 1280), as the kit's rows read
+  by hand. The track set MA7102 and the scissor stay MA7127 (1081–1280 mm) are taken. Against
+  the M1.ah library only the 983 mm piece is cut, and no track set or stay is taken.
+- At 700 mm wide the sash is 520 mm: the narrow MA7100 and MA7126 are taken, the −627 piece
+  comes out negative and is dropped, and the archive's own marker `_ERRORELMIN` (*L inferiore
+  ai limiti minimi*) shows on the accessory list, as the supplier flags a sash too narrow.
+
+Still read as unknown, so the row is left out: `AE` once (Ponzio's rods measured from the sash's
+edge, `HND+AE-125`, `H-HND+AE-150`; Metra's `H+AE`), `O2`…`On` (the other sashes' widths), `O1`
+alone, `AE` with the outer box, doubled signs (`H++AE+AE`), `SX`, `HSX`, `AM`, and the other
+standard variables. Gaskets measured on the sash (`L+AE+AE`, `O1+AE+AE` with an offset, about
+84 rows) are left out too: a gasket's length is still measured on the window. A two-sash kit's
+row on `L+AE+AE` reads the first sash's width, which may not be what its archive means.
 
 ### 2. Comparison with the manuals
 

@@ -436,6 +436,8 @@ fn a_gasket_formula_is_read_only_when_it_adds_width_and_height() {
         "50",
         "(H/61)*L",
         "H+AE-238",
+        "L+AE+AE",
+        "2*O1+4*AE+2*H",
         "2*L-H",
         "L+",
         "+H",
@@ -487,9 +489,6 @@ fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
     assert_eq!(formula("4*H+4*LBOX"), d(4.0, 4.0, 0.0));
     for junk in [
         "",
-        "H+AE+AE",
-        "O1+AE+AE",
-        "H+AE-HND-125",
         "HMAM-180",
         "HNDX",
         "HMAN2",
@@ -502,7 +501,6 @@ fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
         "BOX",
         "LBOX*HBOX",
         "H/HBOX",
-        "LBOX+AE",
         "SX+HSX+HSX",
         "L1",
         "L*H",
@@ -523,6 +521,52 @@ fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
         "((((((((((L))))))))))",
         "é*L",
         &"L+".repeat(40),
+    ] {
+        assert_eq!(formula(junk), None, "{junk:?}");
+    }
+}
+
+/// A formula on the sash's size: the opening's, or the first sash's share of it (`O1`), and the
+/// profiles' overlap `AE` once on each side, so twice for each side the formula names.
+#[test]
+fn a_size_formula_on_the_sash_is_read_when_it_names_the_overlap_on_both_sides() {
+    use super::kits::formula;
+    use framecraft_catalog::KitDim;
+    let d = |width: f64, height: f64, mm: f64| Some(KitDim { width, height, mm, ..KitDim::default() });
+    let on = |sash: f64, sash_height: f64, handle: f64, mm: f64| Some(KitDim { sash, sash_height, handle, mm, ..KitDim::default() });
+    assert_eq!(formula("H+AE+AE"), on(0.0, 1.0, 0.0, 0.0));
+    assert_eq!(formula("o1 + ae + ae"), on(1.0, 0.0, 0.0, 0.0));
+    assert_eq!(formula("(O1+AE+AE)/2"), on(0.5, 0.0, 0.0, 0.0));
+    assert_eq!(formula("(L+AE+AE)/2-110"), on(0.5, 0.0, 0.0, -110.0));
+    assert_eq!(formula("H+AE+AE-HND-238"), on(0.0, 1.0, -1.0, -238.0));
+    assert_eq!(formula("(H+AE+AE)-(HND*0.6)"), on(0.0, 1.0, -0.6, 0.0));
+    assert_eq!(formula("((H+AE+AE)/3)*2"), on(0.0, 2.0 / 3.0, 0.0, 0.0));
+    assert_eq!(formula("H+2AE"), on(0.0, 1.0, 0.0, 0.0));
+    assert_eq!(formula("P+8*AE"), on(2.0, 2.0, 0.0, 0.0));
+    assert_eq!(formula("O1+AE+AE+H+AE+AE"), on(1.0, 1.0, 0.0, 0.0));
+    assert_eq!(formula("H+AE+AE+HBOX-HBOX"), on(0.0, 1.0, 0.0, 0.0));
+    assert_eq!(formula("AE-AE+L"), d(1.0, 0.0, 0.0));
+    for junk in [
+        "H+AE",
+        "AE-30",
+        "AE+AE",
+        "HND+AE-125",
+        "H+AE-HND-125",
+        "H-HND+AE-150",
+        "L+H+AE+AE",
+        "H-AE-AE",
+        "O1",
+        "O1/2",
+        "O1+40",
+        "O2+AE+AE",
+        "O11+AE+AE",
+        "AE1",
+        "AEX+H",
+        "H*AE",
+        "AE/2+H",
+        "LBOX+AE+AE",
+        "H++AE+AE",
+        "LBOX+AE",
     ] {
         assert_eq!(formula(junk), None, "{junk:?}");
     }
@@ -792,6 +836,59 @@ fn kit_rows_on_the_outer_box_are_imported() {
 }
 
 #[test]
+fn kit_rows_on_the_sash_are_imported() {
+    use framecraft_catalog::{KitDim, KitRange};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let k = "S70 1AR";
+    let kits = [
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "O1+AE+AE"), (16, "-907")]),
+        sized_row(k, 10, "R10", "2", &[(12, "5"), (13, "(O1+AE+AE)/2"), (16, "-154")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, " H+AE+AE-HND"), (16, "-170.5")]),
+        sized_row(k, 1, "H5", "1", &[(23, "5"), (15, "H+AE+AE"), (26, "1200.1"), (27, "6000")]),
+        sized_row(k, 1, "H5", "1", &[(23, "5"), (15, "(L+AE+AE)/2-110"), (26, "0"), (27, "800")]),
+        // Left out: the sash's overlap once, another sash's width, the first sash's share alone,
+        // the box with the overlap, and a gasket measured on the sash.
+        sized_row(k, 1, "H5", "1", &[(23, "5"), (15, "HND+AE-125"), (26, "0"), (27, "800")]),
+        sized_row(k, 1, "H5", "1", &[(23, "5"), (15, "O2+AE+AE"), (26, "0"), (27, "800")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "O1-30")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "LBOX+AE+AE")]),
+        sized_row(k, 4, "G7", "1", &[(12, "5"), (13, "L+AE+AE")]),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("S70", "S70", "R10", section(10.0, 4.0, &["DESC:Astina"])),
+        t(
+            "fit",
+            "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;",
+        ),
+        t("kit", &kits),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    // An item's accessory, count, cut and conditions.
+    type Item<'a> = (&'a str, f64, Option<KitDim>, &'a [KitRange]);
+    let items: Vec<Item> =
+        cat.kits.iter().find(|x| x.code == k).unwrap().items.iter().map(|i| (i.accessory.as_str(), i.qty, i.cut, i.when.as_slice())).collect();
+    let on = |sash: f64, sash_height: f64, handle: f64, mm: f64| KitDim { sash, sash_height, handle, mm, ..KitDim::default() };
+    let tall = [KitRange { of: KitDim::SASH_HEIGHT, min: 1200.1, max: 6000.0 }];
+    let narrow = [KitRange { of: on(0.5, 0.0, 0.0, -110.0), min: 0.0, max: 800.0 }];
+    assert_eq!(
+        items,
+        [
+            ("H5", 1.0, None, &tall[..]),
+            ("H5", 1.0, None, &narrow[..]),
+            ("R10", 1.0, Some(on(1.0, 0.0, 0.0, -907.0)), &[][..]),
+            ("R10", 2.0, Some(on(0.5, 0.0, 0.0, -154.0)), &[][..]),
+            ("R10", 1.0, Some(on(0.0, 1.0, -1.0, -170.5)), &[][..]),
+        ]
+    );
+    let r = &import.report.tables;
+    assert_eq!((r.kit_profile_items, r.kit_items_sized, r.kit_handle_items, r.kit_rows_left_out), (3, 2, 1, 5));
+    cat.validate().unwrap();
+}
+
+#[test]
 fn junk_in_kit_sizes_never_panics_and_validates() {
     let junk = [
         "",
@@ -1026,6 +1123,9 @@ fn kit_rules_skip_sliding_error_and_other_series_kits() {
         kit_row("S70 C 1A 1B", 1, "H5", "1", "", desc("Copertura drenaggio in alluminio")),
         kit_row("S70_X BINARIO 1A", 1, "H5", "1", "", desc("Profilo in acciaio")),
         kit_row("S70 MARTELLINA 1A", 1, "H5", "1", "", desc("Martellina interna")),
+        // The transmission rods' kit alone, which as long a name and first by its letters would
+        // take the casement's place.
+        kit_row("S70 1A - ASTE", 1, "H5", "1", "", desc("Aste di trasmissione persiana 1 Anta")),
         kit_row("S70 A-R 1 A", 1, "H5", "1", "", desc("Kit base per 1 anta ribalta")),
         kit_row("S70 1ANTA FIN", 1, "H5", "1", "", desc("1 anta a battente")),
         kit_row("S70 1ANTA PORTA", 1, "H5", "1", "", desc("Porta alzante")),

@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~6–13 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ah: kit rows on the outer box) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ai: kit rows on the sash's size) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -75,12 +75,22 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: the kit rows still left out (formulas of the sash's overlap and the sash widths, `AE`, `O1`, `SX`; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
+1. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ai: kit rows on the sash's size. A kit formula on the sash's size
+  (`H+AE+AE`, `O1+AE+AE`, `(O1+AE+AE)/2`, `H+AE+AE-HND`: the opening or the first sash's width
+  with the profiles' overlap `AE` on both sides) was left out, which dropped most of Metra's and
+  Ponzio's size conditions. The rows are now read on the outer size of the sash the kit is fitted
+  to. Over the 90 public archives 5,135 more profile pieces and 24,307 more pieces import, 365
+  more kits are kept and 2 more optional kits are offered; no kit item is lost. A kit of the
+  transmission rods alone (`PSCUDO 1A - ASTE`), kept now, is no window's kit, so no rule changes.
+  Metra's NC65STH sliding rods cut to 650, 199.5, 593 and 1012.5 mm on a 1220 × 1420 mm sash, read
+  by hand against the kit's rows, and its track set and stay are picked by the sash's width. Gap 1
+  2–5 h, alpha 6–13 h, total 276–551 h.
 - **2026-11-27** · M1.ah: kit rows on the outer box. A kit formula on the outer box's width and
   height (`LBOX`, `HBOX`: Domal's tracks and drips `LBOX-98`, Alumil's frame gaskets
   `2*LBOX+4*HBOX`) was left out. The manual defines the box as the window's outer size, which

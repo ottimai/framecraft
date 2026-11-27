@@ -512,6 +512,34 @@ fn a_kit_item_on_the_window_size_counts_only_on_its_sizes() {
     assert_eq!(["X-TALL", "X-LOW", "X-EVERY"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0]);
 }
 
+/// A kit's pieces cut on the sash's size (the incumbent's `O1+AE+AE`, `H+AE+AE`: the opening, or
+/// the first sash's share of it, with the profiles' overlap on both sides): the outer size of the
+/// sash the kit is fitted to.
+#[test]
+fn kit_pieces_on_the_sash_are_cut_to_its_outer_size() {
+    use framecraft_catalog::{KitDim, KitItem, Qty};
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = Qty::Each { n: 1.0 };
+    let on = |sash: f64, sash_height: f64, handle: f64, mm: f64| KitDim { sash, sash_height, handle, mm, ..KitDim::default() };
+    c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.extend([
+        KitItem::pieces("D70-350", 1.0, on(1.0, 0.0, 0.0, -307.0)),
+        KitItem::pieces("D70-350", 2.0, on(0.0, 0.5, 0.0, -58.0)),
+        KitItem::pieces("D70-350", 1.0, on(0.0, 1.0, -1.0, -170.5)),
+    ]);
+    c.validate().unwrap();
+    let mut job = two_light_job(1);
+    job.positions[0].handle = 1000.0;
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut got: Vec<(f64, u64)> = b.cuts.iter().filter(|l| l.profile == "D70-350").map(|l| (l.length, l.qty)).collect();
+    got.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The casement is 526 × 1316 mm (hand_checked_members_and_lights): 526 - 307, 1316 - 1000 -
+    // 170.5 and two of 1316 / 2 - 58, not the window's 1200 × 1400.
+    assert_eq!(got, [(145.5, 1), (219.0, 1), (600.0, 2)]);
+}
+
 #[test]
 fn a_kit_takes_the_picked_items_of_its_choice_groups() {
     use framecraft_catalog::{Accessory, KitChoice, KitItem, Pick, Qty, Unit};

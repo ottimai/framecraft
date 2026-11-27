@@ -46,16 +46,21 @@
 //! A size formula is a sum or difference of numbers and of `L`, `H` and `P` (the perimeter),
 //!   each times or divided by a number, with brackets (`L/2+45`, `(4*L)+130`, `H-300`). It may
 //!   name the handle's height (`HND`, `HMAN`) and the outer box's width and height (`LBOX`,
-//!   `HBOX`, the window's outer size: a sliding frame's track is `LBOX-98`). The
-//!   whole distances are rounded down: suppliers write a row's distance as `2*L+4*H+2000` over
-//!   2000 mm to round it up, which only makes sense on that reading. A sash's width is its outer
-//!   width (the incumbent measures it at the hardware groove by default).
+//!   `HBOX`, the window's outer size: a sliding frame's track is `LBOX-98`). It may name the
+//!   size of the sash the kit is fitted to, as the opening's size and the first sash's share of
+//!   it (`O1`) with the profiles' overlap `AE` on both sides (`H+AE+AE` its height, `L+AE+AE` and
+//!   `O1+AE+AE` its width, `(O1+AE+AE)/2-154` a drive rod, `H+AE+AE-HND` the rod above the
+//!   handle). The whole distances are rounded down: suppliers write a row's distance as
+//!   `2*L+4*H+2000` over 2000 mm to round it up, which only makes sense on that reading. A
+//!   sash's width is its outer width (the incumbent measures it at the hardware groove by
+//!   default).
 //!
 //! Rows on other conditions (a sash's weight or another sash's width, which profiles or tracks a
-//! sliding window has, other formula variables such as the sash's overlap `AE` and the sashes'
-//! widths `O1`…, a range with no size), a distance with no size, an offset on a piece accessory, gaskets measured some other
-//! way and profiles cut to a formula that isn't read are counted and left out, and a kit with
-//! none of its rows taken is not kept. Rows with no
+//! sliding window has, other formula variables such as the other sashes' widths `O2`…, `AE`
+//! other than twice for each side, `SX`, a range with no size), a distance with no size, an
+//! offset on a piece accessory, gaskets measured some other way (on the sash) and profiles cut
+//! to a formula that isn't read are counted and left out, and a kit with none of its rows taken
+//! is not kept. Rows with no
 //! condition and no distance add up by accessory; the others each stay an item of their own.
 //!
 //! A row may be one of a kit's choice group's alternatives (the incumbent's optional kits and
@@ -74,7 +79,8 @@
 //! window's (`PF`) are not taken. Nor is a sliding window's kit, by its name (`SCORREVOLE`, `ALZ`,
 //! `BINARIO`, a count of tracks such as `1B`) or by its description (`… scorrevole …`, `alzante`,
 //! `1 binario`), a kit that handles a sash's sizing errors
-//! (`ERRORI`), a handle's kit (`MARTELLINA 1A IN`), or a kit named after another series whose code
+//! (`ERRORI`), a handle's kit (`MARTELLINA 1A IN`), a sash's transmission rods' (`PSCUDO 1A -
+//! ASTE`), or a kit named after another series whose code
 //! starts with this one's (`DSLIDE_PA80 1 ANTA` is not series `DSLIDE`'s). A kit named like a
 //! casement's but described as a door's (`Porta 1 anta…`) is the door's, and one described as a
 //! tilt-turn's (`1 anta ribalta`) is neither. `1AB` is a side-hung sash (*1 anta battente*).
@@ -543,11 +549,20 @@ fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
 
 /// The width and height factors of a length formula that adds `L` and `H` (or `LBOX` and
 /// `HBOX`), each times a number (`2*L+3*H`, `2H+L`, ` h`, `2*LBOX+4*HBOX`); `None` for any other
-/// formula (one on the handle's height).
+/// formula (one on the handle's height or on the sash, `L+AE+AE`).
 pub(super) fn linear(formula: &str) -> Option<(f64, f64)> {
     let d = self::formula(formula)?;
     let (w, h) = (d.width, d.height);
-    (d.mm == 0.0 && d.handle == 0.0 && w >= 0.0 && h >= 0.0 && (w > 0.0 || h > 0.0) && w <= MAX_KIT_FACTOR && h <= MAX_KIT_FACTOR).then_some((w, h))
+    (d.mm == 0.0
+        && d.handle == 0.0
+        && d.sash == 0.0
+        && d.sash_height == 0.0
+        && w >= 0.0
+        && h >= 0.0
+        && (w > 0.0 || h > 0.0)
+        && w <= MAX_KIT_FACTOR
+        && h <= MAX_KIT_FACTOR)
+        .then_some((w, h))
 }
 
 /// The longest formula read, and the deepest brackets.
@@ -555,26 +570,97 @@ const MAX_FORMULA: usize = 64;
 const MAX_DEPTH: usize = 8;
 
 /// A size formula: sums and differences of numbers and of `L` (the width), `H` (the height), `P`
-/// (the perimeter), `LBOX` and `HBOX` (the outer box's width and height) and the handle's height,
-/// each times or divided by numbers, with brackets; either case, spaces allowed, a decimal point
-/// or comma, `2H` for `2*H` (`L/2+45`, `(4*L)+130`, `2*L+5*H+2000`, `LBOX-98`, `H-HMAN-215`).
-/// The handle's height is a variable the incumbent asks for when a window goes into a job, named
-/// `HND` by its manual and `HMAN` by some archives. `None` for any other formula (another
-/// variable: `AE`, `O1`, `SX`), one that multiplies two sizes or divides by one or by zero, and
-/// one with a factor or constant out of bounds.
+/// (the perimeter), `LBOX` and `HBOX` (the outer box's width and height), `O1` (the first sash's
+/// width), `AE` (the profiles' overlap) and the handle's height, each times or divided by numbers,
+/// with brackets; either case, spaces allowed, a decimal point or comma, `2H` for `2*H`
+/// (`L/2+45`, `(4*L)+130`, `2*L+5*H+2000`, `LBOX-98`, `H-HMAN-215`, `(O1+AE+AE)/2`). The handle's
+/// height is a variable the incumbent asks for when a window goes into a job, named `HND` by its
+/// manual and `HMAN` by some archives. A formula with `AE` or `O1` is on the sash the kit is
+/// fitted to (`Terms::dim`). `None` for any other formula (another variable: `O2`, `SX`), one
+/// that multiplies two sizes or divides by one or by zero, and one with a factor or constant out
+/// of bounds.
 pub(super) fn formula(text: &str) -> Option<KitDim> {
     let t: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_uppercase).collect();
     if t.is_empty() || t.len() > MAX_FORMULA {
         return None;
     }
     let mut p = Parser { t: &t, at: 0 };
-    let d = p.sum(0)?;
-    let ok = p.at == t.len()
-        && [d.width, d.height, d.handle].iter().all(|v| v.abs() <= MAX_KIT_FACTOR)
-        && d.mm.abs() <= MAX_KIT_SIZE
-        && [d.width, d.height, d.handle, d.mm].iter().all(|v| v.is_finite());
+    let d = p.sum(0)?.dim()?;
+    let factors = [d.width, d.height, d.sash, d.sash_height, d.handle];
+    let ok = p.at == t.len() && factors.iter().all(|v| v.is_finite() && v.abs() <= MAX_KIT_FACTOR) && d.mm.is_finite() && d.mm.abs() <= MAX_KIT_SIZE;
     // `+ 0.0` turns a -0 into 0.
-    ok.then_some(KitDim { width: d.width + 0.0, height: d.height + 0.0, handle: d.handle + 0.0, mm: d.mm + 0.0, ..KitDim::default() })
+    ok.then_some(KitDim {
+        width: d.width + 0.0,
+        height: d.height + 0.0,
+        sash: d.sash + 0.0,
+        sash_height: d.sash_height + 0.0,
+        handle: d.handle + 0.0,
+        mm: d.mm + 0.0,
+    })
+}
+
+/// A formula's terms as read, before they are told apart: the opening's width `L` and height `H`,
+/// the outer box's `LBOX` and `HBOX`, the first sash's width `O1`, the profiles' `AE`, the
+/// handle's height and millimetres.
+#[derive(Debug, Clone, Copy, Default)]
+struct Terms {
+    l: f64,
+    h: f64,
+    lbox: f64,
+    hbox: f64,
+    o1: f64,
+    ae: f64,
+    handle: f64,
+    mm: f64,
+}
+
+impl Terms {
+    const fn mm(mm: f64) -> Terms {
+        Terms { l: 0.0, h: 0.0, lbox: 0.0, hbox: 0.0, o1: 0.0, ae: 0.0, handle: 0.0, mm }
+    }
+
+    fn all(&self) -> [f64; 8] {
+        [self.l, self.h, self.lbox, self.hbox, self.o1, self.ae, self.handle, self.mm]
+    }
+
+    fn constant(&self) -> bool {
+        self.all().iter().take(7).all(|v| *v == 0.0)
+    }
+
+    fn finite(&self) -> bool {
+        self.all().iter().all(|v| v.is_finite())
+    }
+
+    fn times(self, k: f64) -> Terms {
+        let [l, h, lbox, hbox, o1, ae, handle, mm] = self.all().map(|v| v * k);
+        Terms { l, h, lbox, hbox, o1, ae, handle, mm }
+    }
+
+    fn plus(&self, k: f64, e: &Terms) -> Terms {
+        let (a, b) = (self.all(), e.all());
+        let [l, h, lbox, hbox, o1, ae, handle, mm] = std::array::from_fn(|i| a.get(i).copied().unwrap_or(0.0) + k * b.get(i).copied().unwrap_or(0.0));
+        Terms { l, h, lbox, hbox, o1, ae, handle, mm }
+    }
+
+    /// The size the terms name. `AE` is a value of the opening's profiles, and the archives add
+    /// it on both sides of the opening to give a sash's size: `H+AE+AE` is the sash's height,
+    /// `L+AE+AE` and `O1+AE+AE` its width (`O1` the first sash's share of the opening). Such a
+    /// formula is read on the sash a kit is fitted to, when it holds `AE` twice for each side it
+    /// names; with the box, with `AE` another number of times or with `O1` alone it isn't. A
+    /// formula without them is on the window's width and height, as the box is.
+    fn dim(&self) -> Option<KitDim> {
+        if self.ae == 0.0 && self.o1 == 0.0 {
+            return Some(KitDim { width: self.l + self.lbox, height: self.h + self.hbox, handle: self.handle, mm: self.mm, ..KitDim::default() });
+        }
+        let sides = self.l + self.h + self.o1;
+        (self.lbox == 0.0 && self.hbox == 0.0 && self.ae == 2.0 * sides).then_some(KitDim {
+            sash: self.l + self.o1,
+            sash_height: self.h,
+            handle: self.handle,
+            mm: self.mm,
+            ..KitDim::default()
+        })
+    }
 }
 
 struct Parser<'a> {
@@ -587,49 +673,43 @@ impl Parser<'_> {
         self.t.get(self.at).copied()
     }
 
-    fn sum(&mut self, depth: usize) -> Option<KitDim> {
+    fn sum(&mut self, depth: usize) -> Option<Terms> {
         let mut d = self.product(depth)?;
         while let Some(op @ ('+' | '-')) = self.peek() {
             self.at += 1;
             let k = if op == '+' { 1.0 } else { -1.0 };
             let e = self.product(depth)?;
-            d = KitDim {
-                width: d.width + k * e.width,
-                height: d.height + k * e.height,
-                handle: d.handle + k * e.handle,
-                mm: d.mm + k * e.mm,
-                ..KitDim::default()
-            };
+            d = d.plus(k, &e);
         }
         Some(d)
     }
 
-    fn product(&mut self, depth: usize) -> Option<KitDim> {
+    fn product(&mut self, depth: usize) -> Option<Terms> {
         let mut d = self.factor(depth)?;
         while let Some(op @ ('*' | '/')) = self.peek() {
             self.at += 1;
             let e = self.factor(depth)?;
             d = if op == '/' {
                 // Only by a number, not zero.
-                if !constant(&e) || e.mm == 0.0 {
+                if !e.constant() || e.mm == 0.0 {
                     return None;
                 }
-                scale(&d, 1.0 / e.mm)
-            } else if constant(&e) {
-                scale(&d, e.mm)
-            } else if constant(&d) {
-                scale(&e, d.mm)
+                d.times(1.0 / e.mm)
+            } else if e.constant() {
+                d.times(e.mm)
+            } else if d.constant() {
+                e.times(d.mm)
             } else {
                 return None;
             };
-            if ![d.width, d.height, d.handle, d.mm].iter().all(|v| v.is_finite()) {
+            if !d.finite() {
                 return None;
             }
         }
         Some(d)
     }
 
-    fn factor(&mut self, depth: usize) -> Option<KitDim> {
+    fn factor(&mut self, depth: usize) -> Option<Terms> {
         match self.peek()? {
             '(' if depth < MAX_DEPTH => {
                 self.at += 1;
@@ -646,8 +726,8 @@ impl Parser<'_> {
                 let n = super::tables::num(&n).filter(|v| *v <= MAX_KIT_SIZE)?;
                 // `2H`: a number right before a size multiplies it.
                 match self.peek() {
-                    Some('L' | 'H' | 'P') => Some(scale(&self.variable()?, n)),
-                    _ => Some(KitDim { mm: n, ..KitDim::default() }),
+                    Some('L' | 'H' | 'P' | 'O' | 'A') => Some(self.variable()?.times(n)),
+                    _ => Some(Terms::mm(n)),
                 }
             }
             _ => self.variable(),
@@ -656,29 +736,27 @@ impl Parser<'_> {
 
     /// A variable's whole name, then what it is: `LBOX`, `H1` and `HMAN2` are names of their own.
     /// `LBOX` and `HBOX` are the width and height of the incumbent's outer box, the window's
-    /// outer size: what a kit's sizes hold, and what `L` and `H` stand in for.
-    fn variable(&mut self) -> Option<KitDim> {
+    /// outer size: what a kit's sizes hold, and what `L` and `H` stand in for. `AE` is "the AE
+    /// value of one of the opening's profiles" (FP PRO USO 9.5, §6.6).
+    fn variable(&mut self) -> Option<Terms> {
         let from = self.at;
         while self.peek().is_some_and(|c| c.is_alphanumeric() || c == '_') {
             self.at += 1;
         }
         let name: String = self.t.get(from..self.at)?.iter().collect();
+        let none = Terms::default();
         match name.as_str() {
-            "L" | "LBOX" => Some(KitDim::WIDTH),
-            "H" | "HBOX" => Some(KitDim::HEIGHT),
-            "P" => Some(KitDim { width: 2.0, height: 2.0, ..KitDim::default() }),
-            "HND" | "HMAN" => Some(KitDim::HANDLE),
+            "L" => Some(Terms { l: 1.0, ..none }),
+            "H" => Some(Terms { h: 1.0, ..none }),
+            "P" => Some(Terms { l: 2.0, h: 2.0, ..none }),
+            "LBOX" => Some(Terms { lbox: 1.0, ..none }),
+            "HBOX" => Some(Terms { hbox: 1.0, ..none }),
+            "O1" => Some(Terms { o1: 1.0, ..none }),
+            "AE" => Some(Terms { ae: 1.0, ..none }),
+            "HND" | "HMAN" => Some(Terms { handle: 1.0, ..none }),
             _ => None,
         }
     }
-}
-
-fn constant(d: &KitDim) -> bool {
-    d.width == 0.0 && d.height == 0.0 && d.handle == 0.0
-}
-
-fn scale(d: &KitDim, k: f64) -> KitDim {
-    KitDim { width: d.width * k, height: d.height * k, handle: d.handle * k, mm: d.mm * k, ..KitDim::default() }
 }
 
 /// The words of a kit name, upper case, split at spaces, underscores and hyphens.
@@ -748,9 +826,11 @@ fn named_after(kit: &str, code: &str, codes: &[String]) -> Option<(Vec<String>, 
 fn window(words: &[String]) -> Option<(Applies, u8)> {
     let has = |w: &str| words.iter().any(|x| x == w);
     // A kit that only handles a sash's sizing errors carries no hardware for it, and one named
-    // for a handle or lock first (`MARTELLINA 1A IN`, `SERRATURA 1 ANTA`) is that part's.
+    // for a handle or lock first (`MARTELLINA 1A IN`, `SERRATURA 1 ANTA`) is that part's. So is
+    // one of the transmission rods alone (`PSCUDO 1A - ASTE`, *aste di trasmissione*, beside the
+    // window's own `PSCUDO 1ANTA PERSIANA`); a window's kit with a lever rod says `ASTA`.
     let handle = words.first().is_some_and(|w| ["MARTELL", "MANIGLI", "CREMONES", "POMELL", "SERRATUR"].iter().any(|h| w.starts_with(h)));
-    if has("ERRORI") || has("ERRORE") || handle {
+    if has("ERRORI") || has("ERRORE") || has("ASTE") || handle {
         return None;
     }
     let pair = |a: &str, b: &str| words.windows(2).any(|p| matches!(p, [x, y] if x == a && y == b));
