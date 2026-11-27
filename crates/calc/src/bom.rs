@@ -993,7 +993,11 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     // profile's are.
     let sill = if style.has_threshold(&layout) { (series.threshold_profile()?, Role::Threshold) } else { (frame, Role::Frame) };
     let fsides = sides_of(series, &style.frame, "frame", |side| if side == Side::Bottom { sill } else { (frame, Role::Frame) }, &mut warnings);
-    let frame_face = faces_of(&fsides);
+    // The window is measured where each side's wing starts (a Z frame's, lapping the wall; most
+    // frames have none): the frame is cut round the window grown by the wings, and takes its face
+    // less its wing from the window's size.
+    let wing = per_side(&fsides, |p| p.wing);
+    let frame_face = per_side(&fsides, |p| p.face - p.wing);
     let frame_bite = per_side(&fsides, |p| p.glass_bite);
 
     let outer = Rect::new(0.0, 0.0, style.width, style.height);
@@ -1001,7 +1005,8 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         return Err(CalcError::Invalid(format!("{} × {} mm leaves no room inside the {} mm frame", style.width, style.height, frame_face.top)));
     }
     let mut members = Vec::new();
-    ring_of(&mut members, outer, on_side(&fsides, Side::Top).0.joint, fsides, is_rail(&fsides, Role::Threshold), None);
+    let cut = Rect::new(-wing.left, -wing.top, style.width + wing.right, style.height + wing.bottom);
+    ring_of(&mut members, cut, on_side(&fsides, Side::Top).0.joint, fsides, is_rail(&fsides, Role::Threshold), None);
 
     // Mullions and transoms. A divider stops at the inner face of the frame, or at the axis of a
     // divider less half that divider's face. Where two leaves meet there is none.

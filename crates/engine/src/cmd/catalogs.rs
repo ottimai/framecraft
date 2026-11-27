@@ -213,6 +213,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "turned_drawings": report.calc.turned,
         "drawings_from_far_side": report.calc.from_max,
         "faces_from_calc_lines": report.calc.faces,
+        "wings_from_calc_lines": report.calc.wings,
         "node_files": report.calc.node_files,
         "frame_sash_nodes": report.calc.joints,
         "overlaps_from_nodes": report.calc.overlaps,

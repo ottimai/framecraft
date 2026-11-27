@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ar: per-piece profiles) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.as: frame wings) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,11 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.as, frame wings: a frame or threshold whose drawing's end line lies off its outer
+  edge takes that much wing, and the window is measured there, as FP Pro measures it; the frame is
+  cut round the window grown by its wings. Against FP Pro's glass sizes in 169 public styles, 58
+  match with each piece defined as drawn (11 before) and 44 with the defaults (37); 9 styles
+  further off, each wrong before.
 - 2026-11-27: M1.ar, per-piece profiles: `style.defineProfiles` (the incumbent's Define profiles)
   picks each side's profile for the frame and each sash, and each divider's for a split, from the
   series' profiles. Against FP Pro's glass sizes in 169 public styles with each piece defined as

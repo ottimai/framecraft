@@ -418,6 +418,18 @@ formula and not yet checked against a saved cut. Two leaves take each leaf's one
 hardware set. Import the archives again to
 get the rules (import version 26).
 
+A window is measured at its frame's end line (M1.as): a Z frame's wing lies outside the window's
+size, and the frame is cut that much longer at each end. Over the 20 public archives 2,944 frames
+and thresholds take a wing. Checked against FP Pro's glass sizes in 169 styles, with each piece
+defined as drawn, 58 match and 7 more are within 1 mm; with the series' defaults 44 and 4. Still
+off, and further off than before because the frame's error had hidden theirs: Alexia's 74MAGNUM
+doors (+32 mm wide, +10 high, the leaf or its threshold), Alexia's hidden sash `SCOMPARSA` and
+Edilsider's AL_NAT70 door, and Twin's slide-in glass styles (`VI`: with the CX60203 sash the
+glass comes out 20 mm too big each way). Four of the 149 Z-frame styles checked (two
+Gastaldello, one Schuco, one Twin) are measured at the frame's outer edge in spite of its end
+line, which no rule here tells apart.
+Import the archives again to get the wings (import version 27).
+
 ### 2. Comparison with the manuals
 
 The incumbent can't be observed. It is installed in the dev VM, but without a licence it stops

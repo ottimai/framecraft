@@ -1,5 +1,5 @@
 use framecraft_calc::{Bom, bom};
-use framecraft_catalog::demo70;
+use framecraft_catalog::{Catalog, demo70};
 use framecraft_doc::{CellPath, Dir, Hand, Job, Meeting, NewPosition, Opening, Style};
 use framecraft_geom::MeetingKind;
 use framecraft_geom::{Point, Vec2};
@@ -12,6 +12,10 @@ fn p(s: &str) -> CellPath {
 
 /// 1200 × 1400 Demo 70, a mullion in the middle, the right light a casement hinged on the right.
 fn two_light() -> (Style, Bom) {
+    two_light_in(&demo70().unwrap())
+}
+
+fn two_light_in(cat: &Catalog) -> (Style, Bom) {
     let mut job = Job::new("J1", "demo");
     let new = NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width: 1200.0, height: 1400.0, qty: 1 };
     let id = job.add_position(new).unwrap();
@@ -21,7 +25,7 @@ fn two_light() -> (Style, Bom) {
     })
     .unwrap();
     let pos = job.positions.front().unwrap().clone();
-    let b = bom(&pos, &demo70().unwrap()).unwrap();
+    let b = bom(&pos, cat).unwrap();
     (pos.style, b)
 }
 
@@ -58,6 +62,30 @@ fn two_light_window_is_dimensioned() {
     let br = e.fit.to_view(Point::new(1200.0, 1400.0));
     assert!(tl.x >= 0.0 && tl.y >= 0.0 && br.x <= 800.0 && br.y <= 900.0, "{tl:?} {br:?}");
     assert!(((br.x - tl.x) / (br.y - tl.y) - 1200.0 / 1400.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_z_frames_wings_are_drawn_inside_the_view() {
+    let mut cat = demo70().unwrap();
+    let frame = cat.series[0].profiles.iter_mut().find(|p| p.code == "D70-100").unwrap();
+    (frame.face, frame.wing) = (72.0, 22.0);
+    let (style, b) = two_light_in(&cat);
+    let e = elevation(&style, Some(&b), &View::new(800.0, 900.0)).unwrap();
+    // The frame reaches 22 mm outside the window on every side, and all of it is in the view.
+    for m in &b.members {
+        for q in m.outline.map(|q| e.fit.to_view(q)) {
+            assert!(q.x >= 0.0 && q.y >= 0.0 && q.x <= 800.0 && q.y <= 900.0, "{:?} {q:?}", m.role);
+        }
+    }
+    // The window's size is dimensioned, below and right of the wings.
+    let at = |label: &str| {
+        e.scene.items.iter().find_map(|i| match i {
+            Item::Text { text, at, .. } if text == label => Some(*at),
+            _ => None,
+        })
+    };
+    let corner = e.fit.to_view(Point::new(1222.0, 1422.0));
+    assert!(at("1200").unwrap().y > corner.y && at("1400").unwrap().x > corner.x);
 }
 
 #[test]
