@@ -405,6 +405,29 @@ fn unknown_catalog_items_are_errors() {
 }
 
 #[test]
+fn a_series_without_a_sash_or_mullion_still_cuts_its_fixed_windows() {
+    // Fixed glazing series have no sash, and some no mullion: their fixed windows calculate.
+    let mut c = cat();
+    let d = &mut c.series[0].defaults;
+    (d.sash, d.mullion, d.transom) = (String::new(), String::new(), String::new());
+    c.validate().unwrap();
+    let mut job = Job::new("J", "demo");
+    let fixed = job.add_position(window(1200.0, 1400.0, 1)).unwrap();
+    let b = bom(job.position(fixed).unwrap(), &c).unwrap();
+    let mut frame: Vec<f64> = b.members.iter().filter(|m| m.role == Role::Frame).map(|m| m.length).collect();
+    frame.sort_by(f64::total_cmp);
+    assert_eq!(frame, [1200.0, 1200.0, 1400.0, 1400.0]);
+    assert!(b.members.iter().all(|m| matches!(m.role, Role::Frame | Role::Bead)), "{:?}", b.members);
+    // What a window does take and the series lacks is an error naming it.
+    let err = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap_err().to_string();
+    assert!(err.contains("no default mullion profile"), "{err}");
+    let casement = job.add_position(window(1200.0, 1400.0, 1)).unwrap();
+    job.update_position(casement, |pos| pos.style.set_opening(&CellPath::root(), Opening::Casement { hinge: Hand::Left, outward: false })).unwrap();
+    let err = bom(job.position(casement).unwrap(), &c).unwrap_err().to_string();
+    assert!(err.contains("no default sash profile"), "{err}");
+}
+
+#[test]
 fn too_many_pieces_warn_by_the_piece_and_fail_by_the_bar() {
     // 32 lights × 4 beads × 8000 windows: more pieces of bead than one optimisation takes.
     let mut job = Job::new("J", "demo");

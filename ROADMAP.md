@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.am: the profiles' corner joints from the styles' preview drawings) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.an: series without a default sash or mullion calculate their windows) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -83,6 +83,15 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-27** · M1.an: series without a default sash or mullion calculate their windows. The
+  calculation looked up the series' sash, mullion and transom before anything else, so a series
+  without one calculated nothing, not even a fixed window: 191 of the 342 series with a default
+  frame over the 20 public archives, 133 of them with no sash. Now a light that opens takes the
+  sash and a divider its mullion or transom, and a window that needs one the series lacks is an
+  error naming it. Aluk's PL80 (its
+  frame cut long) now cuts a 1200 × 1400 mm fixed window's frame 1200 and 1328 mm, square, and
+  Rabel's R3600 49 Step casement (its frame cut short) 1400 and 1158 mm, its sash 1142 × 1342 mm
+  mitred and its beads 1058 and 1213 mm, square, all hand-checked. Numbers unchanged.
 - **2026-11-27** · M1.am: the profiles' corner joints from the styles' preview drawings. Every
   imported frame, sash and bead was cut mitred, but many series cut their beads square with the
   horizontals running through, and some their frames. A style file (`str/*.STR`) draws its

@@ -690,10 +690,14 @@ fn sash_ring(
     path: &CellPath,
     opening: Opening,
     series: &Series,
-    sash: &Profile,
     warnings: &mut Vec<String>,
 ) -> Result<(Rect, Rect, Rect), CalcError> {
-    let (leaf, rail) = if opening.is_door() { series.door_profiles()? } else { (sash, sash) };
+    let (leaf, rail) = if opening.is_door() {
+        series.door_profiles()?
+    } else {
+        let sash = series.default_profile(Role::Sash)?;
+        (sash, sash)
+    };
     let so = grow(rect, Sides { bottom: rail.overlap, ..Sides::all(leaf.overlap) });
     ring_on(members, so, leaf, Role::Sash, Some((rail, Role::BottomRail)), Some(path));
     let inner = inset(so, ring_faces(leaf, rail));
@@ -803,10 +807,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         catalog.colour(&position.colour_in)?;
     }
     let position_glass = if position.glass.is_empty() { series.defaults.glass.as_str() } else { position.glass.as_str() };
+    // The sash, mullion and transom are looked up where a light or a divider takes them: a series
+    // of fixed glazing has none, and its fixed windows still calculate.
     let frame = series.default_profile(Role::Frame)?;
-    let sash = series.default_profile(Role::Sash)?;
-    let mullion = series.default_profile(Role::Mullion)?;
-    let transom = series.default_profile(Role::Transom)?;
     let style = &position.style;
     let layout = style.layout()?;
     let qty = u64::from(position.qty);
@@ -824,7 +827,11 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
 
     // Mullions and transoms. A divider stops at the inner face of the frame, or at the axis of a
     // divider less half that divider's face.
-    let div: Vec<&Profile> = layout.dividers.iter().map(|d| if d.is_vertical() { mullion } else { transom }).collect();
+    let div: Vec<&Profile> = layout
+        .dividers
+        .iter()
+        .map(|d| series.default_profile(if d.is_vertical() { Role::Mullion } else { Role::Transom }))
+        .collect::<Result<_, _>>()?;
     // What bounds a light or a divider's end on `side`: the frame member there, or a divider.
     let inset_for = |e: Edge, side: Side| -> f64 {
         match e {
@@ -887,7 +894,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         let glass = catalog.infill(code)?;
         let opening = r.light.opening;
         let (sash_rect, visible, pane) = if opening.has_sash() {
-            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, opening, series, sash, &mut warnings)?;
+            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, opening, series, &mut warnings)?;
             (Some(so), inner, pane)
         } else {
             let bite = Sides {
