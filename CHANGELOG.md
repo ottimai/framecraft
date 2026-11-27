@@ -23,6 +23,9 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
   styles draw them. A profile the styles show cut square is cut square, with the horizontals or
   the verticals running through, instead of every corner being mitred (M1.am). Import the
   archives again to get them.
+- A series without a default sash, mullion or transom, such as fixed glazing, calculates its
+  windows. Only a window that opens or is split needs them, and one that does is an error naming
+  what the series lacks (M1.an).
 
 ## [0.2.0] - 2026-11-27
 

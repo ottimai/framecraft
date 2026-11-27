@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.am: the profiles' corner joints from the styles' preview drawings) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.an: series without a default sash or mullion calculate their windows) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -351,6 +351,12 @@ bead). Aluk's 45N bead K1606 is now cut 1144 mm across and 1291.2 mm up, square,
 1344 mm light of a fixed window (the bead's face 26.4 mm), worked out by hand. Still not read:
 a joint per corner (a profile takes one joint at all its corners), and which way the depth runs
 in a turned drawing (read as drawn).
+
+Until M1.an a series without a default sash, mullion or transom calculated nothing, not even a
+fixed window: 191 of the 342 series with a default frame over the same 20 archives. Now only a
+window that opens or is split needs them. Aluk's PL80 fixed window (frame cut long) and Rabel's
+R3600 49 Step casement (frame cut short) at 1200 × 1400 mm cut as worked out by hand: frame
+1200 and 1328 mm, and 1400 and 1158 mm, square; the casement's sash 1142 × 1342 mm, mitred.
 
 ### 2. Comparison with the manuals
 

@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.am: the profiles' corner joints from the styles' preview drawings) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.an: series without a default sash or mullion calculate their windows) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,9 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.an, a series without a default sash, mullion or transom calculates its windows;
+  only a window that opens or is split needs them (191 of 342 series over 20 archives calculated
+  nothing before). PL80's long frame and R3600's short frame hand-checked. Numbers unchanged.
 - 2026-11-27: M1.am, corner joints: each imported frame's, sash's and bead's joint is read from
   the preview drawings of its series' styles (`str/*.STR`, each bar by its four corners: slanted
   ends mitred, square ends long or short as the horizontals or the verticals run through), the
