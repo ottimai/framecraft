@@ -7,6 +7,11 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-27
+
+The offer to the customer: the job's positions and totals as a PDF in your colours, with your
+logo and texts.
+
 ### Added
 
 - The offer to the customer (Estimate ▸ Print ▸ Offer to customer, `print.offer`): the job's
