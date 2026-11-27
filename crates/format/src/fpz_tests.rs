@@ -310,8 +310,12 @@ fn a_table_too_large_is_reported_and_the_rest_imported() {
 /// An archive whose use, profile-list and glazing tables set a series up: a frame, sash and
 /// mullion by use code, rebates, and beads by glass thickness, one kept in a common series.
 fn archive_with_rules() -> Vec<u8> {
+    zip_of(&members_with_rules())
+}
+
+fn members_with_rules() -> Vec<(String, Vec<u8>)> {
     let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
-    zip_of(&[
+    Vec::from([
         dxf("S70", "S70", "F050", section(70.0, 50.0, &["DESC:Telaio ridotto"])),
         dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
         dxf("S70", "S70", "S200", section(78.0, 80.0, &["DESC:Anta"])),
@@ -380,8 +384,8 @@ fn the_use_and_glazing_tables_set_a_series_up() {
     assert_eq!(d.glass, "4_16_4", "the first priced glass a bead holds (8/20/8 is too thick)");
     let beads: Vec<(f64, f64, &str)> = s.beads.iter().map(|b| (b.min, b.max, b.profile.as_str())).collect();
     assert_eq!(beads, [(3.5, 5.49, "CB20"), (5.5, 6.49, "B24"), (19.5, 24.49, "CB20")]);
-    assert_eq!(s.bead_for(24.0).unwrap().code, "CB20");
-    assert!(s.bead_for(12.0).is_err());
+    assert_eq!(s.bead_for(24.0, 0.0).unwrap().code, "CB20");
+    assert!(s.bead_for(12.0, 0.0).is_err());
     assert_eq!(role("CB20"), Role::Bead, "copied from the common series");
     assert_eq!(s.profiles.iter().find(|p| p.code == "CB20").unwrap().face, 14.0);
     assert!(cat.series("COM").unwrap().defaults.frame.is_empty(), "a series without a frame or sash gets no defaults");
@@ -394,6 +398,36 @@ fn the_use_and_glazing_tables_set_a_series_up() {
     }
     assert!(r.notes.iter().any(|n| n.contains("default profiles for 1 series and glazing beads for 1")), "{:?}", r.notes);
     cat.validate().unwrap();
+}
+
+#[test]
+fn every_rebate_keeps_its_bead_rules_and_every_profile_its_rebate() {
+    let mut members = members_with_rules();
+    let (_, pns) = members.iter_mut().find(|(name, _)| name.ends_with(".pns")).unwrap();
+    // T40's 32 mm rebate takes B24 for 24 mm glass, and 30 mm glass any holder's CB20.
+    pns.extend_from_slice(b"\r\nA4;Bead;F.IRD;0.5;S70;24;32;S70|B24;;0\r\nA5;Bead;F.IRD;0.5;S70;30;0;COM|CB20;;0");
+    let import = import("acme.fpz", &zip_of(&members)).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let rebate = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap().rebate;
+    assert_eq!((rebate("S200"), rebate("T40"), rebate("F050"), rebate("B24")), (41.6, 32.0, 25.0, 0.0));
+    let beads: Vec<(f64, f64, &str, f64)> = s.beads.iter().map(|b| (b.min, b.max, b.profile.as_str(), b.rebate)).collect();
+    assert_eq!(
+        beads,
+        [
+            // The sash's rebate first, then the others in order.
+            (3.5, 5.49, "CB20", 41.6),
+            (5.5, 6.49, "B24", 41.6),
+            (19.5, 24.49, "CB20", 41.6),
+            (29.5, 30.49, "CB20", 0.0),
+            (23.5, 24.49, "B24", 32.0),
+        ]
+    );
+    let bead = |thickness: f64, rebate: f64| s.bead_for(thickness, rebate).unwrap().code.as_str();
+    assert_eq!((bead(24.0, 41.6), bead(24.0, 32.0), bead(24.0, 25.0), bead(30.0, 32.0)), ("CB20", "B24", "CB20", "CB20"));
+    assert_eq!(s.defaults.glass, "4_16_4", "the default glass is held by a bead for the sash's rebate");
+    let text = import.catalog.to_toml().unwrap();
+    assert_eq!(framecraft_catalog::Catalog::from_toml(&text).unwrap(), import.catalog);
+    import.catalog.validate().unwrap();
 }
 
 /// A kit row: maker; kit; description; ; ; kind; maker; series; code; description; quantity;

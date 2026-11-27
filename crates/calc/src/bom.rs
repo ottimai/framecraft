@@ -850,21 +850,23 @@ fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<
     }
 }
 
-/// The sash of an opening light `rect` (`path`): its members, and the sash's outer rect, the
-/// visible glass inside it and the pane. A door leaf has its own profile and a bottom rail; a
+/// The sash of an opening light `rect` (`path`) glazed with glass `thickness` mm thick: its
+/// members, and the sash's outer rect, the visible glass inside it, the pane and the glazing bead
+/// (none when the series has none for it). A door leaf has its own profile and a bottom rail; a
 /// window sash is the series' sash all round; a side with a profile chosen for it takes that one,
 /// overlapping the light by its own overlap. A leaf meeting another (`meet`) has its outer edge
 /// there where the pair puts it, and its meeting stile on that side. The corners are cut the way
-/// the top profile's are.
-fn sash_ring(
+/// the top profile's are, and the bead is the one for the top profile's rebate.
+fn sash_ring<'a>(
     members: &mut Vec<Member>,
     rect: Rect,
     path: &CellPath,
     light: &Light,
-    series: &Series,
+    thickness: f64,
+    series: &'a Series,
     meet: Option<&Meet<'_>>,
     warnings: &mut Vec<String>,
-) -> Result<(Rect, Rect, Rect), CalcError> {
+) -> Result<(Rect, Rect, Rect, Option<&'a Profile>), CalcError> {
     let opening = light.opening;
     let mut sides = leaf_sides(series, light, path, warnings)?;
     let mut so = grow(rect, per_side(&sides, |p| p.overlap));
@@ -891,7 +893,7 @@ fn sash_ring(
     if !opening.is_door() {
         sash_size_warnings(&light_name(path), so, series, warnings);
     }
-    Ok((so, inner, pane))
+    Ok((so, inner, pane, series.bead_for(thickness, leaf.rebate).ok()))
 }
 
 /// The kit rules an opening sash of this kind takes, beside the ones every sash takes.
@@ -998,7 +1000,6 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     // less its wing from the window's size.
     let wing = per_side(&fsides, |p| p.wing);
     let frame_face = per_side(&fsides, |p| p.face - p.wing);
-    let frame_bite = per_side(&fsides, |p| p.glass_bite);
 
     let outer = Rect::new(0.0, 0.0, style.width, style.height);
     if style.width <= frame_face.left + frame_face.right || style.height <= frame_face.top + frame_face.bottom {
@@ -1036,12 +1037,14 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             Edge::Divider(j) => div.get(j).copied().flatten().map_or(0.0, |p| p.face / 2.0),
         }
     };
-    let bite_for = |e: Edge, side: Side| -> f64 {
+    // The profile holding a light's glass on `side`: the frame member there, or a divider.
+    let holder_for = |e: Edge, side: Side| -> Option<&Profile> {
         match e {
-            Edge::Frame => frame_bite.get(side),
-            Edge::Divider(j) => div.get(j).copied().flatten().map_or(0.0, |p| p.glass_bite),
+            Edge::Frame => Some(on_side(&fsides, side).0),
+            Edge::Divider(j) => div.get(j).copied().flatten(),
         }
     };
+    let bite_for = |e: Edge, side: Side| holder_for(e, side).map_or(0.0, |p| p.glass_bite);
     let mut kit_items: Vec<(Applies, Measures)> = Vec::new();
     for (i, d) in layout.dividers.iter().enumerate() {
         let Some(p) = div.get(i).copied().flatten() else { continue };
@@ -1089,14 +1092,18 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         }
         let glass = catalog.infill(code)?;
         let opening = r.light.opening;
-        let (sash_rect, visible, pane) = if opening.has_sash() {
+        // The glazing bead is the series' one for the glass in the rebate of the profile at the
+        // light's top.
+        let (sash_rect, visible, pane, bead) = if opening.has_sash() {
             let meet = meet_for(&layout, r, series, &mut warnings)?;
-            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, &r.light, series, meet.as_ref(), &mut warnings)?;
+            let (so, inner, pane, bead) = sash_ring(&mut members, rect, &r.path, &r.light, glass.thickness, series, meet.as_ref(), &mut warnings)?;
             if let Some(cover) = meet.as_ref().and_then(|m| m.cover.as_ref()) {
                 cover_member(&mut members, so, cover, opening.is_door(), &r.path)?;
             }
-            (Some(so), inner, pane)
+            (Some(so), inner, pane, bead)
         } else {
+            let rebate = holder_for(r.edge(Side::Top), Side::Top).map_or(0.0, |p| p.rebate);
+            let bead = series.bead_for(glass.thickness, rebate).ok();
             let bite = Sides {
                 top: bite_for(r.edge(Side::Top), Side::Top),
                 right: bite_for(r.edge(Side::Right), Side::Right),
@@ -1107,14 +1114,14 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             if !has_room(pane) {
                 return Err(CalcError::Invalid(format!("{name} is too small for its glass, set back from the members round it")));
             }
-            (None, rect, pane)
+            (None, rect, pane, bead)
         };
-        let bead = match series.bead_for(glass.thickness) {
-            Ok(b) => {
+        let bead = match bead {
+            Some(b) => {
                 ring(&mut members, visible, b, Role::Bead, Some(&r.path));
                 b.code.clone()
             }
-            Err(_) => {
+            None => {
                 warnings.push(format!("{name}: the series has no glazing bead for {} mm glass", glass.thickness));
                 String::new()
             }

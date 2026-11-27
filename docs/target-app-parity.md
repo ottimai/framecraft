@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.at: slide-in glass) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.au: the bead for the glazing rebate) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,10 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.au, the bead for the glazing rebate: every imported profile keeps its glazing
+  rebate and the bead rules come from every rebate, so a light takes the bead for its holder's
+  rebate. In 169 public styles 72 take the bead FP Pro saved (47 before), and none that took it before has lost it.
+  Scores unchanged.
 - 2026-11-27: M1.at, slide-in glass: a profile holding its glass with no bead takes its glass
   bite from its own glass nodes, positive where its start line is its sightline. Against FP
   Pro's glass sizes in 169 public styles, 76 match with each piece defined as drawn (58 before);

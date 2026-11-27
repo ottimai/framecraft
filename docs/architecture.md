@@ -89,7 +89,9 @@ does the same for every label the window builds from the engine's tables.
   attribute tags, plus semicolon-separated tables in `Accessori/<maker>/` (profile prices,
   accessories, glass, colours, colour groups, profile uses, rebates, glazing beads and kits). From the use and glazing
   tables `format::fpz_setup` picks each series' roles, defaults (door leaf, bottom rail and
-  threshold included) and bead rules; `format::fpz_kits`
+  threshold included) and bead rules (each glazing rebate's, the sash's first, each rule with its
+  rebate, and each profile's rebate, so `calc` gives a light the bead for its holder's rebate);
+  `format::fpz_kits`
   keeps the kits' piece rows, gaskets by the metre and profiles cut to length (measured on the
   window by a code or a formula of its width, height (also named `LBOX`, `HBOX`, the outer box),
   the sash's outer size (`H+AE+AE`, `O1+AE+AE`: the opening or the first sash's width with the

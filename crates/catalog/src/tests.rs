@@ -1,4 +1,4 @@
-use super::{Catalog, CatalogError, Measure, Qty, Role, Step, demo70};
+use super::{BeadRule, Catalog, CatalogError, Measure, Qty, Role, Step, demo70};
 
 #[test]
 fn demo_catalog_loads_and_validates() {
@@ -7,9 +7,9 @@ fn demo_catalog_loads_and_validates() {
     assert_eq!(s.default_profile(Role::Frame).unwrap().face, 50.0);
     assert_eq!(s.default_profile(Role::Transom).unwrap().code, "D70-300");
     assert_eq!(s.sash_divider().unwrap().code, "D70-350");
-    assert_eq!(s.bead_for(24.0).unwrap().code, "D70-B24");
-    assert_eq!(s.bead_for(28.8).unwrap().code, "D70-B28");
-    assert!(s.bead_for(40.0).is_err());
+    assert_eq!(s.bead_for(24.0, 0.0).unwrap().code, "D70-B24");
+    assert_eq!(s.bead_for(28.8, 0.0).unwrap().code, "D70-B28");
+    assert!(s.bead_for(40.0, 0.0).is_err());
     assert_eq!(cat.glass("G24").unwrap().thickness, 24.0);
     assert!(cat.colour("NOPE").is_err());
 }
@@ -577,4 +577,36 @@ fn meeting_rules_are_looked_up_and_validated() {
         assert!(bad.validate().is_err(), "{n}");
     }
     assert!(Catalog::from_toml(&text.replace("gap = 4.0", "gap = 4.0\nwidth = 1.0")).is_err(), "unknown keys are refused");
+}
+
+#[test]
+fn the_bead_follows_the_holders_rebate_and_the_holder_its_bead() {
+    let mut c = demo70().unwrap();
+    let rule = |profile: &str, rebate: f64| BeadRule { min: 20.0, max: 30.0, profile: profile.into(), rebate };
+    // B24 for a 20 mm rebate, B28 for any, B24 again for a 30 mm one; no rule for 25 mm.
+    c.series[0].beads = vec![rule("D70-B24", 20.0), rule("D70-B28", 0.0), rule("D70-B24", 30.0)];
+    let s = c.series("D70").unwrap();
+    let bead = |thickness: f64, rebate: f64| s.bead_for(thickness, rebate).map(|b| b.code.as_str()).ok();
+    assert_eq!(bead(24.0, 20.0), Some("D70-B24"));
+    assert_eq!(bead(24.0, 30.04), Some("D70-B24"), "a rebate to the tenth matches");
+    assert_eq!(bead(24.0, 25.0), Some("D70-B28"), "a rebate with no rule of its own takes the one for any");
+    assert_eq!(bead(24.0, 0.0), Some("D70-B28"), "a holder with no rebate takes the one for any");
+    assert_eq!(bead(40.0, 20.0), None);
+    c.series[0].beads = vec![rule("D70-B28", 20.0), rule("D70-B24", 30.0)];
+    let s = c.series("D70").unwrap();
+    assert_eq!(s.bead_for(24.0, 25.0).unwrap().code, "D70-B28", "with no rule for any, the first holding the glass");
+    c.validate().unwrap();
+    let text = c.to_toml().unwrap();
+    assert!(text.contains("rebate = 20.0"));
+    assert_eq!(Catalog::from_toml(&text).unwrap(), c);
+
+    let broken: [fn(&mut super::Series); 4] =
+        [|s| s.beads[0].rebate = -1.0, |s| s.beads[0].rebate = f64::NAN, |s| s.profiles[0].rebate = 5000.0, |s| s.profiles[0].rebate = f64::INFINITY];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        f(&mut bad.series[0]);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+    let unknown = text.replacen("rebate = 20.0", "rebate = 20.0\nseat = 1.0", 1);
+    assert!(Catalog::from_toml(&unknown).is_err(), "unknown keys are refused");
 }

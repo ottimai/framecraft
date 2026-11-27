@@ -14,11 +14,14 @@
 //! the first with the sash's rebate on the same terms, and a transom of its own is set only when
 //! one has that rebate too. The door leaf is the first sash naming a door (a double-action one
 //! last), the bottom rail the first with the leaf's rebate (else the sash's), and the threshold
-//! the first threshold, each preferring a priced one. The bead rules come from the glazing rows
-//! for the sash's rebate, else the frame's, else the rebate with the most rows. A bead kept in
-//! another series (suppliers keep shared profiles in a common series) is copied into the series.
-//! The colour is the mill finish, the basis of every imported price, and the glass is the first
-//! priced one a bead holds.
+//! the first threshold, each preferring a priced one. Every profile keeps its glazing rebate, and
+//! the bead rules come from the glazing rows of every rebate, each rule marked with its own, as FP
+//! Pro picks a light's bead by the rebate of the profile holding the glass: those for the sash's
+//! rebate come first (else the frame's, else the rebate with the most rows), for a profile of a
+//! rebate the table has no rows for. A bead kept in another series (suppliers keep shared
+//! profiles in a common series) is copied into the series. The colour is the mill finish, the
+//! basis of every imported price, and the glass is the first priced one a bead for the first
+//! rebate holds.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,12 +69,14 @@ fn role_of(uses: &BTreeSet<u32>) -> Role {
     ORDER.iter().find(|(u, _)| uses.contains(u)).map_or(Role::Other, |&(_, r)| r)
 }
 
-/// A bead rule before its profile is found: thickness range, the bead's series and code.
+/// A bead rule before its profile is found: thickness range, the bead's series and code, and the
+/// holder's rebate (mm, 0: any).
 struct Rule {
     min: f64,
     max: f64,
     series: String,
     code: String,
+    rebate: f64,
 }
 
 /// What one series gets.
@@ -85,6 +90,8 @@ struct Plan {
     bottom_rail: String,
     threshold: String,
     beads: Vec<Rule>,
+    /// The rebate whose rules come first (mm), the default glass's.
+    rebate: f64,
 }
 
 /// Whether a door profile's description names a double-action door (*a ventola*), which swings
@@ -118,6 +125,12 @@ pub(super) fn set_up(
     let mut plans = Vec::with_capacity(series.len());
     for s in series.iter_mut() {
         counts.roles += assign_roles(s, uses);
+        let code = s.code.clone();
+        for p in &mut s.profiles {
+            if let Some(r) = rebates.get(&(code.clone(), p.code.clone())) {
+                p.rebate = *r;
+            }
+        }
         plans.push(plan(s, uses, rebates, glazing.get(&s.code)));
     }
     let (exact, any) = bead_profiles(series, &plans);
@@ -126,13 +139,14 @@ pub(super) fn set_up(
         if !plan.frame.is_empty() {
             counts.defaults += 1;
         }
+        let rebate = plan.rebate;
         add_beads(s, plan, &exact, &any);
         if !s.beads.is_empty() {
             counts.beads += 1;
         }
         if !s.defaults.frame.is_empty() {
             s.defaults.colour.clone_from(colour.get_or_insert_with(|| mill_colour(colours)));
-            s.defaults.glass = default_glass(s, glass);
+            s.defaults.glass = default_glass(s, rebate, glass);
         }
     }
     counts
@@ -185,6 +199,7 @@ fn plan(s: &Series, uses: &Uses, rebates: &Rebates, rows: Option<&Rows>) -> Plan
         bottom_rail: code(bottom_rail),
         threshold: code(threshold),
         beads: Vec::new(),
+        rebate: 0.0,
     };
     let Some(rows) = rows else { return plan };
     let chosen = [sash.and_then(rebate), frame.and_then(rebate)]
@@ -192,15 +207,26 @@ fn plan(s: &Series, uses: &Uses, rebates: &Rebates, rows: Option<&Rows>) -> Plan
         .flatten()
         .find(|r| glazed.contains(r))
         .or_else(|| rows.iter().max_by_key(|(r, t)| (t.len(), Reverse(**r))).map(|(r, _)| *r));
-    if let Some(t) = chosen.and_then(|r| rows.get(&r)) {
-        plan.beads = rules(t);
-    }
+    plan.rebate = chosen.map_or(0.0, millimetres);
+    let rest = rows.keys().copied().filter(|r| Some(*r) != chosen);
+    plan.beads = chosen
+        .into_iter()
+        .chain(rest)
+        .filter_map(|r| Some((r, rows.get(&r)?)))
+        .flat_map(|(r, t)| rules(t, r))
+        .take(limits::MAX_CATALOG_ITEMS)
+        .collect();
     plan
 }
 
-/// Thickness rows grouped into ranges: neighbouring rows (up to 1 mm apart) with the same bead
-/// make one rule, from half a millimetre below the first to just under half above the last.
-fn rules(rows: &BTreeMap<i64, (String, String)>) -> Vec<Rule> {
+fn millimetres(tenths: i64) -> f64 {
+    tenths as f64 / 10.0
+}
+
+/// Thickness rows of the rebate `rebate` (tenths of a mm) grouped into ranges: neighbouring rows
+/// (up to 1 mm apart) with the same bead make one rule, from half a millimetre below the first
+/// to just under half above the last.
+fn rules(rows: &BTreeMap<i64, (String, String)>, rebate: i64) -> Vec<Rule> {
     let mut groups: Vec<(i64, i64, &(String, String))> = Vec::new();
     for (&t, bead) in rows {
         match groups.last_mut() {
@@ -212,10 +238,11 @@ fn rules(rows: &BTreeMap<i64, (String, String)>) -> Vec<Rule> {
         .into_iter()
         .take(limits::MAX_CATALOG_ITEMS)
         .map(|(first, last, (series, code))| Rule {
-            min: (first as f64 / 10.0 - 0.5).max(0.0),
-            max: last as f64 / 10.0 + 0.49,
+            min: (millimetres(first) - 0.5).max(0.0),
+            max: millimetres(last) + 0.49,
             series: series.clone(),
             code: code.clone(),
+            rebate: millimetres(rebate),
         })
         .collect()
 }
@@ -254,7 +281,7 @@ fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
             p.role = Role::Bead;
             s.profiles.push(p);
         }
-        s.beads.push(BeadRule { min: rule.min, max: rule.max, profile: rule.code });
+        s.beads.push(BeadRule { min: rule.min, max: rule.max, profile: rule.code, rebate: rule.rebate });
     }
     let [frame, sash, mullion, transom, door, bottom_rail, threshold] = defaults;
     s.defaults.door = door;
@@ -281,9 +308,10 @@ fn mill_colour(colours: &mut Vec<Colour>) -> String {
     MILL_COLOUR.into()
 }
 
-/// The first priced glass a bead of the series holds, else the first it holds; without beads,
-/// the first priced glass.
-fn default_glass(s: &Series, glass: &[Glass]) -> String {
-    let held = |g: &&Glass| s.beads.is_empty() || s.beads.iter().any(|b| g.thickness >= b.min && g.thickness <= b.max);
+/// The first priced glass a bead of the series for the rebate `rebate` (mm) holds, else the first
+/// it holds; without such beads, the first priced glass.
+fn default_glass(s: &Series, rebate: f64, glass: &[Glass]) -> String {
+    let beads: Vec<&BeadRule> = s.beads.iter().filter(|b| (b.rebate - rebate).abs() < 0.05).collect();
+    let held = |g: &&Glass| beads.is_empty() || beads.iter().any(|b| g.thickness >= b.min && g.thickness <= b.max);
     glass.iter().filter(held).min_by_key(|g| g.price_m2 <= 0.0).map(|g| g.code.clone()).unwrap_or_default()
 }
