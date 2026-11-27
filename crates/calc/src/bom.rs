@@ -4,10 +4,10 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
-    Applies, Catalog, Chosen, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, Pick, Profile, Role, Series, Unit,
+    Applies, Catalog, Chosen, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, MeetingRule, Pick, Profile, Role, Series, Unit,
 };
-use framecraft_doc::{CellPath, Edge, Hand, Opening, Position};
-use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
+use framecraft_doc::{CellPath, Edge, Hand, Layout, Opening, Position, Region};
+use framecraft_geom::{Joint, MeetingKind, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
 use serde::Serialize;
 
 use crate::{CalcError, tenths};
@@ -18,14 +18,16 @@ use crate::{CalcError, tenths};
 pub struct Member {
     pub role: Role,
     pub profile: String,
-    /// The side of the frame, sash or bead ring it lies on; none for a mullion or transom.
+    /// The side of the frame, sash or bead ring it lies on; none for a mullion, a transom or a
+    /// meeting cover.
     pub side: Option<Side>,
-    /// The light a sash or bead member belongs to.
+    /// The light a sash or bead member belongs to, or the leaf a meeting cover is fixed on.
     pub light: Option<CellPath>,
-    /// A mullion's or transom's index in the style's layout.
+    /// A mullion's or transom's index in the style's layout, or, for a meeting cover, the
+    /// divider's where its two leaves meet.
     pub divider: Option<usize>,
     /// Its corners in the elevation (mm, y down). Ring members go outer start, outer end, inner
-    /// end, inner start, clockwise round the ring; dividers go round their rectangle.
+    /// end, inner start, clockwise round the ring; dividers and covers go round their rectangle.
     pub outline: [Point; 4],
     /// The length to cut (mm): point to point for a mitre, engagement included for a divider.
     pub length: f64,
@@ -568,21 +570,7 @@ fn light_name(path: &CellPath) -> String {
 
 /// Four members of `profile` round the inside of `outer`.
 fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, light: Option<&CellPath>) {
-    for side in Side::ALL {
-        let joint = side_joint(profile.joint, side);
-        let outline = member_outline(outer, side, profile.face, (joint, profile.face), (joint, profile.face));
-        let angle = joint_angle(joint, profile.face, profile.face);
-        members.push(Member {
-            role,
-            profile: profile.code.clone(),
-            side: Some(side),
-            light: light.cloned(),
-            divider: None,
-            outline,
-            length: cut_length(&outline),
-            angles: [angle, angle],
-        });
-    }
+    ring_of(members, outer, profile.joint, [(profile, role); 4], false, light);
 }
 
 /// Four members round the inside of `outer`: `main` on the top and the sides, and `bottom` (in
@@ -590,21 +578,42 @@ fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, l
 /// between the sides, which run down past it to the outer edge: a door frame's jambs standing on
 /// the floor beside the threshold, a leaf's stiles beside its bottom rail.
 fn ring_on(members: &mut Vec<Member>, outer: Rect, main: &Profile, role: Role, bottom: Option<(&Profile, Role)>, light: Option<&CellPath>) {
-    let Some((low, low_role)) = bottom.filter(|(b, _)| b.code != main.code) else {
-        return ring(members, outer, main, role, light);
-    };
+    let low = bottom.filter(|(b, _)| b.code != main.code);
+    ring_of(members, outer, main.joint, [(main, role), (main, role), low.unwrap_or((main, role)), (main, role)], low.is_some(), light);
+}
+
+/// The profile and role on `side` of a ring given in [`Side::ALL`] order.
+fn on_side<'p>(sides: &[(&'p Profile, Role); 4], side: Side) -> (&'p Profile, Role) {
+    let [top, right, bottom, left] = *sides;
+    match side {
+        Side::Top => top,
+        Side::Right => right,
+        Side::Bottom => bottom,
+        Side::Left => left,
+    }
+}
+
+/// Four members round the inside of `outer`, each side's profile in its role (`sides`, in
+/// [`Side::ALL`] order), their corners cut by `joint` against the neighbours' faces. With `rail`
+/// the bottom is a rail that butts square between the sides, which run down past it.
+fn ring_of(members: &mut Vec<Member>, outer: Rect, joint: Joint, sides: [(&Profile, Role); 4], rail: bool, light: Option<&CellPath>) {
     for side in Side::ALL {
-        let corner = (side_joint(main.joint, side), main.face);
-        let (p, r, start, end) = match side {
-            Side::Top => (main, role, corner, corner),
-            // Clockwise: the right side runs down to the bottom, the left side up from it.
-            Side::Right => (main, role, corner, (Joint::Long, low.face)),
-            Side::Bottom => (low, low_role, (Joint::Short, main.face), (Joint::Short, main.face)),
-            Side::Left => (main, role, (Joint::Long, low.face), corner),
+        let (p, role) = on_side(&sides, side);
+        let corner = |n: Side| -> (Joint, f64) {
+            let nface = on_side(&sides, n).0.face;
+            if rail && side == Side::Bottom {
+                (Joint::Short, nface)
+            } else if rail && n == Side::Bottom {
+                (Joint::Long, nface)
+            } else {
+                (side_joint(joint, side), nface)
+            }
         };
+        let (n0, n1) = side.neighbours();
+        let (start, end) = (corner(n0), corner(n1));
         let outline = member_outline(outer, side, p.face, start, end);
         members.push(Member {
-            role: r,
+            role,
             profile: p.code.clone(),
             side: Some(side),
             light: light.cloned(),
@@ -614,6 +623,72 @@ fn ring_on(members: &mut Vec<Member>, outer: Rect, main: &Profile, role: Role, b
             angles: [joint_angle(start.0, p.face, start.1), joint_angle(end.0, p.face, end.1)],
         });
     }
+}
+
+/// Where a leaf of a two-sash window meets the other leaf: its sash's side there, the outer edge
+/// of that side and the stile on it, and the cover when it is the secondary leaf of a pair closed
+/// by one.
+struct Meet<'a> {
+    side: Side,
+    edge: f64,
+    stile: &'a Profile,
+    cover: Option<Cover<'a>>,
+}
+
+/// The cover closing the gap between two leaves, fixed on the secondary one.
+struct Cover<'a> {
+    profile: &'a Profile,
+    rule: &'a MeetingRule,
+    divider: usize,
+    at: f64,
+}
+
+/// How the light `r` meets the other leaf of its pair, when it is one. The two leaves' meeting
+/// stiles leave the series' gap between their outer edges, and their glass is set symmetrically
+/// about the axis where a mullion would stand: the inner faces are half of the gap and both
+/// stiles' faces from it.
+fn meet_for<'a>(layout: &Layout, r: &Region, opening: Opening, series: &'a Series) -> Result<Option<Meet<'a>>, CalcError> {
+    for (side, hand) in [(Side::Right, Hand::Left), (Side::Left, Hand::Right)] {
+        let Edge::Divider(j) = r.edge(side) else { continue };
+        let Some((d, m)) = layout.dividers.get(j).and_then(|d| d.meeting.map(|m| (d, m))) else { continue };
+        let leaf = if opening.is_door() { series.door_profiles()?.0 } else { series.default_profile(Role::Sash)? };
+        let (rule, p) = series.meeting(leaf, m.kind)?;
+        let secondary = hand != m.main;
+        let secondary_face = match m.kind {
+            MeetingKind::Rebated => p.face,
+            MeetingKind::Cover => leaf.face,
+        };
+        let stile = if secondary && m.kind == MeetingKind::Rebated { p } else { leaf };
+        let half = (rule.gap + secondary_face + leaf.face) / 2.0;
+        let edge = if side == Side::Right { d.at - half + stile.face } else { d.at + half - stile.face };
+        let cover = (secondary && m.kind == MeetingKind::Cover).then_some(Cover { profile: p, rule, divider: j, at: d.at });
+        return Ok(Some(Meet { side, edge, stile, cover }));
+    }
+    Ok(None)
+}
+
+/// The cover of a pair of leaves of outer height `so`, on the axis between them: a window's is
+/// the rule's trim shorter than the leaves, half of it at each end, a door's half the trim
+/// shorter, at the top.
+fn cover_member(members: &mut Vec<Member>, so: Rect, cover: &Cover<'_>, door: bool, path: &CellPath) -> Result<(), CalcError> {
+    let trim = cover.rule.trim;
+    let (y0, y1) = if door { (so.y0 + trim / 2.0, so.y1) } else { (so.y0 + trim / 2.0, so.y1 - trim / 2.0) };
+    if y1 <= y0 {
+        return Err(CalcError::Invalid(format!("{}: the leaves are too short for the {} cover", light_name(path), cover.profile.code)));
+    }
+    let h = cover.profile.face / 2.0;
+    let outline = [Point::new(cover.at - h, y0), Point::new(cover.at + h, y0), Point::new(cover.at + h, y1), Point::new(cover.at - h, y1)];
+    members.push(Member {
+        role: Role::Other,
+        profile: cover.profile.code.clone(),
+        side: None,
+        light: Some(path.clone()),
+        divider: Some(cover.divider),
+        outline,
+        length: y1 - y0,
+        angles: [90.0, 90.0],
+    });
+    Ok(())
 }
 
 /// Where a position's accessory lines, kit choices and warnings go.
@@ -683,13 +758,15 @@ fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<
 
 /// The sash of an opening light `rect` (`path`): its members, and the sash's outer rect, the
 /// visible glass inside it and the pane. A door leaf has its own profile and a bottom rail; a
-/// window sash is the series' sash all round.
+/// window sash is the series' sash all round. A leaf meeting another (`meet`) has its outer edge
+/// there where the pair puts it, and its meeting stile on that side.
 fn sash_ring(
     members: &mut Vec<Member>,
     rect: Rect,
     path: &CellPath,
     opening: Opening,
     series: &Series,
+    meet: Option<&Meet<'_>>,
     warnings: &mut Vec<String>,
 ) -> Result<(Rect, Rect, Rect), CalcError> {
     let (leaf, rail) = if opening.is_door() {
@@ -698,13 +775,30 @@ fn sash_ring(
         let sash = series.default_profile(Role::Sash)?;
         (sash, sash)
     };
-    let so = grow(rect, Sides { bottom: rail.overlap, ..Sides::all(leaf.overlap) });
-    ring_on(members, so, leaf, Role::Sash, Some((rail, Role::BottomRail)), Some(path));
-    let inner = inset(so, ring_faces(leaf, rail));
+    let mut so = grow(rect, Sides { bottom: rail.overlap, ..Sides::all(leaf.overlap) });
+    let low = if rail.code == leaf.code { (leaf, Role::Sash) } else { (rail, Role::BottomRail) };
+    let mut sides = [(leaf, Role::Sash), (leaf, Role::Sash), low, (leaf, Role::Sash)];
+    if let Some(m) = meet {
+        match m.side {
+            Side::Left => (so.x0, sides[3]) = (m.edge, (m.stile, Role::Sash)),
+            _ => (so.x1, sides[1]) = (m.edge, (m.stile, Role::Sash)),
+        }
+    }
+    if !has_room(so) {
+        return Err(CalcError::Invalid(format!("{} has no room for its leaf beside the other one", light_name(path))));
+    }
+    ring_of(members, so, leaf.joint, sides, rail.code != leaf.code, Some(path));
+    let per_side = |f: fn(&Profile) -> f64| Sides {
+        top: f(on_side(&sides, Side::Top).0),
+        right: f(on_side(&sides, Side::Right).0),
+        bottom: f(on_side(&sides, Side::Bottom).0),
+        left: f(on_side(&sides, Side::Left).0),
+    };
+    let inner = inset(so, per_side(|p| p.face));
     if !has_room(inner) {
         return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
     }
-    let pane = grow(inner, Sides { bottom: rail.glass_bite, ..Sides::all(leaf.glass_bite) });
+    let pane = grow(inner, per_side(|p| p.glass_bite));
     if !has_room(pane) {
         return Err(CalcError::Invalid(format!("{} is too small for its glass, set back from the sash", light_name(path))));
     }
@@ -826,29 +920,32 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     ring_on(&mut members, outer, frame, Role::Frame, Some((sill, Role::Threshold)), None);
 
     // Mullions and transoms. A divider stops at the inner face of the frame, or at the axis of a
-    // divider less half that divider's face.
-    let div: Vec<&Profile> = layout
+    // divider less half that divider's face. Where two leaves meet there is none.
+    let div: Vec<Option<&Profile>> = layout
         .dividers
         .iter()
-        .map(|d| series.default_profile(if d.is_vertical() { Role::Mullion } else { Role::Transom }))
+        .map(|d| match d.meeting {
+            Some(_) => Ok(None),
+            None => series.default_profile(if d.is_vertical() { Role::Mullion } else { Role::Transom }).map(Some),
+        })
         .collect::<Result<_, _>>()?;
     // What bounds a light or a divider's end on `side`: the frame member there, or a divider.
     let inset_for = |e: Edge, side: Side| -> f64 {
         match e {
             Edge::Frame => frame_face.get(side),
-            Edge::Divider(j) => div.get(j).map_or(0.0, |p| p.face / 2.0),
+            Edge::Divider(j) => div.get(j).copied().flatten().map_or(0.0, |p| p.face / 2.0),
         }
     };
     let bite_for = |e: Edge, side: Side| -> f64 {
         match e {
             Edge::Frame if side == Side::Bottom => sill.glass_bite,
             Edge::Frame => frame.glass_bite,
-            Edge::Divider(j) => div.get(j).map_or(0.0, |p| p.glass_bite),
+            Edge::Divider(j) => div.get(j).copied().flatten().map_or(0.0, |p| p.glass_bite),
         }
     };
     let mut kit_items: Vec<(Applies, Measures)> = Vec::new();
     for (i, d) in layout.dividers.iter().enumerate() {
-        let Some(p) = div.get(i).copied() else { continue };
+        let Some(p) = div.get(i).copied().flatten() else { continue };
         let (role, what) = if d.is_vertical() { (Role::Mullion, "mullion") } else { (Role::Transom, "transom") };
         let (near, far) = if d.is_vertical() { (Side::Top, Side::Bottom) } else { (Side::Left, Side::Right) };
         let start = d.from + inset_for(d.ends.0, near);
@@ -894,7 +991,11 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         let glass = catalog.infill(code)?;
         let opening = r.light.opening;
         let (sash_rect, visible, pane) = if opening.has_sash() {
-            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, opening, series, &mut warnings)?;
+            let meet = meet_for(&layout, r, opening, series)?;
+            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, opening, series, meet.as_ref(), &mut warnings)?;
+            if let Some(cover) = meet.as_ref().and_then(|m| m.cover.as_ref()) {
+                cover_member(&mut members, so, cover, opening.is_door(), &r.path)?;
+            }
             (Some(so), inner, pane)
         } else {
             let bite = Sides {

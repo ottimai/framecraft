@@ -1,7 +1,8 @@
 use super::{
-    Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, KitPick, KitSwap, Light, MAX_CELLS, MAX_KIT_PICKS, NewPosition, Opening, Style,
+    Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, KitPick, KitSwap, Light, MAX_CELLS, MAX_KIT_PICKS, Meeting, NewPosition, Opening,
+    Style,
 };
-use framecraft_geom::{Rect, Side, limits};
+use framecraft_geom::{MeetingKind, Rect, Side, limits};
 
 fn p(s: &str) -> CellPath {
     CellPath::parse(s).unwrap()
@@ -430,4 +431,75 @@ fn an_items_hardware_set_and_handle_height_are_validated() {
     // An older job has neither: none and each kit's own.
     let old: Job = serde_json::from_str(&bare).unwrap();
     assert_eq!((old.positions[0].hardware.as_str(), old.positions[0].handle), ("", 0.0));
+}
+
+/// Two side-by-side lights made two leaves meeting with no mullion: the leaves are hinged on their
+/// outer sides, the divider says where they meet, and edits that would break the pair are refused.
+#[test]
+fn two_leaves_meet_without_a_mullion() {
+    let mut s = Style::new(1400.0, 1500.0);
+    s.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left }).unwrap();
+    s.split(&CellPath::root(), Dir::Vertical, 2).unwrap();
+    let zt = Meeting { kind: MeetingKind::Rebated, main: Hand::Right };
+    s.set_meeting(&CellPath::root(), Some(zt)).unwrap();
+    assert_eq!(s.light(&p("0")).unwrap().opening, Opening::TiltTurn { hinge: Hand::Left });
+    assert_eq!(s.light(&p("1")).unwrap().opening, Opening::TiltTurn { hinge: Hand::Right }, "the right leaf is hinged on the right");
+    let layout = s.layout().unwrap();
+    assert_eq!(layout.dividers.len(), 1);
+    assert_eq!(layout.dividers[0].meeting, Some(zt));
+    assert_eq!(layout.dividers[0].at, 700.0);
+
+    // The file says so, and an older one without it reads as a mullion.
+    let json = serde_json::to_string(&s).unwrap();
+    assert!(json.contains(r#""meeting":{"kind":"rebated","main":"right"}"#), "{json}");
+    assert_eq!(serde_json::from_str::<Style>(&json).unwrap(), s);
+    let old = json.replace(r#","meeting":{"kind":"rebated","main":"right"}"#, "");
+    assert!(!old.contains("meeting"), "{old}");
+    assert_eq!(serde_json::from_str::<Style>(&old).unwrap().layout().unwrap().dividers[0].meeting, None);
+    let main_left = json.replace(r#""main":"right""#, r#""main":"left""#);
+    let left: Style = serde_json::from_str(&main_left).unwrap();
+    assert_eq!(left.layout().unwrap().dividers[0].meeting, Some(Meeting { kind: MeetingKind::Rebated, main: Hand::Left }));
+    let defaulted = json.replace(r#","main":"right""#, "");
+    assert_eq!(serde_json::from_str::<Style>(&defaulted).unwrap(), s, "the main leaf is the right one by default");
+
+    // A leaf that no longer opens on its outer side, a window beside a door, one opening out and
+    // one in, a leaf split again: each refused, and the style left as it was.
+    let before = s.clone();
+    assert!(s.set_opening(&p("1"), Opening::Fixed).is_err());
+    assert!(s.set_opening(&p("1"), Opening::Hopper).is_err());
+    assert!(s.set_opening(&p("1"), Opening::Casement { hinge: Hand::Left, outward: false }).is_err());
+    assert!(s.set_opening(&p("1"), Opening::Door { hinge: Hand::Right, outward: false }).is_err());
+    assert!(s.set_opening(&p("1"), Opening::Casement { hinge: Hand::Right, outward: true }).is_err());
+    assert!(s.split(&p("1"), Dir::Horizontal, 2).is_err());
+    assert_eq!(s, before);
+    // Casement and tilt-turn leaves pair, and two doors opening out do.
+    s.set_opening(&p("0"), Opening::Casement { hinge: Hand::Left, outward: false }).unwrap();
+    let mut doors = s.clone();
+    doors.set_meeting(&CellPath::root(), None).unwrap();
+    doors.set_opening(&p("0"), Opening::Door { hinge: Hand::Right, outward: true }).unwrap();
+    doors.set_opening(&p("1"), Opening::Door { hinge: Hand::Right, outward: true }).unwrap();
+    doors.set_meeting(&CellPath::root(), Some(Meeting { kind: MeetingKind::Cover, main: Hand::Left })).unwrap();
+    assert_eq!(doors.light(&p("0")).unwrap().opening, Opening::Door { hinge: Hand::Left, outward: true });
+
+    // Only a vertical split of two lights takes it.
+    let mut stacked = Style::new(1400.0, 1500.0);
+    stacked.set_opening(&CellPath::root(), Opening::Casement { hinge: Hand::Left, outward: false }).unwrap();
+    stacked.split(&CellPath::root(), Dir::Horizontal, 2).unwrap();
+    let e = stacked.set_meeting(&CellPath::root(), Some(zt)).unwrap_err();
+    assert!(e.to_string().contains("vertical"), "{e}");
+    let mut three = Style::new(1800.0, 1500.0);
+    three.set_opening(&CellPath::root(), Opening::Casement { hinge: Hand::Left, outward: false }).unwrap();
+    three.split(&CellPath::root(), Dir::Vertical, 3).unwrap();
+    assert!(three.set_meeting(&CellPath::root(), Some(zt)).is_err());
+    let mut fixed = Style::new(1400.0, 1500.0);
+    fixed.split(&CellPath::root(), Dir::Vertical, 2).unwrap();
+    let e = fixed.set_meeting(&CellPath::root(), Some(zt)).unwrap_err();
+    assert!(e.to_string().contains("side hinges"), "{e}");
+    assert!(fixed.set_meeting(&p("0"), Some(zt)).is_err(), "a light is not a split");
+
+    // Merged, the leaves are one light again and the meeting goes with the split.
+    s.merge(&CellPath::root()).unwrap();
+    assert!(s.layout().unwrap().dividers.is_empty());
+    s.split(&CellPath::root(), Dir::Vertical, 2).unwrap();
+    assert_eq!(s.layout().unwrap().dividers[0].meeting, None);
 }

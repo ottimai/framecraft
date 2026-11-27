@@ -128,13 +128,14 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
 
 /// The right-click menu: the style commands for the light under the pointer.
 fn context_menu(app: &mut FrameApp, ui: &mut egui::Ui) {
-    let items: [(&str, &str); 9] = [
+    let items: [(&str, &str); 10] = [
         ("style.addMullion", tr("Add mullion")),
         ("style.addTransom", tr("Add transom")),
         ("style.split", tr("Split…")),
         ("style.merge", tr("Merge with neighbours")),
         ("style.setOpening", tr("Opening…")),
         ("style.changeOpeningSide", tr("Change opening side")),
+        ("style.setMeeting", tr("Leaves meeting…")),
         ("style.setGlass", tr("Glass…")),
         ("style.setPartSize", tr("Part size…")),
         ("style.resize", tr("Overall size…")),

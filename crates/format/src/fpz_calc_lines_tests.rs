@@ -1,6 +1,7 @@
 //! Calculation lines and node files: hand-built drawings and node records, with known answers.
 
 use framecraft_catalog::Role;
+use framecraft_geom::MeetingKind;
 
 use super::calc_lines::{Nodes, calc_of};
 use super::import;
@@ -425,4 +426,93 @@ fn a_profile_drawn_from_its_far_side_takes_its_face_and_section_from_it() {
     // outer edge along the face and 130 to 135 from the outside through the depth.
     assert!(p.section.iter().any(|path| path == &vec![[109.0, 135.0], [109.0, 130.0]]), "{:?}", p.section);
     assert_eq!((import.report.calc.drawings, import.report.calc.from_max), (1, 1));
+}
+
+/// A sash–sash node: the two leaves and an optional third profile, the first leaf at `a` and the
+/// second at `b` along the elevation axis, with the mirror flags of the first (byte 147) and the
+/// second (173).
+fn meeting(slots: &[(&str, u16)], a: f64, b: f64, mirrored: [u8; 2]) -> Vec<u8> {
+    let mut r = record(slots, [0.0, a], b, 0);
+    r[147] = mirrored[0];
+    r[173] = mirrored[1];
+    r
+}
+
+#[test]
+fn sash_sash_nodes_give_the_cover_and_the_rebated_stile() {
+    let key = |s: &str, c: &str| (s.to_string(), c.to_string());
+    let (s200, z210, c67) = (("S70\\S200.DXF", 8090), ("S70\\Z210.DXF", 8090), ("S70\\C67.DXF", 0));
+    let records = [
+        // ECO68's two: the cover's leaves 5 apart, the first mirrored; the rebated stile passing
+        // the sash by 31, the second mirrored.
+        meeting(&[s200, s200, c67], -33.5, -28.5, [1, 0]),
+        meeting(&[z210, s200], 12.0, 43.0, [0, 1]),
+        // Neither or both mirrored, a third profile of another use, two different leaves with a
+        // cover, the same leaf without one, a gap past any window: left out.
+        meeting(&[s200, s200, c67], 0.0, 5.0, [0, 0]),
+        meeting(&[s200, s200, c67], 0.0, 5.0, [1, 1]),
+        meeting(&[s200, s200, ("S70\\M30.DXF", 8060)], 0.0, 5.0, [1, 0]),
+        meeting(&[z210, s200, c67], 0.0, 5.0, [1, 0]),
+        meeting(&[s200, s200], 0.0, 5.0, [1, 0]),
+        meeting(&[z210, s200], 0.0, 500.0, [1, 0]),
+    ];
+    let mut nodes = Nodes::default();
+    nodes.read(&node_file(&records)).unwrap();
+    assert_eq!(nodes.meetings("S70", "S200"), (vec![(key("S70", "C67"), 5.0)], vec![(key("S70", "Z210"), -31.0)]));
+    assert_eq!(nodes.meetings("S70", "Z210"), (vec![], vec![]));
+}
+
+#[test]
+fn a_sash_takes_its_meeting_rules_from_its_own_series_first() {
+    let (s200, z210, c67) = (("S70\\S200.DXF", 8090), ("S70\\Z210.DXF", 8090), ("S70\\C67.DXF", 0));
+    let mut records = vec![
+        meeting(&[s200, s200, c67], 0.0, 5.0, [1, 0]),
+        meeting(&[s200, s200, c67], 0.0, 5.0, [1, 0]),
+        meeting(&[s200, s200, c67], 0.0, 4.0, [1, 0]),
+        meeting(&[z210, s200], 31.0, 0.0, [1, 0]),
+        // A cover the series doesn't have: no rule.
+        meeting(&[("S70\\S300.DXF", 8090), ("S70\\S300.DXF", 8090), ("S70\\C99.DXF", 0)], 0.0, 5.0, [1, 0]),
+    ];
+    // The same stile code drawn in another series' folder, more often: the series' own wins.
+    records.extend((0..3).map(|_| meeting(&[("S80\\Z210.DXF", 8090), s200], 20.0, 0.0, [1, 0])));
+    // Two-sash styles with the cover: a window's 35 short of its leaves and a door's 17.5, the
+    // same cover drawn in another folder more often 20 short.
+    let style = |pieces: &[(&str, &str)]| {
+        let mut s = String::from("<FP_TREE><FP_PREVIEW></FP_PREVIEW>");
+        for (door, f) in pieces {
+            s.push_str(&format!("<FP_MACRO DoorWin=\"{door}\"/><FP_PIECE DXF=\"S70\\C67.DXF\" Type=\"8150\" CFormula=\"{f}\"/>"));
+        }
+        s.replace("S70\\C67", if pieces.len() > 2 { "COMUNI\\C67" } else { "S70\\C67" }).into_bytes()
+    };
+    let zip = |own: bool| {
+        let mut files = vec![
+            dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+            dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+            dxf("S70", "S70", "S300", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+            dxf("S70", "S70", "Z210", drawn(78.0, 95.0, false, "Anta a Z", &[("VC_START", [10.0, 65.0])])),
+            dxf("S70", "S70", "C67", drawn(20.0, 67.0, false, "Riporto", &[])),
+            ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+            ("Accessori/ACME/Acme.pru".into(), b"S70;F100;8050\r\nS70;S200;8090\r\nS70;S300;8090\r\nS70;Z210;8090\r\nS70;C67;8150".to_vec()),
+            ("Profili/ACME/S70/str/S70/Varie/COMUNE.STR".into(), style(&[("0", "-20"), ("0", "-20"), ("1", "MAX-10")])),
+        ];
+        if own {
+            files.push(("Profili/ACME/S70/str/S70/Finestre/F2A.STR".into(), style(&[("0", "-35"), ("1", "MAX-17.5")])));
+        }
+        zip_of(&files)
+    };
+    let fallback = import("acme.fpz", &zip(false)).unwrap();
+    let cover = |i: &super::Import| i.catalog.series("S70").unwrap().meetings.iter().map(|m| m.trim).collect::<Vec<_>>();
+    assert_eq!(cover(&fallback), [0.0, 20.0]);
+    let import = import("acme.fpz", &zip(true)).unwrap();
+    assert_eq!(cover(&import), [0.0, 35.0]);
+    let j = import.report.joints;
+    assert_eq!((j.cover_pieces, j.cover_trims), (5, 1));
+    assert!(import.report.notes.iter().any(|n| n.contains("5 meeting covers in the styles gave 1 meeting rules")), "{:?}", import.report.notes);
+    let s = import.catalog.series("S70").unwrap();
+    let rules: Vec<_> = s.meetings.iter().map(|m| (m.sash.as_str(), m.kind, m.profile.as_str(), m.gap)).collect();
+    assert_eq!(rules, [("S200", MeetingKind::Rebated, "Z210", -31.0), ("S200", MeetingKind::Cover, "C67", 5.0)]);
+    let c = import.report.calc;
+    assert_eq!((c.meeting_nodes, c.meetings), (8, 2));
+    assert!(import.report.notes.iter().any(|n| n.contains("8 sash–sash nodes gave 2 meeting rules")), "{:?}", import.report.notes);
+    import.catalog.validate().unwrap();
 }

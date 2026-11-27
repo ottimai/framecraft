@@ -1,6 +1,6 @@
 use framecraft_catalog::{Catalog, Role, demo70};
-use framecraft_doc::{CellPath, Dir, Hand, Job, NewPosition, Opening, Pricing, ProfileBasis};
-use framecraft_geom::{Rect, limits};
+use framecraft_doc::{CellPath, Dir, Hand, Job, Meeting, NewPosition, Opening, Pricing, ProfileBasis};
+use framecraft_geom::{MeetingKind, Rect, limits};
 
 use super::{CalcError, Cascade, bom, calc_job, cascade, mm1, money, uw};
 
@@ -1098,4 +1098,139 @@ fn kit_pieces_on_the_handle_height_take_the_positions_or_the_kits_or_are_left_ou
     let mut got = pieces(&b);
     got.sort_by(|a, b| a.1.total_cmp(&b.1));
     assert_eq!(got, [("D70-350".to_string(), 477.0, 3), ("D70-350".to_string(), 585.0, 3)]);
+}
+
+/// A two-sash window as Gastaldello's ECO68 makes it: a 28 mm frame, 46 mm sashes overlapping
+/// it by 6 mm, glass set 8 mm back from every member, a 59 mm rebated meeting stile with the
+/// leaves' outer edges passing by 31 mm, or a 67 mm cover with a 5 mm gap between the leaves.
+fn eco68() -> Catalog {
+    let mut cat = cat();
+    let s = &mut cat.series[0];
+    s.sash_min = [0.0, 0.0];
+    let set = |p: &mut framecraft_catalog::Profile, face: f64, overlap: f64| {
+        (p.face, p.overlap, p.glass_bite) = (face, overlap, -8.0);
+    };
+    for p in &mut s.profiles {
+        match p.code.as_str() {
+            "D70-100" => set(p, 28.0, 0.0),
+            "D70-200" => set(p, 46.0, 6.0),
+            _ => {}
+        }
+    }
+    let mut zt = s.profile("D70-200").unwrap().clone();
+    (zt.code, zt.face) = ("ZT59".into(), 59.0);
+    let mut cover = s.profile("D70-300").unwrap().clone();
+    (cover.code, cover.role, cover.face, cover.glass_bite) = ("COVER67".into(), Role::Other, 67.0, 0.0);
+    s.profiles.extend([zt, cover]);
+    let rule = |kind, profile: &str, gap, trim| framecraft_catalog::MeetingRule { sash: "D70-200".into(), kind, profile: profile.into(), gap, trim };
+    s.meetings = vec![rule(MeetingKind::Rebated, "ZT59", -31.0, 0.0), rule(MeetingKind::Cover, "COVER67", 5.0, 37.0)];
+    cat.validate().unwrap();
+    cat
+}
+
+fn two_sash_job(kind: MeetingKind, main: Hand) -> Job {
+    let mut job = Job::new("J1", "demo");
+    let id = job.add_position(window(1400.0, 1500.0, 1)).unwrap();
+    job.update_position(id, |pos| {
+        pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })?;
+        pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+        pos.style.set_meeting(&CellPath::root(), Some(Meeting { kind, main }))
+    })
+    .unwrap();
+    job
+}
+
+/// The ECO68 two-sash window at 1400 × 1500 against FP Pro's own glass sizes for the same style
+/// (`FIN 2AR` with the rebated "T" stile, and `FIN 2AR - STULP`): 579 × 1348 and 567.5 × 1348.
+#[test]
+fn two_leaves_meeting_without_a_mullion_match_the_incumbents_glass() {
+    let cat = eco68();
+    // Rebated: the secondary (left) leaf's 59 mm stile and the main leaf's 46 mm one leave 74 mm
+    // between the glass, symmetric about the 700 axis, their outer edges 31 mm past each other.
+    let b = bom(two_sash_job(MeetingKind::Rebated, Hand::Right).positions.front().unwrap(), &cat).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert!(b.members.iter().all(|m| m.role != Role::Mullion), "no mullion between the leaves");
+    let (left, right) = (&b.lights[0], &b.lights[1]);
+    assert_rect(left.sash.unwrap(), 22.0, 22.0, 722.0, 1478.0);
+    assert_rect(right.sash.unwrap(), 691.0, 22.0, 1378.0, 1478.0);
+    assert_rect(left.visible, 68.0, 68.0, 663.0, 1432.0);
+    assert_rect(right.visible, 737.0, 68.0, 1332.0, 1432.0);
+    for l in [left, right] {
+        assert_close(l.pane.width(), 579.0);
+        assert_close(l.pane.height(), 1348.0);
+    }
+    // The left leaf's meeting stile is the "T", mitred to its rails: 46 mm rails meeting a 59 mm
+    // stile are cut at atan(46 / 59) there.
+    let leaf = |path: &str| -> Vec<(&str, f64, [f64; 2])> {
+        b.members.iter().filter(|m| m.role == Role::Sash && m.light == Some(p(path))).map(|m| (m.profile.as_str(), m.length, m.angles)).collect()
+    };
+    let (a, c) = (46f64.atan2(59.0).to_degrees(), 59f64.atan2(46.0).to_degrees());
+    let l = leaf("0");
+    assert_eq!(l.iter().map(|m| (m.0, m.1)).collect::<Vec<_>>(), [("D70-200", 700.0), ("ZT59", 1456.0), ("D70-200", 700.0), ("D70-200", 1456.0)]);
+    assert_close(l[0].2[1], a);
+    assert_close(l[1].2[0], c);
+    assert_close(l[2].2[0], a);
+    assert_eq!(
+        leaf("1").iter().map(|m| (m.0, m.1)).collect::<Vec<_>>(),
+        [("D70-200", 687.0), ("D70-200", 1456.0), ("D70-200", 687.0), ("D70-200", 1456.0)]
+    );
+    // The left leaf main instead: the "T" goes on the right leaf, and the glass stays the same.
+    let b = bom(two_sash_job(MeetingKind::Rebated, Hand::Left).positions.front().unwrap(), &cat).unwrap();
+    assert_rect(b.lights[0].sash.unwrap(), 22.0, 22.0, 709.0, 1478.0);
+    assert_rect(b.lights[1].sash.unwrap(), 678.0, 22.0, 1378.0, 1478.0);
+    assert!(b.members.iter().any(|m| m.profile == "ZT59" && m.light == Some(p("1"))));
+    assert!(b.lights.iter().all(|l| close(l.pane.width(), 579.0, 1e-9)));
+
+    // Cover: both leaves keep their 46 mm stile with 5 mm between their outer edges, and the
+    // 67 mm cover on the axis is cut 37 mm shorter than the leaves.
+    let b = bom(two_sash_job(MeetingKind::Cover, Hand::Right).positions.front().unwrap(), &cat).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_rect(b.lights[0].sash.unwrap(), 22.0, 22.0, 697.5, 1478.0);
+    assert_rect(b.lights[1].sash.unwrap(), 702.5, 22.0, 1378.0, 1478.0);
+    for l in &b.lights {
+        assert_close(l.pane.width(), 567.5);
+        assert_close(l.pane.height(), 1348.0);
+    }
+    let covers: Vec<_> = b.members.iter().filter(|m| m.profile == "COVER67").collect();
+    assert_eq!(covers.len(), 1);
+    assert_eq!((covers[0].role, covers[0].length, covers[0].angles, covers[0].divider), (Role::Other, 1419.0, [90.0, 90.0], Some(0)));
+    assert_eq!(covers[0].light, Some(p("0")), "fixed on the secondary leaf");
+    assert_eq!((covers[0].outline[0].x, covers[0].outline[2].x, covers[0].outline[0].y), (666.5, 733.5, 40.5));
+    assert!(b.cuts.iter().any(|c| c.profile == "COVER67" && c.length == 1419.0));
+
+    // A series without the rule says so.
+    let mut none = eco68();
+    none.series[0].meetings.clear();
+    let e = bom(two_sash_job(MeetingKind::Cover, Hand::Right).positions.front().unwrap(), &none).unwrap_err();
+    assert!(e.to_string().contains("series D70 has no meeting cover for two leaves of D70-200"), "{e}");
+}
+
+/// Two door leaves meeting with a cover: no mullion, the door leaf all round each, a threshold
+/// under both, and the cover cut short by half the trim at the top only, down to the leaves' foot.
+#[test]
+fn two_door_leaves_meet_with_a_cover_cut_short_at_the_top() {
+    let cat = demo70().unwrap();
+    let mut job = Job::new("J1", "demo");
+    let id = job.add_position(window(1600.0, 2300.0, 1)).unwrap();
+    job.update_position(id, |pos| {
+        pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+        pos.style.set_opening(&p("0"), Opening::Door { hinge: Hand::Left, outward: false })?;
+        pos.style.set_opening(&p("1"), Opening::Door { hinge: Hand::Right, outward: false })?;
+        pos.style.set_meeting(&CellPath::root(), Some(Meeting { kind: MeetingKind::Cover, main: Hand::Right }))
+    })
+    .unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert!(b.members.iter().all(|m| m.role != Role::Mullion), "no mullion between the leaves");
+    assert!(b.members.iter().any(|m| m.role == Role::Threshold));
+    for l in &b.lights {
+        assert!(b.members.iter().filter(|m| m.role == Role::Sash && m.light.as_ref() == Some(&l.path)).all(|m| m.profile == "D70-400"));
+    }
+    let (left, right) = (b.lights[0].sash.unwrap(), b.lights[1].sash.unwrap());
+    assert_close(right.x0 - left.x1, 4.0);
+    assert_close(b.lights[0].pane.width(), b.lights[1].pane.width());
+    let cover = b.members.iter().find(|m| m.profile == "D70-600").unwrap();
+    assert_eq!(cover.light, Some(p("0")), "fixed on the secondary leaf");
+    assert_close(cover.length, left.height() - 15.0);
+    assert_close(cover.outline[0].y, left.y0 + 15.0);
+    assert_close(cover.outline[2].y, left.y1);
 }

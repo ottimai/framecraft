@@ -10,8 +10,8 @@ wasm, and lets the egui frontend be replaced without touching the engine.
 |---|---|---|
 | L0 | `geom` | Millimetre units and the size caps in `limits`, elevation rectangles, member outlines with mitred or butt ends |
 | L0 | `i18n` | The interface languages (English, Italian): `tr`/`trf` lookups baked from `locales/*.toml` at build time, the current language (per process, or per thread with `scoped`), and number, money and date formats that follow it |
-| L1 | `doc` | The job model: a job with its customer, site and settings, and items (positions) with sizes, quantities and a style. A style is a rectangular frame whose split tree of mullions and transoms ends in openings with their infill |
-| L1 | `catalog` | Profile catalogs: series with their profiles (role, face, depth, bar length, price, weight, section), glass, colours, accessories and the kit rules that put hardware on an opening |
+| L1 | `doc` | The job model: a job with its customer, site and settings, and items (positions) with sizes, quantities and a style. A style is a rectangular frame whose split tree of mullions and transoms ends in openings with their infill; a vertical split's divider may be a meeting of two leaves instead of a mullion (`Split::meeting`, `style.setMeeting`) |
+| L1 | `catalog` | Profile catalogs: series with their profiles (role, face, depth, bar length, price, weight, section), glass, colours, accessories, the kit rules that put hardware on an opening and the meeting rules of two leaves with no mullion |
 | L2 | `optimize` | One-dimensional cutting stock: pieces nested into stock bars with kerf, head and end trim and a minimum offcut. It depends on nothing internal |
 | L2 | `calc` | The calculation: members and their cut lengths and angles, glass sizes, accessories by kit rule, weights, Uw and the cost cascade for a job. It uses `optimize` (same layer, allowed explicitly) for the bar plan |
 | L3 | `render` | Elevation drawings as a vector scene (profiles at their real faces, glass, opening symbols, dimension lines) with a built-in stroke font, rasterised on tiny-skia. Every pixel and printed line comes from here |
@@ -121,10 +121,15 @@ does the same for every label the window builds from the engine's tables.
   from the nodes drawn with the frame moved through the depth (an outward-opening sash) only for
   a sash without a usable node as drawn,
   each profile's glass bite from the nodes of its beads and their glass (where the glass's edge
-  is from the line the face ends at, negative), and each mullion's and transom's engagement from
-  the frame–mullion nodes; `format::fpz_styles` sets each frame's, sash's and bead's joint from
+  is from the line the face ends at, negative), each mullion's and transom's engagement from
+  the frame–mullion nodes, and each sash's meeting rules (`catalog::MeetingRule`: how two leaves
+  of it meet with no mullion, rebated or with a cover, and the gap between their meeting edges)
+  from the sash–sash nodes, one sash drawn mirrored (byte 147 or 173) and their places along
+  the axis at 159 and 185; `format::fpz_styles` sets each frame's, sash's and bead's joint from
   its series' styles (the bars of each style's preview, before its section drawings: mitred, or
-  cut square with the horizontals or the verticals running through). FrameCraft reads the drawings, those values and those tables,
+  cut square with the horizontals or the verticals running through), and each meeting cover's
+  trim from the length formula of the styles' covers (`Type="8150"`, `CFormula`; a door's is
+  half a window's, at the top only). FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer
   reads it again.

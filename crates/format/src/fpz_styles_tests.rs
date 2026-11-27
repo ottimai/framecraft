@@ -214,3 +214,46 @@ fn a_style_is_read_only_up_to_its_section_drawings() {
     st.take(&window()[..]).unwrap();
     assert_eq!(st.votes("S70", "B24").long, 4);
 }
+
+/// A piece of a style's node tree: its drawing, use code and length formula.
+type Piece<'a> = (&'a str, u16, &'a str);
+
+/// A style whose node tree has the given sash macros and pieces in order: `Some(door)` a sash
+/// node's macro saying whether it is a door's (`None` saying nothing), then pieces as (drawing,
+/// use code, length formula).
+fn covers(items: &[(Option<bool>, &[Piece])]) -> String {
+    let mut s = String::from("<FP_TREE Version=\"9\">\r\n<FP_PREVIEW Width=\"1000\">\r\n</FP_PREVIEW>\r\n");
+    for (door, pieces) in items {
+        let dw = door.map_or(String::new(), |d| format!(" DoorWin=\"{}\"", u8::from(d)));
+        s.push_str(&format!("<FP_NODE ElementType=\"8610\"><FP_MACRO CentralProfile=\"1\"{dw}/>\r\n"));
+        for (name, code, f) in *pieces {
+            s.push_str(&format!("<FP_PIECE DXF=\"{name}\" Type=\"{code}\" CFormula=\"{f}\"/>\r\n"));
+        }
+        s.push_str("</FP_NODE>\r\n");
+    }
+    s.push_str("<FP_SECTIONS><FP_PIECE DXF=\"S70\\C67.DXF\" Type=\"8150\" CFormula=\"-1\"/></FP_SECTIONS>\r\n</FP_TREE>\r\n");
+    s
+}
+
+#[test]
+fn a_door_cover_is_trimmed_half_as_much_as_a_window_cover() {
+    let c = "S70\\C67.DXF";
+    let text = covers(&[
+        (Some(false), &[(c, 8150, "-35"), ("S70\\S200.DXF", 8090, "-35")]),
+        // A door's, cut short of the taller leaf: twice its formula is the window's trim.
+        (Some(true), &[(c, 8150, "MAX-17.5")]),
+        // A macro saying nothing leaves the last one's word; formulas past any cover or not a
+        // number say nothing.
+        (None, &[(c, 8150, " max -17.5 "), (c, 8150, "-9999"), (c, 8150, "HEIGHT-35"), (c, 8150, "NaN"), (c, 8150, "")]),
+        (Some(false), &[(c, 8150, "+3"), ("S70\\Q.DXF", 8150, "-5"), ("junk", 8150, "-5")]),
+    ]);
+    let mut st = Styles::new(u64::MAX);
+    st.read(&text);
+    assert_eq!(st.trims("S70", "C67"), [35.0, 35.0, 35.0, -3.0]);
+    assert_eq!(st.trims("S70", "Q"), [5.0]);
+    assert_eq!(st.trims("S70", "S200"), Vec::<f64>::new());
+    // Cut short of its preview: the same tree read.
+    let mut st = Styles::new(u64::MAX);
+    st.read(text.split_once("</FP_PREVIEW>").unwrap().1);
+    assert_eq!(st.trims("S70", "C67").len(), 4);
+}

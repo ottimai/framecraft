@@ -1,9 +1,10 @@
 use framecraft_calc::{Bom, bom};
 use framecraft_catalog::demo70;
-use framecraft_doc::{CellPath, Dir, Hand, Job, NewPosition, Opening, Style};
+use framecraft_doc::{CellPath, Dir, Hand, Job, Meeting, NewPosition, Opening, Style};
+use framecraft_geom::MeetingKind;
 use framecraft_geom::{Point, Vec2};
 
-use super::{Color, Item, RenderError, Scene, View, elevation, light_at, mm_label, png, rasterize};
+use super::{Color, Item, Palette, RenderError, Scene, View, elevation, light_at, mm_label, png, rasterize};
 
 fn p(s: &str) -> CellPath {
     CellPath::parse(s).unwrap()
@@ -149,6 +150,77 @@ fn door_handles_stay_inside_the_leaf() {
             let e = elevation(&pos.style, b, &View::new(300.0, 500.0)).unwrap();
             png(&e.scene, 1.0).unwrap();
         }
+    }
+}
+
+/// Two leaves meeting with a cover: the cover is drawn over both leaves, not hidden under them.
+#[test]
+fn a_meeting_cover_is_drawn_over_the_leaves() {
+    let mut job = Job::new("J1", "demo");
+    let new = NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width: 1200.0, height: 1400.0, qty: 1 };
+    let id = job.add_position(new).unwrap();
+    job.update_position(id, |pos| {
+        pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+        pos.style.set_opening(&p("0"), Opening::Casement { hinge: Hand::Left, outward: false })?;
+        pos.style.set_opening(&p("1"), Opening::Casement { hinge: Hand::Right, outward: false })?;
+        pos.style.set_meeting(&CellPath::root(), Some(Meeting { kind: MeetingKind::Cover, main: Hand::Right }))
+    })
+    .unwrap();
+    let pos = job.positions.front().unwrap().clone();
+    let b = bom(&pos, &demo70().unwrap()).unwrap();
+    let e = elevation(&pos.style, Some(&b), &View::new(600.0, 700.0)).unwrap();
+    // Each member's fill, by where its outline's first corner lands.
+    let at = |m: &framecraft_calc::Member| {
+        let first = e.fit.to_view(m.outline[0]);
+        e.scene
+            .items
+            .iter()
+            .position(|i| matches!(i, Item::Fill { path, .. } if path.elements().first().and_then(|el| el.end_point()).is_some_and(|q| q.distance(first) < 1e-9)))
+            .unwrap()
+    };
+    let cover = b.members.iter().find(|m| m.profile == "D70-600").unwrap();
+    let sashes: Vec<usize> = b.members.iter().filter(|m| m.role == framecraft_catalog::Role::Sash).map(at).collect();
+    assert_eq!(sashes.len(), 8);
+    assert!(sashes.iter().all(|&s| s < at(cover)), "{sashes:?} {}", at(cover));
+}
+
+/// Of two leaves meeting with no mullion only the main one has a handle: the secondary leaf is
+/// opened from its edge. Two leaves either side of a mullion have one each.
+#[test]
+fn only_the_main_leaf_of_a_meeting_has_a_handle() {
+    let handles = |meeting: Option<Meeting>| {
+        let mut job = Job::new("J1", "demo");
+        let new = NewPosition { series: "D70".into(), colour: "RAL9010".into(), glass: "G24".into(), width: 1200.0, height: 1400.0, qty: 1 };
+        let id = job.add_position(new).unwrap();
+        job.update_position(id, |pos| {
+            pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+            pos.style.set_opening(&p("0"), Opening::Casement { hinge: Hand::Left, outward: false })?;
+            pos.style.set_opening(&p("1"), Opening::Casement { hinge: Hand::Right, outward: false })?;
+            pos.style.set_meeting(&CellPath::root(), meeting)
+        })
+        .unwrap();
+        let pos = job.positions.front().unwrap().clone();
+        let b = bom(&pos, &demo70().unwrap()).unwrap();
+        let e = elevation(&pos.style, Some(&b), &View::new(600.0, 700.0)).unwrap();
+        let ink = Palette::default().outline;
+        // Each handle is a filled rectangle: its path's points, one of them on the main leaf.
+        let rects: Vec<f64> = e
+            .scene
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Fill { path, color } if *color == ink => path.elements().first().and_then(|el| el.end_point()).map(|q| q.x),
+                _ => None,
+            })
+            .collect();
+        (rects, e.fit.to_view(Point::new(600.0, 0.0)).x)
+    };
+    let (two, _) = handles(None);
+    assert_eq!(two.len(), 2, "{two:?}");
+    for (kind, main) in [(MeetingKind::Cover, Hand::Right), (MeetingKind::Cover, Hand::Left), (MeetingKind::Rebated, Hand::Right)] {
+        let (one, axis) = handles(Some(Meeting { kind, main }));
+        assert_eq!(one.len(), 1, "{kind:?} {main:?} {one:?}");
+        assert_eq!(one[0] > axis, main == Hand::Right, "{kind:?} {main:?} {one:?} {axis}");
     }
 }
 

@@ -4,8 +4,8 @@
 //! A command names its position with `id` (default: the selected one) and its cell with `cell`, a
 //! path such as `0.1` (default: the selected cell; `""` is the whole style).
 
-use framecraft_doc::{Cell, CellPath, Dir, Hand, Opening, Style};
-use framecraft_geom::limits;
+use framecraft_doc::{Cell, CellPath, Dir, Hand, Meeting, Opening, Style};
+use framecraft_geom::{MeetingKind, limits};
 use serde_json::{Value, json};
 
 use crate::cmd::CommandSpec;
@@ -27,6 +27,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("style.addTransom", "Transom", "{id?, cell?, parts? (default 2: one transom)}", true, add_transom),
         spec!("style.merge", "Merge", "{id?, cell? (a split, or a light: its split)}", true, merge),
         spec!("style.setOpening", "Swing casement", OPENING_DOC, true, set_opening),
+        spec!(
+            "style.setMeeting",
+            "Leaves meeting with no mullion",
+            "{id?, cell? (a split of two side-hung lights, or one of them), meeting (none: a mullion between the leaves | rebated: a rebated stile on the second leaf | cover: a cover strip on the second leaf), main? (left: the left leaf opens first | right: the right leaf opens first)}",
+            true,
+            set_meeting
+        ),
         spec!("style.changeOpeningSide", "Change opening side", "{id?, cell?}", true, change_side),
         spec!("style.setGlass", "Glass", "{id?, cell?, glass (a catalog glass code; \"\": the position's glass)}", true, set_glass),
         spec!("style.setPartSize", "Part size", "{id?, cell?, size (mm; 0 shares what the sized parts leave)}", true, set_part_size),
@@ -92,14 +99,9 @@ fn add_transom(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn merge(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "style.merge";
-    let (id, mut cell) = place(s, cmd, p)?;
+    let (id, cell) = place(s, cmd, p)?;
     // A light stands for the split it is part of.
-    if matches!(s.job()?.position(id)?.style.cell(&cell)?, Cell::Light(_)) {
-        cell = cell
-            .parent()
-            .map(|(parent, _)| parent)
-            .ok_or_else(|| EngineError::Disabled(cmd.into(), "the style is one light: there is nothing to merge".into()))?;
-    }
+    let cell = split_of(s, cmd, id, cell, "there is nothing to merge")?;
     edit(s, cmd, id, |st| st.merge(&cell))?;
     select(s, id, cell.clone());
     Ok(json!({"id": id, "cell": cell.to_string()}))
@@ -112,6 +114,39 @@ fn set_opening(s: &mut Session, p: &Value) -> Result<Value> {
     let opening = Opening::parse(name.trim()).ok_or_else(|| bad(cmd, format!("`opening` must be one of {}", Opening::NAMES.join(", "))))?;
     edit(s, cmd, id, |st| st.set_opening(&cell, opening))?;
     Ok(json!({"id": id, "cell": cell.to_string(), "opening": opening.name()}))
+}
+
+/// The split `cell` names: itself, or the split a light is part of (`what` says why the whole
+/// style being one light won't do).
+fn split_of(s: &Session, cmd: &str, id: u64, cell: CellPath, what: &str) -> Result<CellPath> {
+    if !matches!(s.job()?.position(id)?.style.cell(&cell).map_err(crate::refused(cmd))?, Cell::Light(_)) {
+        return Ok(cell);
+    }
+    cell.parent().map(|(parent, _)| parent).ok_or_else(|| EngineError::Disabled(cmd.into(), format!("the style is one light: {what}")))
+}
+
+/// Makes a split's two leaves meet with no mullion between them, or puts the mullion back.
+fn set_meeting(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "style.setMeeting";
+    let (id, cell) = place(s, cmd, p)?;
+    let name = req_string(cmd, p, "meeting")?;
+    let kind = match name.trim() {
+        "none" => None,
+        other => Some(MeetingKind::parse(other).ok_or_else(|| bad(cmd, "`meeting` must be one of none, rebated, cover"))?),
+    };
+    let main = match opt_string(cmd, p, "main")? {
+        None => Hand::Right,
+        Some(h) => Hand::parse(h.trim()).ok_or_else(|| bad(cmd, "`main` must be left or right"))?,
+    };
+    let split = split_of(s, cmd, id, cell, "two leaves need a split side by side")?;
+    edit(s, cmd, id, |st| st.set_meeting(&split, kind.map(|kind| Meeting { kind, main })))?;
+    select(s, id, split.clone());
+    Ok(json!({
+        "id": id,
+        "split": split.to_string(),
+        "meeting": kind.map_or("none", MeetingKind::name),
+        "main": kind.map(|_| main.name()),
+    }))
 }
 
 fn change_side(s: &mut Session, p: &Value) -> Result<Value> {
@@ -229,7 +264,13 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         .iter()
         .map(|d| {
             json!({
-                "kind": if d.is_vertical() { "mullion" } else { "transom" },
+                "kind": match (d.meeting, d.is_vertical()) {
+                    (Some(_), _) => "meeting",
+                    (None, true) => "mullion",
+                    (None, false) => "transom",
+                },
+                "meeting": d.meeting.map(|m| m.kind.name()),
+                "main": d.meeting.map(|m| m.main.name()),
                 "split": d.split.to_string(),
                 "index": d.index,
                 "at": d.at,

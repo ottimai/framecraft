@@ -90,11 +90,14 @@ pub static MENU: &[MenuItem] = &[
     m!("Design/Item/Other", "Glazing bead", "style.glazingBead"),
     m!("Design/Item/Other", "Glass", "style.setGlass"),
     m!("Design/Item/Other", "Panel bead", "style.panelBead"),
-    // FrameCraft's own (in `OWN`): the general forms the Mullion and Transom buttons are cases of.
+    // FrameCraft's own (in `OWN`): the general forms the Mullion and Transom buttons are cases of,
+    // and two leaves meeting with no mullion (the incumbent's two-sash casement macro, its central
+    // profile chosen there).
     m!("Design/Item", SEP, ""),
     m!("Design/Item", "Split…", "style.split"),
     m!("Design/Item", "Merge", "style.merge"),
     m!("Design/Item", "Part size…", "style.setPartSize"),
+    m!("Design/Item", "Leaves meeting…", "style.setMeeting"),
     m!("Design/Piece", "Define profiles", "style.defineProfiles"),
     m!("Design/Piece", "Piece correction", "style.pieceCorrection"),
     m!("Design/Piece", "Inspect", "style.inspect"),
@@ -243,7 +246,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 35] = [
+const OWN: [&str; 36] = [
     "file.saveAs",
     "app.setLanguage",
     "app.checkForUpdates",
@@ -253,6 +256,7 @@ const OWN: [&str; 35] = [
     "style.split",
     "style.merge",
     "style.setPartSize",
+    "style.setMeeting",
     "file.list",
     "file.activate",
     "position.list",

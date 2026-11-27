@@ -10,6 +10,7 @@ description = "FrameCraft egui frontend (ribbon, jobs and items tree, style desi
 workspace = true
 
 [dependencies]
+framecraft-geom = { workspace = true }
 framecraft-doc = { workspace = true }
 framecraft-catalog = { workspace = true }
 framecraft-calc = { workspace = true }

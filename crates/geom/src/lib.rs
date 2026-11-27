@@ -151,6 +151,37 @@ pub enum Joint {
     Short,
 }
 
+/// How the two leaves of a two-sash window meet where a mullion would otherwise stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeetingKind {
+    /// The secondary leaf's meeting stile is a rebated profile the main leaf closes against (the
+    /// incumbent's "ZT").
+    Rebated,
+    /// Both leaves keep their own stile, and a cover profile fixed on the secondary leaf closes
+    /// the gap between them (the incumbent's "STULP").
+    Cover,
+}
+
+impl MeetingKind {
+    /// The command-parameter spelling.
+    pub fn name(self) -> &'static str {
+        match self {
+            MeetingKind::Rebated => "rebated",
+            MeetingKind::Cover => "cover",
+        }
+    }
+
+    /// `rebated` (or `zt`) and `cover` (or `stulp`), any case.
+    pub fn parse(s: &str) -> Option<MeetingKind> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rebated" | "zt" => Some(MeetingKind::Rebated),
+            "cover" | "stulp" => Some(MeetingKind::Cover),
+            _ => None,
+        }
+    }
+}
+
 /// The four corners (outer start, outer end, inner end, inner start) of the member of width `face`
 /// lying along `side` inside `outer`. `start`/`end` are this member's joints at its two ends
 /// (clockwise), and `start_face`/`end_face` the face widths of the neighbours it meets there.

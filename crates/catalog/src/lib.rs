@@ -7,7 +7,7 @@
 //! [`Catalog::validate`] before use: a catalog file is hostile input like any other.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-use framecraft_geom::{Joint, check_mm, check_range, limits};
+use framecraft_geom::{Joint, MeetingKind, check_mm, check_range, limits};
 use serde::{Deserialize, Serialize};
 
 mod demo;
@@ -250,6 +250,31 @@ pub struct BeadRule {
     pub profile: String,
 }
 
+/// How the two leaves of a two-sash window of one leaf profile meet, with no mullion between
+/// them: the secondary leaf's rebated stile, or the cover fixed on it, and where the leaves'
+/// meeting edges are from each other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeetingRule {
+    /// The leaf profile (a sash or a door leaf), the same on both leaves.
+    pub sash: String,
+    pub kind: MeetingKind,
+    /// The secondary leaf's meeting stile ([`MeetingKind::Rebated`]) or the cover
+    /// ([`MeetingKind::Cover`]).
+    pub profile: String,
+    /// The clear gap between the two leaves' meeting edges (mm), the left leaf's to the right
+    /// one's: negative where one passes the other (a rebated stile closing over the other leaf).
+    pub gap: f64,
+    /// How much shorter than the leaf's outer height a window's cover is cut (mm). A door's is
+    /// cut short by half as much, at the top only.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trim: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 /// The kinds of light a kit rule can apply to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -434,6 +459,9 @@ pub struct Series {
     pub profiles: Vec<Profile>,
     #[serde(default)]
     pub beads: Vec<BeadRule>,
+    /// How two leaves meet in a two-sash window, by leaf profile and kind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meetings: Vec<MeetingRule>,
     #[serde(default)]
     pub kits: Vec<KitRule>,
     /// The groups of optional kits a window of the series may add on.
@@ -563,6 +591,18 @@ impl Series {
     /// The divider inside a sash (the sash mullion, else the series mullion).
     pub fn sash_divider(&self) -> Result<&Profile, CatalogError> {
         if self.defaults.sash_mullion.is_empty() { self.default_profile(Role::Mullion) } else { self.profile(&self.defaults.sash_mullion) }
+    }
+
+    /// How two leaves of `leaf` meet the `kind` way: the rule and its stile or cover.
+    pub fn meeting(&self, leaf: &Profile, kind: MeetingKind) -> Result<(&MeetingRule, &Profile), CatalogError> {
+        let rule = self.meetings.iter().find(|m| m.sash == leaf.code && m.kind == kind).ok_or_else(|| {
+            let what = match kind {
+                MeetingKind::Rebated => "rebated meeting stile",
+                MeetingKind::Cover => "meeting cover",
+            };
+            CatalogError::Invalid(format!("series {} has no {what} for two leaves of {}", self.code, leaf.code))
+        })?;
+        Ok((rule, self.profile(&rule.profile)?))
     }
 
     /// The bead for glass `thickness` mm thick.
@@ -940,6 +980,7 @@ impl Catalog {
         check_range(&format!("series {} Uf", s.code), s.uf, 0.0, 100.0)?;
         count("profiles", s.profiles.len())?;
         count("bead rules", s.beads.len())?;
+        count("meeting rules", s.meetings.len())?;
         count("kit rules", s.kits.len())?;
         unique(&format!("series {} profile", s.code), s.profiles.iter().map(|p| p.code.as_str()))?;
         for p in &s.profiles {
@@ -993,6 +1034,17 @@ impl Catalog {
             let p = s.profile(&b.profile)?;
             if p.role != Role::Bead {
                 return Err(CatalogError::Invalid(format!("series {}: bead rule names `{}`, a {}", s.code, p.code, p.role.name())));
+            }
+        }
+        let mut meetings = std::collections::BTreeSet::new();
+        for m in &s.meetings {
+            let w = |what: &str| format!("series {} meeting of {} {what}", s.code, m.sash);
+            s.profile(&m.sash)?;
+            s.profile(&m.profile)?;
+            check_range(&w("gap"), m.gap, -200.0, 200.0)?;
+            check_range(&w("trim"), m.trim, -1000.0, 1000.0)?;
+            if !meetings.insert((m.sash.as_str(), m.kind)) {
+                return Err(CatalogError::Invalid(w(&format!("is given twice ({})", m.kind.name()))));
             }
         }
         for k in &s.kits {

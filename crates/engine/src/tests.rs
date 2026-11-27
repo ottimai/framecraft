@@ -115,6 +115,8 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "direction" => json!("vertical"),
         "opening" => json!(if cmd == "style.setOpening" { "door_left" } else { "casement_left" }),
         "threshold" => json!("always"),
+        "meeting" => json!("none"),
+        "main" => json!("right"),
         "glass" => json!(""),
         "size" => json!(0),
         "status" => json!("order"),
@@ -479,6 +481,52 @@ fn split_merge_and_openings() {
     let info = ex(&mut s, "style.info", json!({}));
     assert_eq!((info["width"].as_f64(), info["height"].as_f64()), (Some(800.0), Some(1400.0)));
     assert_eq!(info["lights"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn two_leaves_meet_with_no_mullion() {
+    let mut s = Session::new();
+    window(&mut s);
+    ex(&mut s, "style.addMullion", json!({}));
+    // Two fixed lights can't meet: nothing changes.
+    let before = state(&s);
+    let e = s.execute("style.setMeeting", &json!({"cell": "", "meeting": "cover"})).unwrap_err();
+    assert!(e.to_string().contains("side hinges"), "{e}");
+    assert_eq!(state(&s), before);
+    ex(&mut s, "style.setOpening", json!({"cell": "0", "opening": "casement_right"}));
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "tilt_turn_left"}));
+    // Named by one of its lights, the split takes a cover; each leaf is hinged on its outer side.
+    let r = ex(&mut s, "style.setMeeting", json!({"cell": "1", "meeting": "stulp"}));
+    assert_eq!((r["split"].as_str(), r["meeting"].as_str(), r["main"].as_str()), (Some(""), Some("cover"), Some("right")));
+    let info = ex(&mut s, "style.info", json!({}));
+    let d = &info["dividers"][0];
+    assert_eq!((d["kind"].as_str(), d["meeting"].as_str(), d["main"].as_str()), (Some("meeting"), Some("cover"), Some("right")));
+    let openings: Vec<&str> = info["lights"].as_array().unwrap().iter().map(|l| l["opening"].as_str().unwrap()).collect();
+    assert_eq!(openings, ["casement_left", "tilt_turn_right"]);
+    let cuts = |s: &mut Session| {
+        let b = ex(s, "calc.position", json!({}));
+        b["cuts"].as_array().unwrap().iter().map(|c| (c["profile"].as_str().unwrap().to_string(), c["length"].as_f64().unwrap())).collect::<Vec<_>>()
+    };
+    let with_cover = cuts(&mut s);
+    assert!(with_cover.iter().any(|(p, _)| p == "D70-600"), "{with_cover:?}");
+    assert!(!with_cover.iter().any(|(p, _)| p == "D70-300"), "no mullion: {with_cover:?}");
+    // The rebated stile instead, the left leaf opening first.
+    let r = ex(&mut s, "style.setMeeting", json!({"meeting": "rebated", "main": "left"}));
+    assert_eq!((r["meeting"].as_str(), r["main"].as_str()), (Some("rebated"), Some("left")));
+    let rebated = cuts(&mut s);
+    assert!(rebated.iter().any(|(p, _)| p == "D70-210") && !rebated.iter().any(|(p, _)| p == "D70-600"), "{rebated:?}");
+    // A mullion again.
+    let r = ex(&mut s, "style.setMeeting", json!({"meeting": "none"}));
+    assert_eq!((r["meeting"].as_str(), r["main"].as_str()), (Some("none"), None));
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!(info["dividers"][0]["kind"], "mullion");
+    // The window, the mullion, two openings and three meetings.
+    assert_eq!(s.undo_depth(), (7, 0));
+    for bad in [json!({"meeting": "mullion"}), json!({"meeting": "cover", "main": "middle"}), json!({}), json!({"meeting": 3})] {
+        assert!(s.execute("style.setMeeting", &bad).is_err(), "{bad}");
+    }
+    ex(&mut s, "style.reset", json!({}));
+    assert!(matches!(s.execute("style.setMeeting", &json!({"meeting": "cover"})), Err(EngineError::Disabled(..))));
 }
 
 #[test]

@@ -1551,6 +1551,7 @@ dependencies = [
  "framecraft-catalog",
  "framecraft-doc",
  "framecraft-engine",
+ "framecraft-geom",
  "framecraft-i18n",
  "framecraft-render",
  "framecraft-update",
