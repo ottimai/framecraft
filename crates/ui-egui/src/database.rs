@@ -108,7 +108,7 @@ const SHAPES: &[(&str, Shape)] = &[
     ("labour", Shape::Codes),
     ("expenses", Shape::Codes),
     ("items", Shape::Rows(&[("accessory", Cell::Text), ("qty", Cell::Number), ("width", Cell::Optional), ("height", Cell::Optional)])),
-    ("beads", Shape::Rows(&[("profile", Cell::Text), ("min", Cell::Number), ("max", Cell::Number)])),
+    ("beads", Shape::Rows(&[("profile", Cell::Text), ("min", Cell::Number), ("max", Cell::Number), ("rebate", Cell::Optional)])),
     ("prices", Shape::Grid),
     ("defaults", Shape::Pairs),
 ];
@@ -498,6 +498,7 @@ pub fn column(name: &str) -> String {
         "face" => tr("Face (mm)"),
         "depth" => tr("Depth (mm)"),
         "glass_bite" => tr("Glass bite (mm)"),
+        "rebate" => tr("Glazing rebate (mm)"),
         "overlap" => tr("Overlap (mm)"),
         "wing" => tr("Wing (mm)"),
         "engagement" => tr("Engagement (mm)"),

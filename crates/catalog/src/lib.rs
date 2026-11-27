@@ -121,6 +121,11 @@ pub struct Profile {
     /// rebate floor or bead seat, with the glass on setting blocks in front of it.
     #[serde(default)]
     pub glass_bite: f64,
+    /// The depth of the profile's glazing rebate (mm), the seat the glass, its gaskets and the
+    /// glazing bead fill through the wall. With the glass's thickness it picks the bead: the
+    /// series' bead rules for this rebate. 0: not given, so any rule serves.
+    #[serde(default)]
+    pub rebate: f64,
     /// Sash only: how far the sash reaches past the edge of the light it closes, behind the frame
     /// or mullion (mm, per side). Negative for a sash that sits inside the light, that far from
     /// its edge (a flush door leaf).
@@ -152,6 +157,10 @@ pub struct Profile {
 fn default_bar() -> f64 {
     6500.0
 }
+
+/// How close a bead rule's rebate and a profile's must be to match (mm): the tables give them to
+/// a tenth.
+const REBATE_TOLERANCE_MM: f64 = 0.05;
 
 /// The most paths, and points over all paths, in one profile's section drawing.
 pub const MAX_SECTION_PATHS: usize = 2_000;
@@ -247,13 +256,17 @@ pub struct Accessory {
     pub price: f64,
 }
 
-/// Which glazing bead holds glass of a thickness: `min..=max` mm.
+/// Which glazing bead holds glass of a thickness, `min..=max` mm, in a profile of a glazing
+/// rebate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeadRule {
     pub min: f64,
     pub max: f64,
     pub profile: String,
+    /// The holding profile's glazing rebate ([`Profile::rebate`], mm) the rule is for; 0: any.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rebate: f64,
 }
 
 /// How the two leaves of a two-sash window of one leaf profile meet, with no mullion between
@@ -611,12 +624,24 @@ impl Series {
         Ok((rule, self.profile(&rule.profile)?))
     }
 
-    /// The bead for glass `thickness` mm thick.
-    pub fn bead_for(&self, thickness: f64) -> Result<&Profile, CatalogError> {
+    /// The bead for glass `thickness` mm thick in a profile of glazing rebate `rebate` mm (0: not
+    /// known): the first rule for that rebate, else the first for any profile, else the first
+    /// that holds the glass.
+    pub fn bead_for(&self, thickness: f64, rebate: f64) -> Result<&Profile, CatalogError> {
+        let rank = |b: &&BeadRule| {
+            if rebate > 0.0 && (b.rebate - rebate).abs() < REBATE_TOLERANCE_MM {
+                0
+            } else if b.rebate <= 0.0 {
+                1
+            } else {
+                2
+            }
+        };
         let rule = self
             .beads
             .iter()
-            .find(|b| thickness >= b.min && thickness <= b.max)
+            .filter(|b| thickness >= b.min && thickness <= b.max)
+            .min_by_key(rank)
             .ok_or_else(|| CatalogError::Missing { kind: "bead for glass thickness", code: format!("{thickness} mm") })?;
         self.profile(&rule.profile)
     }
@@ -997,6 +1022,7 @@ impl Catalog {
             check_range(&w("wing"), p.wing, 0.0, 200.0)?;
             check_range(&w("depth"), p.depth, 0.0, 1000.0)?;
             check_range(&w("glass bite"), p.glass_bite, -200.0, 200.0)?;
+            check_range(&w("glazing rebate"), p.rebate, 0.0, 1000.0)?;
             check_range(&w("overlap"), p.overlap, -200.0, 200.0)?;
             check_range(&w("engagement"), p.engagement, -200.0, 200.0)?;
             check_range(&w("bar length"), p.bar_length, 100.0, limits::MAX_LENGTH_MM)?;
@@ -1041,6 +1067,7 @@ impl Catalog {
         for b in &s.beads {
             check_mm("bead rule min", b.min)?;
             check_mm("bead rule max", b.max)?;
+            check_range("bead rule rebate", b.rebate, 0.0, 1000.0)?;
             let p = s.profile(&b.profile)?;
             if p.role != Role::Bead {
                 return Err(CatalogError::Invalid(format!("series {}: bead rule names `{}`, a {}", s.code, p.code, p.role.name())));

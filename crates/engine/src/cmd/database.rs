@@ -62,6 +62,7 @@ pub const TABLES: [Table; 15] = [
             "wing",
             "depth",
             "glass_bite",
+            "rebate",
             "overlap",
             "engagement",
             "joint",

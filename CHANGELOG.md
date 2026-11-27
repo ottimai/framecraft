@@ -7,6 +7,19 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-27
+
+A light takes the glazing bead for the rebate of the profile holding its glass.
+
+### Fixed
+
+- Supplier catalogs give a light the glazing bead for the rebate of the profile holding its
+  glass, as FP Pro does. The import kept the glazing table's rows for the sash's rebate only, so
+  a fixed light in a frame with another rebate took the sash's bead, or none (M1.au). Each
+  profile now keeps its glazing rebate, shown in the Database, and the bead rules come for every
+  rebate. Checked against the beads FP Pro saved in 169 styles, 72 now take FP Pro's bead where
+  47 did, and none that took it before has lost it. Import the archives again to get them.
+
 ## [0.3.2] - 2026-11-27
 
 Supplier catalogs cut the glass of sashes with no glazing bead, such as slide-in glass sashes,

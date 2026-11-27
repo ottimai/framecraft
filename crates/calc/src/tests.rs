@@ -165,6 +165,50 @@ fn glass_set_back_from_its_members_is_smaller_than_its_light() {
 }
 
 #[test]
+fn each_light_takes_the_bead_for_its_holders_rebate() {
+    use framecraft_catalog::BeadRule;
+    let job = two_light_job(1);
+    let mut cat = cat();
+    let s = &mut cat.series[0];
+    // The frame and mullion have a 30 mm rebate, the sash a 40 mm one; 24 mm glass takes B24 in
+    // the one, B28 in the other.
+    let rule = |profile: &str, rebate: f64| BeadRule { min: 22.0, max: 26.0, profile: profile.into(), rebate };
+    s.beads = vec![rule("D70-B24", 30.0), rule("D70-B28", 40.0)];
+    for p in s.profiles.iter_mut() {
+        match p.code.as_str() {
+            "D70-100" | "D70-300" => (p.rebate, p.glass_bite) = (30.0, -7.0),
+            "D70-200" => (p.rebate, p.glass_bite) = (40.0, -5.0),
+            _ => {}
+        }
+    }
+    cat.validate().unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let beads: Vec<&str> = b.lights.iter().map(|l| l.bead.as_str()).collect();
+    assert_eq!(beads, ["D70-B24", "D70-B28"]);
+    // The fixed light's glass stops 7 mm short of the frame and the mullion, the sash's 5 mm short
+    // of the sash.
+    assert_rect(b.lights[0].pane, 57.0, 57.0, 553.0, 1343.0);
+    assert_rect(b.lights[1].visible, 692.0, 102.0, 1098.0, 1298.0);
+    assert_rect(b.lights[1].pane, 697.0, 107.0, 1093.0, 1293.0);
+    let mut members: Vec<(&str, f64)> = b.members.iter().filter(|m| m.role == Role::Bead).map(|m| (m.profile.as_str(), m.length)).collect();
+    members.sort_by(|a, b| a.0.cmp(b.0).then(a.1.total_cmp(&b.1)));
+    assert_eq!(
+        members,
+        [
+            ("D70-B24", 510.0),
+            ("D70-B24", 510.0),
+            ("D70-B24", 1300.0),
+            ("D70-B24", 1300.0),
+            ("D70-B28", 406.0),
+            ("D70-B28", 406.0),
+            ("D70-B28", 1196.0),
+            ("D70-B28", 1196.0)
+        ]
+    );
+}
+
+#[test]
 fn hand_checked_cutting_list_glass_and_hardware() {
     let job = two_light_job(1);
     let b = bom(job.positions.front().unwrap(), &cat()).unwrap();

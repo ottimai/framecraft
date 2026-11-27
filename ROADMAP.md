@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.at: slide-in glass) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.au: the bead for the glazing rebate) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -84,6 +84,18 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-27** · M1.au: the bead for the glazing rebate. A series' glazing table gives its beads
+  by the rebate of the profile holding the glass and by the glass's thickness, but the import kept
+  only one rebate's rows, the sash's, so a fixed light in a frame with a deeper or shallower
+  rebate took the sash's bead, or none. Every profile now keeps its rebate (`Sede vetro`), the
+  bead rules come from every rebate, each marked with its own, and a light takes the bead for its
+  holder's rebate: the sash's, or for a fixed light the profile at its top. Over the 20 public
+  archives 3,406 profiles have a rebate, and 2,876 bead rules come in where 1,496 did, 106 series
+  having rules for several rebates. Checked against the beads FP Pro saved in the same 169 styles,
+  with each piece defined as drawn: 72 take FP Pro's bead (47 before), and none that took it
+  before has lost it. The glass sizes are as before in every style. A bite of the glass per bead,
+  from the nodes of a profile with each bead, was tried and left out: it put 9 styles closer and
+  11 further off, the nodes of a bead often having no measured place.
 - **2026-11-27** · M1.at: slide-in glass. A sash that holds its glass with no bead (Twin's
   `vetro infilare` sashes, a structural-glazing vent) has no bead nodes, so its glass ran to the
   line its face ends at. Its own nodes with the glass give where the glass's edge is from its

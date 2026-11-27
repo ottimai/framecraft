@@ -441,6 +441,19 @@ sash's nodes place a 33_9_33 glass 5.25 mm and a 20 mm panel 10 mm short of its 
 a profile keeps one place, the most common, where FP Pro takes the one of the glass fitted.
 Import the archives again to get them (import version 28).
 
+A light takes the bead for its holder's glazing rebate (M1.au): every imported profile keeps its
+rebate (`Sede vetro`), the bead rules come from the glazing rows of every rebate, each with its
+own, and the bead of a sash's light is the one for the sash's rebate, of a fixed light the one for
+the rebate of the profile at its top. Before, only the sash's rebate's rows came in, so a frame
+with another rebate took the sash's bead, or none. In the same 169 styles 72 take the bead FP Pro
+saved (47 before), none of the others losing it, and the glass sizes are as before in every style.
+Still different in 97: styles with no bead (Twin's CX700 `AS*` structural glazing, 11), Domal's
+TOP55 and TOP65 styles saved with older beads (16), and series whose style takes another bead than
+the table's first for the glass (Ponzio PNT75TTH, Sistemas Alumina KONCPT40, Alumil S77). A glass
+bite per bead, from the nodes of a profile with each bead, was tried and left out: it put 9 styles
+closer and 11 further off, a bead's few nodes often having no measured place. Import the archives
+again to get the rebates (import version 29).
+
 ### 2. Comparison with the manuals
 
 The incumbent can't be observed. It is installed in the dev VM, but without a licence it stops
