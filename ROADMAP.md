@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ao: section drawings read from their local frame) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ap: outward-opening sashes take their overlap) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -83,6 +83,17 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-27** · M1.ap: outward-opening sashes take their overlap. The node files draw an
+  outward-opening sash with its frame moved through the depth, and some series move both
+  profiles; those nodes were skipped, so such a sash overlapped its frame by 0 and its glass came
+  out too big by twice the overlap. They are now read for a sash without a usable node as drawn
+  (where both exist, the ones as drawn win: some moved nodes are drawn loosely). Over the 20
+  public archives 9,367 frame–sash nodes are read, 6,863 before; 1,785 sashes and bottom rails
+  take an overlap (536 on the default frame), 1,309 before, and none of those changes. Against
+  the glass sizes FP Pro saved in 56 one-light styles, 6 now match exactly and 8 within 1 mm (4
+  and 6 before): Gastaldello's ECO68 outward casement (FIN SPORGERE, sash 560589) at 1200 × 1500
+  mm cuts its glass 1010 × 1310 mm as FP Pro does, 1022 × 1322 before, and Sistemas' KONCPT40
+  tilt-turn 848.2 × 1348.2. Numbers unchanged.
 - **2026-11-27** · M1.ao: section drawings read from their local frame. A profile's face was
   measured from its drawing's lower or left edge, but about one drawing in fourteen (2,047 of
   29,098 with calculation lines over the 20 public archives, 1,193 of them turned) has the

@@ -104,12 +104,16 @@ fn the_markers_give_the_lines_on_the_elevation_axis() {
 fn nodes_keep_only_a_sash_on_its_frame_as_drawn() {
     let ok = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.dxf", 8090)], [0.0, 0.0], 33.5, 0);
     let threshold = record(&[("S70/SG1.DXF", 8130), ("S70\\Z10.DXF", 8120)], [0.0, 0.0], 10.0, 1);
-    let moved = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [5.0, 0.0], 30.0, 0);
+    // The frame moved along the elevation axis: left out. Moved through the depth only: kept.
+    let moved = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [0.0, 5.0], 30.0, 0);
+    let deep = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [5.0, 0.0], 31.0, 0);
     let three = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090), ("S70\\M30.DXF", 8060)], [0.0, 0.0], 30.0, 0);
     let mullion = record(&[("S70\\F100.DXF", 8050), ("S70\\M30.DXF", 8060)], [0.0, 0.0], 30.0, 0);
     let mut nodes = Nodes::default();
-    nodes.read(&node_file(&[ok, threshold, moved, three, mullion])).unwrap();
-    assert_eq!(nodes.places("S70", "S200"), vec![(("S70".to_string(), "F100".to_string()), 33.5)]);
+    nodes.read(&node_file(&[ok, threshold, moved, deep, three, mullion])).unwrap();
+    let f100 = || ("S70".to_string(), "F100".to_string());
+    assert_eq!(nodes.places("S70", "S200"), vec![(f100(), 33.5)]);
+    assert_eq!(nodes.deep_places("S70", "S200"), vec![(f100(), 31.0)]);
     assert_eq!(nodes.places("S70", "Z10"), vec![(("S70".to_string(), "SG1".to_string()), 10.0)]);
     assert!(nodes.places("S70", "M30").is_empty());
     // Not a node file, and one cut short: an error each, never a panic.
@@ -242,8 +246,8 @@ fn nodes_keep_beads_glass_and_bars_on_their_frames() {
         // Moved along the elevation, or with a third profile: left out.
         record(&[("S70\\F100.DXF", 8050), ("S70\\M30.DXF", 8060)], [0.0, 3.0], 30.0, 0),
         seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180), ("S70\\V24.DXF", 8510)], 0.0, 9.0),
-        // A sash moved through the depth on its frame is still not read.
-        record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [5.0, 0.0], 30.0, 0),
+        // A frame moved through the depth on its sash (an outward-opening sash): read.
+        record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [78.0, 0.0], 30.0, 0),
     ];
     let mut nodes = Nodes::default();
     nodes.read(&node_file(&records)).unwrap();
@@ -252,6 +256,37 @@ fn nodes_keep_beads_glass_and_bars_on_their_frames() {
     assert_eq!(nodes.reaches("S70", "M30"), vec![(key("S70", "F100"), 37.0)]);
     assert_eq!(nodes.reaches("S70", "T40"), vec![(key("S70", "SG1"), 14.0)]);
     assert!(nodes.places("S70", "S200").is_empty());
+    assert_eq!(nodes.deep_places("S70", "S200"), vec![(key("S70", "F100"), 30.0)]);
+}
+
+#[test]
+fn an_outward_sash_takes_its_overlap_from_the_frame_moved_through_the_depth() {
+    // Outward-opening sashes are drawn with the frame moved through the depth (by its own
+    // depth); some series move both profiles. Either way S200's outer edge is 35.5 from the
+    // frame's outer edge, so it overlaps F100's light (from 41.5) by 6.
+    let node = |sash: &str, depth: f64, v: f64| record(&[("S70\\F100.DXF", 8050), (sash, 8090)], [depth, 0.0], v, 0);
+    let records = [
+        node("S70\\S200.DXF", 70.0, 35.5),
+        node("S70\\S200.DXF", 47.2, 35.5),
+        // S300 has a node as drawn (overlap 8): it wins over two moved through the depth (2).
+        node("S70\\S300.DXF", 0.0, 33.5),
+        node("S70\\S300.DXF", 60.0, 39.5),
+        node("S70\\S300.DXF", 60.0, 39.5),
+    ];
+    let zip = zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+        dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+        dxf("S70", "S70", "S300", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        ("Accessori/ACME/Acme.pru".into(), b"S70;F100;8050\r\nS70;S200;8090\r\nS70;S300;8090".to_vec()),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let overlap = |code: &str| s.profiles.iter().find(|p| p.code == code).map(|p| (p.role, p.overlap));
+    assert_eq!(overlap("S200"), Some((Role::Sash, 6.0)));
+    assert_eq!(overlap("S300"), Some((Role::Sash, 8.0)));
+    assert_eq!(import.report.calc.overlaps, 2);
+    import.catalog.validate().unwrap();
 }
 
 /// S70 again: sash S200 (its glass from 52), frame F100 (from 41.5) and the reduced F050 (from

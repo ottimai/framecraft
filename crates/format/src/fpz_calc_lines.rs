@@ -26,11 +26,13 @@
 //! outer corner. Only nodes of two profiles, the first one where it was drawn along the elevation
 //! axis, are read:
 //!
-//! - A frame (8050) or threshold (8130) and the sash (8090) or bottom rail (8120) it carries,
-//!   with the frame not moved through the depth either: the sash's outer edge sits `v` from the
-//!   frame's outer edge along the elevation axis, so the sash reaches past the light by the
-//!   frame's start minus `v`, its overlap; negative for a sash that sits inside the light (a
-//!   flush door). Overlaps outside −20 to 30 mm, or not under the sash's face, are left out (they
+//! - A frame (8050) or threshold (8130) and the sash (8090) or bottom rail (8120) it carries:
+//!   the sash's outer edge sits `v` from the frame's outer edge along the elevation axis, so the
+//!   sash reaches past the light by the frame's start minus `v`, its overlap; negative for a sash
+//!   that sits inside the light (a flush door). Where the two sit through the depth does not
+//!   change it: an outward-opening sash is drawn with the frame moved through the depth, and
+//!   some series draw both profiles moved. Those nodes count only for a sash without a usable
+//!   node as drawn, as some are drawn loosely. Overlaps outside −20 to 30 mm, or not under the sash's face, are left out (they
 //!   come from sliding tracks, folding doors and frames listed as sashes).
 //! - A frame or threshold and a mullion (8060) or transom (8070) butting against it: the bar's
 //!   end sits `v` from the frame's outer edge, so it reaches into the frame by the frame's start
@@ -188,6 +190,8 @@ pub(super) struct Nodes {
     /// By sash: the frame, and where the sash's outer edge is from the frame's along the
     /// elevation axis.
     joints: BTreeMap<Key, Vec<(Key, f64)>>,
+    /// The same with the frame moved through the depth (an outward-opening sash).
+    deep_joints: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By mullion or transom: the frame, and where the bar's end is from the frame's outer edge.
     reach: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By profile: the bead, and where its end line is from the profile's start line.
@@ -220,9 +224,9 @@ impl Nodes {
         Ok(())
     }
 
-    /// Keeps a record of two profiles the first one drawn where it is (not moved along the
-    /// elevation axis): a sash on its frame (not moved through the depth either), a mullion or
-    /// transom on its frame, a bead on the profile holding it, or glass in its bead.
+    /// Keeps a record of two profiles the first one drawn where it is along the elevation axis
+    /// (it may be moved through the depth): a sash on its frame, a mullion or transom on its
+    /// frame, a bead on the profile holding it, or glass in its bead.
     fn take(&mut self, rec: &[u8]) {
         if self.kept() >= MAX_NODES {
             return;
@@ -240,8 +244,9 @@ impl Nodes {
         // the first one's start line.
         let (place, result) = (extended(rec, 185), extended(rec, 221));
         match (place, result) {
-            (Some(v), _) if OUTER.contains(&ua) && INNER.contains(&ub) && depth.abs() <= 1e-6 => {
-                self.joints.entry(b).or_default().push((a, v));
+            (Some(v), _) if OUTER.contains(&ua) && INNER.contains(&ub) => {
+                let joints = if depth.abs() <= 1e-6 { &mut self.joints } else { &mut self.deep_joints };
+                joints.entry(b).or_default().push((a, v));
                 self.sash_nodes += 1;
             }
             (Some(v), _) if OUTER.contains(&ua) && DIVIDERS.contains(&ub) => {
@@ -270,6 +275,11 @@ impl Nodes {
     /// The nodes kept for one sash: the frame and the sash's place on it.
     pub(super) fn places(&self, series: &str, code: &str) -> Vec<(Key, f64)> {
         self.joints.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
+    }
+
+    /// The same, from the nodes with the frame moved through the depth.
+    pub(super) fn deep_places(&self, series: &str, code: &str) -> Vec<(Key, f64)> {
+        self.deep_joints.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
     }
 
     /// The beads kept for one profile, and where each one's end line is from its start line.
@@ -364,14 +374,18 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
         let frame = (sk.clone(), s.defaults.frame.to_ascii_uppercase());
         let threshold = (sk.clone(), s.defaults.threshold.to_ascii_uppercase());
         for p in s.profiles.iter_mut().filter(|p| matches!(p.role, Role::Sash | Role::BottomRail)) {
-            let Some(joints) = nodes.joints.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };
+            let key = (sk.clone(), p.code.to_ascii_uppercase());
             let preferred = if p.role == Role::BottomRail && !threshold.1.is_empty() { &threshold } else { &frame };
             let face = p.face;
-            let overlaps = joints.iter().filter_map(|(outer, v)| {
-                let overlap = round2(calcs.get(outer)?.start - v);
-                (OVERLAP.contains(&overlap) && overlap < face).then_some((outer == preferred, overlap))
-            });
-            let Some((h, on_default)) = preferring(overlaps) else { continue };
+            let overlap_on = |joints: Option<&Vec<(Key, f64)>>| {
+                preferring(joints?.iter().filter_map(|(outer, v)| {
+                    let overlap = round2(calcs.get(outer)?.start - v);
+                    (OVERLAP.contains(&overlap) && overlap < face).then_some((outer == preferred, overlap))
+                }))
+            };
+            // The nodes as drawn first: those moved through the depth only when they give nothing.
+            let found = overlap_on(nodes.joints.get(&key)).or_else(|| overlap_on(nodes.deep_joints.get(&key)));
+            let Some((h, on_default)) = found else { continue };
             p.overlap = h;
             counts.overlaps += 1;
             counts.overlaps_default += usize::from(on_default);

@@ -32,6 +32,11 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
   measured from the wrong edge: Aluk's PL80 frame took 36 mm from the light instead of 78, so a
   1200 × 1400 mm fixed window's verticals were cut 1328 mm instead of 1244 (M1.ao). Import the
   archives again to get them.
+- Supplier catalogs give outward-opening sashes their overlap on the frame. The archives' node
+  files draw them with the frame moved through the depth, and those nodes were skipped, so the
+  sash overlapped by 0 and its glass came out too big: Gastaldello's ECO68 outward casement at
+  1200 × 1500 mm cut its glass 1022 × 1322 mm instead of FP Pro's 1010 × 1310 (M1.ap). Import
+  the archives again to get them.
 
 ## [0.2.0] - 2026-11-27
 
