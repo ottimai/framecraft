@@ -43,6 +43,7 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Calculation lines (`VC_START`, `VC_END`, `HC_*` in a section drawing) | A profile's face | `catalog::Profile::face` | Where a frame's or sash's light or glass starts, from its outer edge, and the distance between a mullion's two lines: what the cuts are calculated with. The drawing's full extent is only the fallback |
 | Node (*nodo*: profiles drawn together, `.nod`) | Overlap | `catalog::Profile::overlap` | How far a sash reaches past the light on its frame, read from the frame–sash nodes; negative for a flush leaf |
 | Node of a profile, its glazing bead and the glass | Glass bite | `catalog::Profile::glass_bite` | How far the glass runs past the line a profile's face ends at; negative when it stops short of it, as the bead and glass nodes give for a face measured to the rebate floor |
+| A style's profile joints (45° or 90° cuts at a frame's, sash's or bead's corners) | Joint: mitre, long, short | `catalog::Profile::joint`, `geom::Joint` | Read from the styles' preview drawings; long runs the horizontals through, short the verticals |
 | Node of a frame and a mullion or transom | Engagement | `catalog::Profile::engagement` | How far a mullion or transom reaches into the frame past its line, read from the frame–mullion nodes |
 | Colour | Colour | `catalog::Colour` | A colour may name the surface treatment it takes |
 | Surface treatment | Surface treatment | `catalog::Treatment`, `database.treatments` | Priced per kilogram or square metre |
