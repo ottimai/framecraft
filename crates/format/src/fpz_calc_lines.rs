@@ -45,10 +45,18 @@
 //!   kept as a negative glass bite, −5 to 20 mm of it read (a bead drawn on another face of the
 //!   profile is further away).
 //!
+//! - Two sashes (8090 both) meeting where a two-sash window has no mullion, one of them drawn
+//!   mirrored (byte 147 set for the first, 173 for the second): the clear gap between their
+//!   meeting edges is the second's place along the elevation axis less the first's when the first
+//!   is mirrored, the first's less the second's when the second is. With a third profile (use 0
+//!   or 1) and the same sash twice, the third is the cover closing the gap; without one, the
+//!   first is the rebated meeting stile the second (the series' sash) closes against.
+//!
 //! Each profile takes the most common value of its nodes: a sash's overlap and a bar's engagement
 //! on the series' default frame (a bottom rail's: on the default threshold, else the frame), else
 //! of all its nodes; a profile's glass place over all its beads, each bead's glass at its most
-//! common place.
+//! common place; a sash's cover and rebated stile the most common of each with its gap, from the
+//! profiles of its own series folder first, of as common ones the smaller gap.
 //!
 //! A node file is binary: after a 17-byte header (`FILE_VERSION=` and the version), each record
 //! is 343 bytes plus 400 for each extra block it counts (a u16 at byte 341). From byte 4 come
@@ -60,7 +68,8 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{Role, Series};
+use framecraft_catalog::{MeetingRule, Profile, Role, Series};
+use framecraft_geom::MeetingKind;
 
 use super::round2;
 use crate::dxf;
@@ -112,6 +121,10 @@ pub struct CalcCounts {
     pub divider_nodes: usize,
     pub engagements: usize,
     pub engagements_default: usize,
+    /// Sash–sash nodes read (two leaves meeting with no mullion), and the meeting rules made from
+    /// them.
+    pub meeting_nodes: usize,
+    pub meetings: usize,
 }
 
 /// The overlaps a node may give (mm): beyond them it is a sliding track, a folding door or a
@@ -123,6 +136,8 @@ const GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=20.0;
 /// How far a mullion or transom may reach into its frame (mm): beyond it the node is of a
 /// coupling or a bar on another face.
 const REACH: std::ops::RangeInclusive<f64> = -10.0..=20.0;
+/// The clear gaps a meeting node may give between two leaves (mm).
+const MEETING_GAP: std::ops::RangeInclusive<f64> = -100.0..=100.0;
 /// The most nodes kept from one archive.
 const MAX_NODES: usize = 200_000;
 /// How near the extent's side a local frame's origin must be to be the profile's outer edge (mm).
@@ -141,6 +156,7 @@ const DIVIDERS: [u16; 2] = [8060, 8070];
 const BEADS: [u16; 2] = [8180, 8270];
 const INFILLS: [u16; 2] = [8510, 8500];
 const HOLDERS: [u16; 6] = [8050, 8130, 8090, 8120, 8060, 8070];
+const SASH: u16 = 8090;
 
 /// The calculation lines of a drawing whose extent is `[x0, y0, x1, y1]`; `None` without a start
 /// marker. Vertical markers win over turned ones.
@@ -198,7 +214,12 @@ pub(super) struct Nodes {
     beads: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By bead: where the glass's edge is from the bead's start line.
     seats: BTreeMap<Key, Vec<f64>>,
+    /// By sash: the cover closing the gap between two of its leaves, and the gap.
+    covers: BTreeMap<Key, Vec<(Key, f64)>>,
+    /// By sash: the rebated meeting stile it closes against, and the gap between them.
+    rebated: BTreeMap<Key, Vec<(Key, f64)>>,
     sash_nodes: usize,
+    meeting_nodes: usize,
     divider_nodes: usize,
     glass_nodes: usize,
     files: usize,
@@ -231,7 +252,10 @@ impl Nodes {
         if self.kept() >= MAX_NODES {
             return;
         }
-        let (Some((a, ua)), Some((b, ub)), Some((third, _))) = (slot(rec, 0), slot(rec, 1), slot(rec, 2)) else { return };
+        let (Some((a, ua)), Some((b, ub)), Some((third, uc))) = (slot(rec, 0), slot(rec, 1), slot(rec, 2)) else { return };
+        if ua == SASH && ub == SASH {
+            return self.take_meeting(rec, &a, &b, &third, uc);
+        }
         if !third.is_empty() {
             return;
         }
@@ -265,8 +289,33 @@ impl Nodes {
         }
     }
 
+    /// Keeps a record of two leaves meeting, one drawn mirrored: the cover between two leaves
+    /// of one sash, or the rebated stile (the first) a sash (the second) closes against.
+    fn take_meeting(&mut self, rec: &[u8], a: &str, b: &str, third: &str, third_use: u16) {
+        let (Some(&fa), Some(&fb), Some(pa), Some(pb)) = (rec.get(147), rec.get(173), extended(rec, 159), extended(rec, 185)) else { return };
+        let gap = match (fa, fb) {
+            (1, 0) => round2(pb - pa),
+            (0, 1) => round2(pa - pb),
+            _ => return,
+        };
+        let (Some(ka), Some(kb)) = (key(a), key(b)) else { return };
+        if !MEETING_GAP.contains(&gap) {
+            return;
+        }
+        if third.is_empty() {
+            if ka != kb {
+                self.rebated.entry(kb).or_default().push((ka, gap));
+                self.meeting_nodes += 1;
+            }
+        } else if ka == kb && third_use <= 1 {
+            let Some(kc) = key(third) else { return };
+            self.covers.entry(ka).or_default().push((kc, gap));
+            self.meeting_nodes += 1;
+        }
+    }
+
     fn kept(&self) -> usize {
-        self.sash_nodes + self.divider_nodes + self.glass_nodes
+        self.sash_nodes + self.divider_nodes + self.glass_nodes + self.meeting_nodes
     }
 }
 
@@ -296,7 +345,17 @@ impl Nodes {
     pub(super) fn reaches(&self, series: &str, code: &str) -> Vec<(Key, f64)> {
         self.reach.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
     }
+
+    /// The covers kept for one sash, with the gap each leaves, and its rebated stiles.
+    pub(super) fn meetings(&self, series: &str, code: &str) -> (Vec<Gapped>, Vec<Gapped>) {
+        let k = (series.to_string(), code.to_string());
+        (self.covers.get(&k).cloned().unwrap_or_default(), self.rebated.get(&k).cloned().unwrap_or_default())
+    }
 }
+
+/// A profile kept for a sash's meeting, with the gap it leaves between the leaves.
+#[cfg(test)]
+type Gapped = (Key, f64);
 
 /// Slot `i` of a record: the profile's name and its use code.
 fn slot(rec: &[u8], i: usize) -> Option<(String, u16)> {
@@ -353,6 +412,7 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
         joints: nodes.sash_nodes,
         glass_nodes: nodes.glass_nodes,
         divider_nodes: nodes.divider_nodes,
+        meeting_nodes: nodes.meeting_nodes,
         ..CalcCounts::default()
     };
     // Where each bead's glass is, most often, from the bead's start line.
@@ -415,12 +475,39 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
             counts.engagements += 1;
             counts.engagements_default += usize::from(on_default);
         }
+        let mut meetings = Vec::new();
+        for p in s.profiles.iter().filter(|p| p.role == Role::Sash) {
+            let key = (sk.clone(), p.code.to_ascii_uppercase());
+            for (kind, found) in [(MeetingKind::Rebated, nodes.rebated.get(&key)), (MeetingKind::Cover, nodes.covers.get(&key))] {
+                let Some((profile, gap)) = found.and_then(|f| meeting_profile(f, &sk, &s.profiles)) else { continue };
+                meetings.push(MeetingRule { sash: p.code.clone(), kind, profile, gap, trim: 0.0 });
+            }
+        }
+        if !meetings.is_empty() {
+            counts.meetings += meetings.len();
+            s.meetings = meetings;
+        }
     }
     counts
 }
 
+/// A sash's cover or rebated stile from its meeting nodes: the profile of the series (by code),
+/// from its own folder `sk` first, and the gap, the most common together; of as common ones the
+/// smaller gap, then the first code.
+fn meeting_profile(found: &[(Key, f64)], sk: &str, profiles: &[Profile]) -> Option<(String, f64)> {
+    let code = |k: &Key| profiles.iter().find(|p| p.code.eq_ignore_ascii_case(&k.1)).map(|p| p.code.clone());
+    let known: Vec<(bool, String, f64)> = found.iter().filter_map(|(k, gap)| Some((k.0 == sk, code(k)?, *gap))).collect();
+    let own = known.iter().any(|(own, ..)| *own);
+    let mut tally: BTreeMap<(&str, i64), usize> = BTreeMap::new();
+    for (_, code, gap) in known.iter().filter(|(o, ..)| *o == own) {
+        *tally.entry((code.as_str(), (gap * 100.0).round() as i64)).or_default() += 1;
+    }
+    let ((code, h), _) = tally.into_iter().max_by_key(|&((code, h), n)| (n, Reverse(h.abs()), Reverse(code)))?;
+    Some((code.to_string(), h as f64 / 100.0))
+}
+
 /// Values in hundredths of a millimetre, counted.
-fn tally(values: impl IntoIterator<Item = f64>) -> BTreeMap<i64, usize> {
+pub(super) fn tally(values: impl IntoIterator<Item = f64>) -> BTreeMap<i64, usize> {
     let mut m = BTreeMap::new();
     for v in values {
         *m.entry((v * 100.0).round() as i64).or_default() += 1;
@@ -430,7 +517,7 @@ fn tally(values: impl IntoIterator<Item = f64>) -> BTreeMap<i64, usize> {
 
 /// The most common value; of as common ones the smallest, a positive one first (a sash over its
 /// light before one inside it).
-fn mode(m: &BTreeMap<i64, usize>) -> Option<f64> {
+pub(super) fn mode(m: &BTreeMap<i64, usize>) -> Option<f64> {
     m.iter().max_by_key(|&(h, n)| (*n, Reverse(h.abs()), *h)).map(|(h, _)| *h as f64 / 100.0)
 }
 

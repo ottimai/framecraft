@@ -4,7 +4,7 @@
 //! optional ones the user changed; an error stays in the form so the input can be fixed.
 
 use egui::{Align2, Grid, Key, RichText, TextEdit, Vec2};
-use framecraft_doc::{Cell, CellPath, JobKind, Opening, Position, ProfileBasis};
+use framecraft_doc::{Cell, CellPath, Hand, JobKind, Meeting, Opening, Position, ProfileBasis};
 use framecraft_engine::{ParamDoc, Session, find_command, needs_params, param_docs};
 use serde_json::{Map, Value};
 
@@ -325,6 +325,8 @@ pub fn choice_label(value: &str, desc: &str) -> String {
         "door_right" => tr("Door, hinged right"),
         "door_left_out" => tr("Outward door, hinged left"),
         "door_right_out" => tr("Outward door, hinged right"),
+        "rebated" => tr("Rebated stile, no mullion"),
+        "cover" => tr("Cover strip, no mullion"),
         "vertical" => tr("Side by side (mullions)"),
         "horizontal" => tr("Stacked (transoms)"),
         "new" => tr("New"),
@@ -355,6 +357,8 @@ pub fn label(name: &str) -> &str {
         "colour" => tr("Colour"),
         "colourIn" => tr("Inside colour"),
         "glass" => tr("Glass"),
+        "meeting" => tr("Meeting"),
+        "main" => tr("Main leaf"),
         "description" => tr("Description"),
         "code" => tr("Code"),
         "notes" => tr("Notes"),
@@ -468,6 +472,14 @@ fn style_initial(cmd: &str, name: &str, pos: Option<&Position>, cell: &CellPath)
         "style.threshold" if name == "threshold" => Some(pos?.style.threshold_name().into()),
         "style.setGlass" if name == "glass" => Some(pos.and_then(|p| p.style.light(cell).ok()).map(|l| l.glass.clone()).unwrap_or_default()),
         "style.setPartSize" if name == "size" => Some(shown(part_size(pos?, cell).unwrap_or(0.0))),
+        "style.setMeeting" => {
+            let meeting = meeting_of(pos?, cell);
+            match name {
+                "meeting" => Some(meeting.map_or("none", |m| m.kind.name()).into()),
+                "main" => Some(meeting.map_or(Hand::Right, |m| m.main).name().into()),
+                _ => None,
+            }
+        }
         "style.split" => match name {
             "direction" => Some("vertical".into()),
             "parts" => Some("2".into()),
@@ -639,6 +651,15 @@ fn part_size(p: &Position, cell: &CellPath) -> Option<f64> {
         Cell::Split(s) => s.parts.get(*last)?.size,
         Cell::Light(_) => None,
     }
+}
+
+/// The meeting of the split at `cell`, or of the split `cell` is a part of.
+pub fn meeting_of(p: &Position, cell: &CellPath) -> Option<Meeting> {
+    let own = |c: &CellPath| match p.style.cell(c).ok()? {
+        Cell::Split(s) => s.meeting,
+        Cell::Light(_) => None,
+    };
+    own(cell).or_else(|| own(&cell.parent()?.0))
 }
 
 /// The name a save dialog suggests: the job's code with the first extension.

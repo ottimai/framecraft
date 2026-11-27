@@ -261,6 +261,41 @@ fn long_choice_names_do_not_widen_the_properties() {
     assert!(long <= short + 1.0, "{long} vs {short}");
 }
 
+/// A light of two leaves meeting with no mullion shows how they meet and the leaf opening first
+/// in the properties; picking another meeting there runs the command.
+#[test]
+fn the_properties_show_a_leaves_meeting() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_item();
+    let id = app.session.job().unwrap().positions[0].id;
+    app.run("style.split", json!({"id": id, "direction": "vertical"})).unwrap();
+    for (cell, opening) in [("0", "casement_left"), ("1", "casement_right")] {
+        app.run("style.setOpening", json!({"id": id, "cell": cell, "opening": opening})).unwrap();
+    }
+    app.run("style.setMeeting", json!({"id": id, "cell": "0", "meeting": "cover"})).unwrap();
+    app.run("position.select", json!({"id": id, "cell": "1"})).unwrap();
+    for _ in 0..3 {
+        frame(&mut app, &ctx);
+    }
+    assert!(app.ui.error.is_none(), "{:?}", app.ui.error);
+    let shown = |app: &FrameApp| {
+        let cell = app.session.ds().unwrap().selection.cell.clone();
+        let job = app.session.job().unwrap();
+        let (at, split) = crate::properties::meeting_at(&job.positions[0], &cell).unwrap();
+        (
+            at.to_string(),
+            crate::properties::meeting_text(split.meeting.map(|m| m.kind), split.meeting.map_or(framecraft_doc::Hand::Right, |m| m.main)),
+        )
+    };
+    let cover = (tr("Cover strip, no mullion").to_string(), Some(tr("Right leaf").to_string()));
+    assert_eq!(shown(&app), (String::new(), cover));
+    app.run("style.setMeeting", json!({"id": id, "cell": "1", "meeting": "none"})).unwrap();
+    assert_eq!(shown(&app).1, (tr("Mullion").to_string(), None));
+    // A light of another split, or the whole style, has no meeting to show.
+    app.run("style.split", json!({"id": id, "cell": "1", "direction": "horizontal"})).unwrap();
+    assert!(crate::properties::meeting_at(&app.session.job().unwrap().positions[0], &framecraft_doc::CellPath::parse("1.0").unwrap()).is_none());
+}
+
 #[test]
 fn closing_the_window_with_unsaved_changes_asks() {
     let ctx = egui::Context::default();

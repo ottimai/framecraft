@@ -2,7 +2,8 @@
 //! sheet.
 //!
 //! With a calculated [`Bom`] it is drawn to scale: every frame, divider, sash and bead member at
-//! its real width, the glass between them, the opening symbols and the handles. Without one (the
+//! its real width, the glass between them, the opening symbols and the handles (none on the
+//! secondary leaf of two meeting with no mullion, which is opened from its edge). Without one (the
 //! series is missing from the catalog, or the calculation failed) it is a schematic: the outline,
 //! the divider axes and the lights. Either way the overall sizes and the chains of divider axes are
 //! dimensioned along the bottom and the right.
@@ -12,9 +13,9 @@
 //! tilt-turn sash shows both its turn and its tilt triangles; a sash opening outwards is dashed.
 //! The drawing is seen from the inside.
 
-use framecraft_calc::{Bom, LightCalc};
+use framecraft_calc::{Bom, LightCalc, Member};
 use framecraft_catalog::Role;
-use framecraft_doc::{CellPath, Dir, Hand, Layout, Opening, Style};
+use framecraft_doc::{CellPath, Dir, Edge, Hand, Layout, Opening, Style};
 use framecraft_geom::{Point, Rect, Side, Vec2};
 
 use crate::scene::polyline;
@@ -131,7 +132,7 @@ pub fn elevation(style: &Style, bom: Option<&Bom>, view: &View) -> Result<Elevat
     let mut scene = Scene::new(view.width, view.height);
     let pal = &view.palette;
     match bom {
-        Some(b) => to_scale(&mut scene, b, &fit, line, pal),
+        Some(b) => to_scale(&mut scene, b, &layout, &fit, line, pal),
         None => schematic(&mut scene, style, &layout, &fit, line, pal),
     }
     if let Some(sel) = &view.selected {
@@ -184,21 +185,24 @@ fn axes(layout: &Layout, dir: Dir, end: f64) -> Vec<f64> {
     v
 }
 
-fn rank(role: Role) -> u8 {
-    match role {
+/// Which members are drawn over which: the frame, then the dividers, the sashes, a meeting cover
+/// fixed over the two leaves, then the beads.
+fn rank(m: &Member) -> u8 {
+    match m.role {
+        Role::Other if m.divider.is_some() => 3,
         Role::Frame | Role::Threshold | Role::Other => 0,
         Role::Mullion | Role::Transom => 1,
         Role::Sash | Role::BottomRail => 2,
-        Role::Bead => 3,
+        Role::Bead => 4,
     }
 }
 
-fn to_scale(scene: &mut Scene, bom: &Bom, fit: &Fit, line: f64, pal: &Palette) {
+fn to_scale(scene: &mut Scene, bom: &Bom, layout: &Layout, fit: &Fit, line: f64, pal: &Palette) {
     for l in &bom.lights {
         scene.fill_rect(fit.rect(l.visible), pal.glass);
     }
     let mut members: Vec<_> = bom.members.iter().collect();
-    members.sort_by_key(|m| rank(m.role));
+    members.sort_by_key(|m| rank(m));
     for m in members {
         let pts = m.outline.map(|p| fit.to_view(p));
         let fill = match m.role {
@@ -211,10 +215,22 @@ fn to_scale(scene: &mut Scene, bom: &Bom, fit: &Fit, line: f64, pal: &Palette) {
     }
     for l in bom.lights.iter().filter(|l| l.opening.has_sash()) {
         symbol(scene, fit.rect(glass_seen(bom, l)), l.opening, line, pal.symbol);
-        if let Some(sash) = l.sash {
+        if let Some(sash) = l.sash
+            && !secondary_leaf(layout, &l.path)
+        {
             handle(scene, fit, sash, l.visible, l.opening, pal.outline);
         }
     }
+}
+
+/// Whether the light at `path` is the secondary leaf of two meeting with no mullion: it is opened
+/// from the edge once the main leaf is open, so it has no handle.
+fn secondary_leaf(layout: &Layout, path: &CellPath) -> bool {
+    let Some(r) = layout.regions.iter().find(|r| &r.path == path) else { return false };
+    [(Side::Right, Hand::Left), (Side::Left, Hand::Right)].into_iter().any(|(side, hand)| match r.edge(side) {
+        Edge::Divider(j) => layout.dividers.get(j).and_then(|d| d.meeting).is_some_and(|m| m.main != hand),
+        Edge::Frame => false,
+    })
 }
 
 /// The glass inside the beads of `light`: the bounding box of the beads' inner corners, or the

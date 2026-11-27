@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use framecraft_geom::{Rect, Side, check_range, limits};
+use framecraft_geom::{MeetingKind, Rect, Side, check_range, limits};
 use serde::{Deserialize, Serialize};
 
 use crate::{DocError, Result};
@@ -35,6 +35,33 @@ impl Hand {
             Hand::Right => Side::Right,
         }
     }
+
+    /// The other hand.
+    pub fn other(self) -> Hand {
+        match self {
+            Hand::Left => Hand::Right,
+            Hand::Right => Hand::Left,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Hand::Left => "left",
+            Hand::Right => "right",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Hand> {
+        match s {
+            "left" => Some(Hand::Left),
+            "right" => Some(Hand::Right),
+            _ => None,
+        }
+    }
+}
+
+fn right() -> Hand {
+    Hand::Right
 }
 
 /// How a light opens.
@@ -84,6 +111,21 @@ impl Opening {
     /// Whether the light is a door leaf.
     pub fn is_door(self) -> bool {
         matches!(self, Opening::Door { .. })
+    }
+
+    /// Whether it opens outwards.
+    pub fn is_outward(self) -> bool {
+        matches!(self, Opening::Casement { outward: true, .. } | Opening::Door { outward: true, .. })
+    }
+
+    /// The same opening hinged on `hand`'s side, when it is hinged on a side at all.
+    pub fn hinged(self, hand: Hand) -> Opening {
+        match self {
+            Opening::Casement { outward, .. } => Opening::Casement { hinge: hand, outward },
+            Opening::TiltTurn { .. } => Opening::TiltTurn { hinge: hand },
+            Opening::Door { outward, .. } => Opening::Door { hinge: hand, outward },
+            o @ (Opening::Fixed | Opening::Hopper | Opening::Awning) => o,
+        }
     }
 
     /// The command-parameter spelling: `fixed`, `casement_left`, `casement_right_out`, `tilt_turn_left`,
@@ -183,11 +225,25 @@ pub struct Part {
     pub cell: Cell,
 }
 
+/// How the two leaves of a two-sash window meet: a vertical split of two lights, each a sash
+/// hinged on its outer side, with no mullion between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Meeting {
+    pub kind: MeetingKind,
+    /// The leaf that opens first and carries the handle. The other one, the secondary leaf,
+    /// carries the rebated meeting stile or the cover.
+    #[serde(default = "right")]
+    pub main: Hand,
+}
+
 /// A cell divided into parts by dividers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Split {
     pub dir: Dir,
     pub parts: Vec<Part>,
+    /// Two leaves meeting with no mullion between them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting: Option<Meeting>,
 }
 
 /// A light, or a split into more cells.
@@ -313,6 +369,8 @@ pub struct Divider {
     pub to: f64,
     /// What it meets at its start (top or left) and end (bottom or right).
     pub ends: (Edge, Edge),
+    /// Where two leaves meet with no mullion: the place where it would stand.
+    pub meeting: Option<Meeting>,
 }
 
 impl Divider {
@@ -417,7 +475,8 @@ impl Style {
                 return Err(DocError::Invalid(format!("cell `{path}` is already split")));
             };
             let light = light.clone();
-            *cell = Cell::Split(Split { dir, parts: (0..parts).map(|_| Part { size: None, cell: Cell::Light(light.clone()) }).collect() });
+            let parts = (0..parts).map(|_| Part { size: None, cell: Cell::Light(light.clone()) }).collect();
+            *cell = Cell::Split(Split { dir, parts, meeting: None });
             Ok(())
         })
     }
@@ -457,6 +516,26 @@ impl Style {
                 Ok(())
             }
             Cell::Split(_) => Err(DocError::Invalid(format!("cell `{path}` is split, not a light"))),
+        })
+    }
+
+    /// Makes the split at `path` two leaves meeting with no mullion (`None`: a mullion again).
+    /// Each leaf hinged on a side is hinged on its outer side, the first leaf on the left and the
+    /// second on the right.
+    pub fn set_meeting(&mut self, path: &CellPath, meeting: Option<Meeting>) -> Result<()> {
+        self.edit(|s| {
+            let Cell::Split(sp) = s.cell_mut(path)? else {
+                return Err(DocError::Invalid(format!("cell `{path}` is a light, not a split")));
+            };
+            sp.meeting = meeting;
+            if meeting.is_some() {
+                for (part, hand) in sp.parts.iter_mut().zip([Hand::Left, Hand::Right]) {
+                    if let Cell::Light(l) = &mut part.cell {
+                        l.opening = l.opening.hinged(hand);
+                    }
+                }
+            }
+            Ok(())
         })
     }
 
@@ -534,9 +613,38 @@ fn check_cell(cell: &Cell, depth: usize, cells: &mut usize) -> Result<()> {
                 }
                 check_cell(&p.cell, depth + 1, cells)?;
             }
+            if sp.meeting.is_some() {
+                check_meeting(sp)?;
+            }
             Ok(())
         }
     }
+}
+
+/// Two leaves meeting with no mullion: a vertical split of two lights, the left one hinged on
+/// the left and the right one on the right, both windows or both doors, opening the same way.
+fn check_meeting(sp: &Split) -> Result<()> {
+    let refuse = |why: &str| Err(DocError::Invalid(format!("two leaves meeting with no mullion need {why}")));
+    if sp.dir != Dir::Vertical {
+        return refuse("a vertical split (side by side)");
+    }
+    let [Part { cell: Cell::Light(left), .. }, Part { cell: Cell::Light(right), .. }] = sp.parts.as_slice() else {
+        return refuse("a split into two lights");
+    };
+    let side_hung = |o: Opening| matches!(o, Opening::Casement { .. } | Opening::TiltTurn { .. } | Opening::Door { .. });
+    if !side_hung(left.opening) || !side_hung(right.opening) {
+        return refuse("both lights opening on side hinges (casement, tilt-turn or door)");
+    }
+    if left.opening.hinge_side() != Some(Side::Left) || right.opening.hinge_side() != Some(Side::Right) {
+        return refuse("the left leaf hinged on the left and the right leaf on the right");
+    }
+    if left.opening.is_door() != right.opening.is_door() {
+        return refuse("two window sashes or two door leaves");
+    }
+    if left.opening.is_outward() != right.opening.is_outward() {
+        return refuse("both leaves opening the same way");
+    }
+    Ok(())
 }
 
 /// Lays out `cell` in `rect`, bounded by `edges` (top, right, bottom, left). Recursion is bounded by
@@ -577,7 +685,7 @@ fn lay_out(cell: &Cell, path: CellPath, rect: Rect, edges: [Edge; 4], depth: usi
                     } else {
                         (rect.x0, rect.x1, (edges[side_index(Side::Left)], edges[side_index(Side::Right)]))
                     };
-                    out.dividers.push(Divider { split: path.clone(), index: i, dir: sp.dir, at, from, to, ends });
+                    out.dividers.push(Divider { split: path.clone(), index: i, dir: sp.dir, at, from, to, ends, meeting: sp.meeting });
                 }
                 bounds.push(at);
             }

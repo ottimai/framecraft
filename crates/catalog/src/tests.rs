@@ -538,3 +538,43 @@ fn kit_profiles_are_cut_to_length_and_validated() {
     let err = gone.validate().map_err(|e| e.to_string());
     assert!(matches!(&err, Err(m) if m.contains("no series has profile D70-350")), "the series no longer has it: {err:?}");
 }
+
+/// A series says how two leaves of a profile meet, each way at most once, with profiles it has
+/// and a gap and trim in bounds.
+#[test]
+fn meeting_rules_are_looked_up_and_validated() {
+    use framecraft_geom::MeetingKind;
+    let c = demo70().unwrap();
+    let s = c.series("D70").unwrap();
+    let sash = s.profile("D70-200").unwrap();
+    let (rule, stile) = s.meeting(sash, MeetingKind::Rebated).unwrap();
+    assert_eq!((rule.gap, stile.code.as_str()), (-30.0, "D70-210"));
+    let (rule, cover) = s.meeting(sash, MeetingKind::Cover).unwrap();
+    assert_eq!((rule.gap, rule.trim, cover.code.as_str()), (4.0, 30.0, "D70-600"));
+    let frame = s.profile("D70-100").unwrap();
+    let e = s.meeting(frame, MeetingKind::Cover).unwrap_err();
+    assert_eq!(e.to_string(), "series D70 has no meeting cover for two leaves of D70-100");
+    let text = c.to_toml().unwrap();
+    assert!(text.contains("kind = \"rebated\"") && !text.contains("trim = 0.0"), "a rule without a trim is written without one");
+    let mut bare = c.clone();
+    bare.series[0].meetings.clear();
+    assert!(!bare.to_toml().unwrap().contains("meetings"));
+    bare.validate().unwrap();
+
+    let broken: [fn(&mut Vec<super::MeetingRule>); 8] = [
+        |m| m[0].sash = "NOPE".into(),
+        |m| m[0].profile = "NOPE".into(),
+        |m| m[0].gap = f64::NAN,
+        |m| m[0].gap = 500.0,
+        |m| m[1].trim = f64::INFINITY,
+        |m| m[1].trim = -5000.0,
+        |m| m[1].kind = MeetingKind::Rebated,
+        |m| *m = vec![m[0].clone(); framecraft_geom::limits::MAX_CATALOG_ITEMS + 1],
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        f(&mut bad.series[0].meetings);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+    assert!(Catalog::from_toml(&text.replace("gap = 4.0", "gap = 4.0\nwidth = 1.0")).is_err(), "unknown keys are refused");
+}

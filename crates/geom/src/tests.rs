@@ -80,3 +80,19 @@ fn neighbours_go_clockwise() {
     assert_eq!(Side::Top.neighbours(), (Side::Left, Side::Right));
     assert_eq!(Side::Bottom.neighbours(), (Side::Right, Side::Left));
 }
+
+#[test]
+fn meeting_kinds_parse_by_either_name() {
+    use crate::MeetingKind;
+    for (text, kind) in
+        [("rebated", MeetingKind::Rebated), ("ZT", MeetingKind::Rebated), (" cover ", MeetingKind::Cover), ("Stulp", MeetingKind::Cover)]
+    {
+        assert_eq!(MeetingKind::parse(text), Some(kind), "{text}");
+    }
+    for kind in [MeetingKind::Rebated, MeetingKind::Cover] {
+        assert_eq!(MeetingKind::parse(kind.name()), Some(kind));
+    }
+    for junk in ["", "mullion", "zt2", "\u{0}"] {
+        assert_eq!(MeetingKind::parse(junk), None, "{junk:?}");
+    }
+}

@@ -7,6 +7,21 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Added
+
+- Two-sash windows and doors whose leaves meet with no mullion between them, as the incumbent's
+  `ZT` and `STULP` styles do: the secondary leaf's rebated stile closes over the main leaf, or a
+  cover fixed on the secondary leaf closes the gap. Pick it in Properties (Meeting, and which
+  leaf is the main one) or with Leaves meeting… on the canvas; `style.setMeeting` from the CLI
+  (M1.aq). The glass of both leaves is set symmetrically about the axis, the cover is cut to the
+  leaves' height less its trim, and only the main leaf is drawn with a handle. Supplier
+  catalogs read each series' meeting stiles and covers from the archives' node files: import
+  them again to get them. Checked against FP Pro's saved glass sizes, Gastaldello's ECO68 at
+  1400 × 1500 mm cuts 567.5 × 1348 mm with a cover and 579 × 1348 rebated, as FP Pro does; 31
+  of 66 two-sash windows over 20 archives are right where the leaves meet. Two leaves still take
+  each leaf's one-sash kit and hardware, and the cover's trim is not checked against a saved
+  cut.
+
 ### Fixed
 
 - Supplier catalogs cut their sashes, mullions, beads and glass to the right size. A profile's

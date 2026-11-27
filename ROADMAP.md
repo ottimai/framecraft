@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ap: outward-opening sashes take their overlap) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.aq: two-sash windows meet with no mullion) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -75,14 +75,34 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Correct cuts from supplier catalogs: a two-sash window and a door of one real series checked
-   by hand: 1–2 h (in gap 1).
+1. Correct cuts from supplier catalogs: the two-sash meetings still off (Domal's rebated
+   stiles, hidden sashes, dummy mullions), a position's choice of the series' other profiles,
+   and a door of one real series checked by hand: 1–3 h (in gap 1).
 2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.aq: two-sash windows meet with no mullion. Two leaves side by side now
+  meet the way FP Pro's `ZT` and `STULP` styles draw them: `style.setMeeting` (the Meeting
+  picker in Properties, Leaves meeting… on the canvas) makes a vertical split's divider a
+  meeting instead of a mullion, rebated (the secondary leaf's stile closes over the main one) or
+  closed by a cover fixed on the secondary leaf, and names the main leaf (the right one by
+  default). A series' meeting rules (`[[series.meetings]]`: the leaf profile, the kind, the
+  stile or cover, the gap between the leaves' meeting edges and the cover's trim) are read from
+  the archives' sash–sash nodes: over the 20 public archives 1,979 nodes give 1,188 rules in 170
+  series (260 rebated, 928 with a cover), and the styles' cover pieces give 492 trims. The leaves'
+  glass is set symmetrically about the axis, the cover is a member cut to the leaves' height less
+  its trim, and the elevation draws no mullion, the cover over both leaves and a handle on the
+  main leaf only. Against the glass sizes FP Pro saved in 66 two-sash windows: 31 are right at
+  the meeting side (within 0.6 mm; Gastaldello's ECO68 at 1400 × 1500 mm cuts 567.5 × 1348 mm
+  with a cover and 579 × 1348 rebated, as FP Pro does), 16 are off by the same amount on every
+  side (the series' one-sash error), 19 are off at the meeting side (Domal's TOP55 and TOP65
+  rebated by 1.5 mm, Twin's `VI` styles and Alexia's hidden sash by 10 to 20, Alumil's S77 with
+  a dummy mullion by 12) and 2 styles' sashes have no rule. The cover's trim is not checked against a saved cut, two-sash kits and hardware
+  still take each leaf's one-sash kit, and a position can't pick a series' other sash. Import
+  the archives again (import version 26).
 - **2026-11-27** · M1.ap: outward-opening sashes take their overlap. The node files draw an
   outward-opening sash with its frame moved through the depth, and some series move both
   profiles; those nodes were skipped, so such a sash overlapped its frame by 0 and its glass came

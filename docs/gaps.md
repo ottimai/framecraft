@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ap: outward-opening sashes take their overlap) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.aq: two-sash windows meet with no mullion) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,10 +14,10 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite and each mullion's and transom's reach into the frame from the node files, and each frame's, sash's and bead's corner joint from the styles' preview drawings; not the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
 | 7 | Estimate depth: the customer offer, revisions, alternatives, pricing a job from a price list | Feature | 13–25 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -391,10 +391,33 @@ earlier ones changing. Checked against the glass sizes FP Pro saved in its style
 before). Gastaldello's ECO68 outward casement (sash 560589, overlap 6) at 1200 × 1500 mm cuts its
 glass 1010 × 1310 mm, as FP Pro does. Still apart: a profile listed under two uses takes one role
 (Vitale's outward sash ER670645 is a frame in the catalog, so its style's glass comes out 60 mm
-off), the bead a light takes when a profile has several (Alumil's S67, 5.6 mm), two-sash
-windows, and some series whose saved sizes disagree with their own section drawings (Vitale's
-inward VER series: the section's dimension puts the glass 98 mm from the outer edge, as
-FrameCraft does, the saved size 76).
+off), the bead a light takes when a profile has several (Alumil's S67, 5.6 mm), and some series
+whose saved sizes disagree with their own section drawings (Vitale's inward VER series: the
+section's dimension puts the glass 98 mm from the outer edge, as FrameCraft does, the saved
+size 76).
+
+Two leaves side by side meet with no mullion (M1.aq), as FP Pro's two-sash styles draw them
+(`ZT`, a rebated stile on the secondary leaf closing over the main one, and `STULP`, a cover
+fixed on the secondary leaf): `style.setMeeting` makes a vertical split's divider a meeting and
+names the main leaf, and the series' meeting rules give the stile or cover, the gap between the
+leaves' meeting edges and the cover's trim. They are read from the node files' sash–sash nodes
+(two sashes, one drawn mirrored: byte 147 or 173 of the record, their places along the axis at
+159 and 185) and the styles' cover pieces: over the 20 public archives 1,979 nodes give 1,188 rules in 170 series (260 rebated, 928
+with a cover), 492 of the covers with a trim. Checked against the glass sizes FP Pro saved in 66
+two-sash windows: 31 are right at the meeting side (within 0.6 mm), among them Gastaldello's
+ECO68 at 1400 × 1500 mm, 567.5 × 1348 mm with a cover and 579 × 1348 rebated, as FP Pro cuts
+them, Gastaldello's ECO68LL, EL50N, EL65P, EL72P and EL76E, Ponzio's PNT65TT and PNT75TTH,
+Twin's CX600, CX850, RX450, RX600 and RX700 and Vitale's VER series; 16 are off by the same
+amount on every side, their series' one-sash error (the meeting side measured as the width's
+difference less half the height's). Still off at the meeting side: Domal's TOP55 and TOP65 rebated (−1.5 mm, 8
+styles), Twin's `VI` styles (CX600 and RX600 +10, RX700 −17), Alexia's hidden sash (74MAGNUM
+`SCOMPARSA`, +20), Alumil's S77 with a dummy mullion (+11.9), Twin's WX710 (+5.5, −1.1),
+Alexia's 74MAGNUM with a cover (+2) and Twin's CX700 F2A (+1.5); two styles' sashes have no rule (Alumil S77918,
+Rabel's C8204-1), because no node pairs them. The cover's trim is read from the styles'
+formula and not yet checked against a saved cut. Two leaves take each leaf's one-sash kit and
+hardware set, and a position can't pick the series' other sashes, so a style drawn with a
+non-default sash is checked only by swapping the series' defaults. Import the archives again to
+get the rules (import version 26).
 
 ### 2. Comparison with the manuals
 
@@ -426,9 +449,11 @@ split tree working inside a shape.
 Fixed lights, hinged sashes and one-leaf hinged doors exist. A door opening (hinges left or
 right, inward or outward) takes the series' door leaf and door kit, a bottom rail across the
 leaf, and a threshold in place of the bottom frame member; `style.threshold` sets the threshold
-under a door (the default), always or never. Missing: two-leaf doors (a fixed and an active leaf,
-the meeting stile), side panels, double-action doors, and the sliding, lift-and-slide, folding and
-pivot styles, which each need their own overlaps, tracks and hardware rules.
+under a door (the default), always or never. Two door leaves meet with no mullion, rebated or
+with a cover cut short at the top only (M1.aq), unchecked against a saved style. Missing: the
+fixed leaf's bolts and two-leaf door kits, side panels, double-action doors, and the sliding,
+lift-and-slide, folding and pivot styles, which each need their own overlaps, tracks and
+hardware rules.
 
 ### 5. Joints and compound members
 

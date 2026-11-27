@@ -111,6 +111,30 @@ bar_length = 6500.0
 kg_m = 1.05
 
 [[series.profiles]]
+code = "D70-210"
+description = "Meeting sash with rebate 72"
+role = "sash"
+face = 72.0
+depth = 78.0
+glass_bite = 14.0
+overlap = 8.0
+joint = "mitre"
+bar_length = 6500.0
+kg_m = 1.92
+section = [[[0.0, 0.0], [72.0, 0.0], [72.0, 56.0], [102.0, 56.0], [102.0, 78.0], [8.0, 78.0], [8.0, 56.0], [0.0, 56.0]]]
+
+[[series.profiles]]
+code = "D70-600"
+description = "Meeting cover 64"
+role = "other"
+face = 64.0
+depth = 18.0
+joint = "mitre"
+bar_length = 6500.0
+kg_m = 0.48
+section = [[[0.0, 0.0], [64.0, 0.0], [64.0, 4.0], [34.0, 4.0], [34.0, 18.0], [30.0, 18.0], [30.0, 4.0], [0.0, 4.0]]]
+
+[[series.profiles]]
 code = "D70-B24"
 description = "Glazing bead for 22-26 mm glass"
 role = "bead"
@@ -154,6 +178,32 @@ profile = "D70-B28"
 min = 30.01
 max = 34.0
 profile = "D70-B32"
+
+[[series.meetings]]
+sash = "D70-200"
+kind = "rebated"
+profile = "D70-210"
+gap = -30.0
+
+[[series.meetings]]
+sash = "D70-200"
+kind = "cover"
+profile = "D70-600"
+gap = 4.0
+trim = 30.0
+
+[[series.meetings]]
+sash = "D70-400"
+kind = "rebated"
+profile = "D70-210"
+gap = -30.0
+
+[[series.meetings]]
+sash = "D70-400"
+kind = "cover"
+profile = "D70-600"
+gap = 4.0
+trim = 30.0
 
 [[series.kits]]
 applies = "frame"

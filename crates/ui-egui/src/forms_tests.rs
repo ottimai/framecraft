@@ -54,6 +54,34 @@ fn style_forms_act_on_the_selected_item_and_cell() {
     assert_eq!(form.params().unwrap(), json!({"id": id, "cell": "1", "opening": "fixed"}));
 }
 
+/// The leaves-meeting form opens on either leaf with how they meet now and the leaf opening first,
+/// each choice labelled.
+#[test]
+fn the_meeting_form_opens_with_the_current_meeting() {
+    let (mut s, id) = with_item();
+    s.execute("style.split", &json!({"direction": "vertical"})).unwrap();
+    for (cell, opening) in [("0", "casement_left"), ("1", "casement_right")] {
+        s.execute("style.setOpening", &json!({"id": id, "cell": cell, "opening": opening})).unwrap();
+    }
+    let values = |s: &Session| {
+        let form = Form::for_command("style.setMeeting", s).unwrap();
+        for f in &form.fields {
+            let Kind::Choice(options) = &f.kind else { panic!("{}: {:?}", f.name, f.kind) };
+            assert!(options.iter().all(|(v, l)| !l.is_empty() && l != v), "{options:?}");
+        }
+        form.fields.iter().map(|f| (f.name, f.value.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(values(&s), [("meeting", "none".to_string()), ("main", "right".to_string())]);
+    s.execute("style.setMeeting", &json!({"id": id, "cell": "1", "meeting": "rebated", "main": "left"})).unwrap();
+    // On the split itself or on either of its leaves.
+    for cell in ["", "0", "1"] {
+        s.execute("position.select", &json!({"id": id, "cell": cell})).unwrap();
+        assert_eq!(values(&s), [("meeting", "rebated".to_string()), ("main", "left".to_string())], "{cell:?}");
+    }
+    assert_eq!(label("meeting"), tr("Meeting"));
+    assert_eq!(choice_label("cover", "a cover strip on the second leaf"), tr("Cover strip, no mullion"));
+}
+
 #[test]
 fn edit_forms_open_with_the_current_values() {
     let (s, _) = with_item();

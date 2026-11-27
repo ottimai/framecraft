@@ -5,7 +5,8 @@
 use egui::{CollapsingHeader, Grid, RichText, ScrollArea};
 use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices, KitGroupChoice, OptionalGroup};
 use framecraft_catalog::{HardwareSet, Pick};
-use framecraft_doc::{Cell, JobKind, Opening, Position};
+use framecraft_doc::{Cell, CellPath, Dir, Hand, JobKind, Opening, Position, Split};
+use framecraft_geom::MeetingKind;
 use serde_json::{Value, json};
 
 use crate::FrameApp;
@@ -25,6 +26,65 @@ fn row(ui: &mut egui::Ui, muted: egui::Color32, label: &str, value: impl Into<eg
     ui.label(RichText::new(label).color(muted));
     ui.add(egui::Label::new(value).truncate());
     ui.end_row();
+}
+
+/// The split of two side-by-side lights at `cell`, or the one `cell` is a leaf of, with its path:
+/// the leaves that can meet with no mullion.
+pub(crate) fn meeting_at<'a>(p: &'a Position, cell: &CellPath) -> Option<(CellPath, &'a Split)> {
+    let two_leaves = |at: CellPath| match p.style.cell(&at).ok()? {
+        Cell::Split(s) if s.dir == Dir::Vertical && s.parts.len() == 2 && s.parts.iter().all(|p| matches!(p.cell, Cell::Light(_))) => Some((at, s)),
+        _ => None,
+    };
+    two_leaves(cell.clone()).or_else(|| two_leaves(cell.parent()?.0))
+}
+
+/// How a meeting shows: how the leaves meet and, with no mullion, the leaf opening first.
+pub(crate) fn meeting_text(kind: Option<MeetingKind>, main: Hand) -> (String, Option<String>) {
+    let leaf = match main {
+        Hand::Left => tr("Left leaf"),
+        Hand::Right => tr("Right leaf"),
+    };
+    match kind {
+        None => (tr("Mullion").to_string(), None),
+        Some(k) => (choice_label(k.name(), ""), Some(leaf.to_string())),
+    }
+}
+
+/// The meeting rows of `split`, two leaves at `at`: how they meet (a mullion, a rebated stile or
+/// a cover) and, when they meet with no mullion, the leaf opening first. `None` when nothing was
+/// picked.
+fn meeting(ui: &mut egui::Ui, muted: egui::Color32, id: u64, at: &CellPath, split: &Split) -> Option<Action> {
+    let current = split.meeting.map(|m| m.kind);
+    let main = split.meeting.map_or(Hand::Right, |m| m.main);
+    let (shown, leaf) = meeting_text(current, main);
+    let run = |kind: Option<MeetingKind>, main: Hand| {
+        Action::Run(
+            "style.setMeeting",
+            json!({"id": id, "cell": at.to_string(), "meeting": kind.map_or("none", MeetingKind::name), "main": main.name()}),
+        )
+    };
+    let mut action = None;
+    ui.label(RichText::new(tr("Meeting")).color(muted));
+    craft_ui::ComboBox::from_id_salt("props-meeting").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+        for kind in [None, Some(MeetingKind::Rebated), Some(MeetingKind::Cover)] {
+            if ui.selectable_label(current == kind, meeting_text(kind, main).0).clicked() && current != kind {
+                action = Some(run(kind, main));
+            }
+        }
+    });
+    ui.end_row();
+    if let (Some(kind), Some(leaf)) = (current, leaf) {
+        ui.label(RichText::new(tr("Main leaf")).color(muted));
+        craft_ui::ComboBox::from_id_salt("props-main-leaf").selected_text(leaf).width(180.0).show_ui(ui, |ui| {
+            for h in [Hand::Left, Hand::Right] {
+                if ui.selectable_label(main == h, meeting_text(Some(kind), h).1.unwrap_or_default()).clicked() && main != h {
+                    action = Some(run(Some(kind), h));
+                }
+            }
+        });
+        ui.end_row();
+    }
+    action
 }
 
 /// A `—` for an empty value.
@@ -358,6 +418,11 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                             }
                         });
                         ui.end_row();
+                        if let Some((at, split)) = meeting_at(p, cell)
+                            && let Some(a) = meeting(ui, muted, p.id, &at, split)
+                        {
+                            action = Some(a);
+                        }
                     });
                 }
                 Ok(Cell::Split(split)) => {
@@ -365,6 +430,11 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                         row(ui, muted, tr("Split"), place.as_str());
                         row(ui, muted, tr("Parts"), split.parts.len().to_string());
                         row(ui, muted, tr("Direction"), choice_label(split.dir.name(), ""));
+                        if let Some((at, split)) = meeting_at(p, cell)
+                            && let Some(a) = meeting(ui, muted, p.id, &at, split)
+                        {
+                            action = Some(a);
+                        }
                     });
                     if ui.small_button(tr("Merge")).clicked() {
                         action = Some(Action::Run("style.merge", json!({"id": p.id, "cell": cell.to_string()})));

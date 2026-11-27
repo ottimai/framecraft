@@ -222,12 +222,16 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "frame_divider_nodes": report.calc.divider_nodes,
         "engagements_from_nodes": report.calc.engagements,
         "engagements_on_default_frame": report.calc.engagements_default,
+        "sash_sash_nodes": report.calc.meeting_nodes,
+        "meeting_rules_from_nodes": report.calc.meetings,
         "styles_read": report.joints.styles,
         "styles_matched": report.joints.matched,
         "styles_unread": report.joints.unread,
         "mitred_from_styles": report.joints.mitred,
         "long_from_styles": report.joints.long,
         "short_from_styles": report.joints.short,
+        "cover_pieces_from_styles": report.joints.cover_pieces,
+        "cover_trims_from_styles": report.joints.cover_trims,
     });
     if let (Some(out), Value::Object(calc)) = (result.as_object_mut(), calc) {
         out.extend(calc);

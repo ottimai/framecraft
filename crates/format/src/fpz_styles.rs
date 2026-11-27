@@ -18,14 +18,23 @@
 //! or square with the horizontals running through ([`Joint::Long`]) or the verticals
 //! ([`Joint::Short`]); a tie stays mitred. Bars drawn neither level nor plumb (arches, rakes) are
 //! left out.
+//!
+//! **Meeting covers.** A two-sash window or door whose leaves meet with no mullion between them
+//! may have a cover (`Type="8150"`) closing the gap, cut to the leaves' height plus its
+//! `CFormula`: `-37` a window's cover 37 mm short of the leaves, `MAX-16.5` short of the taller
+//! leaf. Its sash node's `FP_MACRO` says whether it is a door (`DoorWin="1"`), whose cover is cut
+//! short by about half as much as the window's of the same series (ECO68 `-37` and `-18.5`, the
+//! public series' `-33` and `-16.5`, `-26` and `-13`): at the top only, as it reaches down to the
+//! leaf's foot. So a window's formula gives the series' trim as it is and a door's twice over;
+//! each cover the series' meeting rules name takes the most common of its pieces.
 
 use std::collections::BTreeMap;
 use std::io::Read;
 
 use framecraft_catalog::{Role, Series};
-use framecraft_geom::Joint;
+use framecraft_geom::{Joint, MeetingKind};
 
-use super::calc_lines::{Key, key};
+use super::calc_lines::{Key, key, mode, tally};
 use crate::dxf;
 
 /// What the styles gave, for the report.
@@ -41,7 +50,15 @@ pub struct JointCounts {
     pub mitred: usize,
     pub long: usize,
     pub short: usize,
+    /// Meeting covers read with a length formula, and the series' meeting rules given their
+    /// cover's trim by them.
+    pub cover_pieces: usize,
+    pub cover_trims: usize,
 }
+
+/// The use code of a cover between two leaves, and the largest formula read (mm).
+const COVER: u16 = 8150;
+const MAX_TRIM: f64 = 500.0;
 
 /// Use codes of the bars whose corners are read: frame, sash, glazing beads.
 const BARS: [u16; 4] = [8050, 8090, 8180, 8270];
@@ -92,6 +109,9 @@ pub(super) struct Votes {
 #[derive(Debug, Default)]
 pub(super) struct Styles {
     votes: BTreeMap<Key, Votes>,
+    /// By cover: the trim each of its pieces gives (a window's formula as it is, a door's twice).
+    trims: BTreeMap<Key, Vec<f64>>,
+    cover_pieces: usize,
     files: usize,
     matched: usize,
     unread: usize,
@@ -139,6 +159,10 @@ impl Styles {
     /// Reads the front of one style file.
     pub(super) fn read(&mut self, text: &str) {
         self.files += 1;
+        for (cover, trim) in cover_trims(text) {
+            self.trims.entry(cover).or_default().push(trim);
+            self.cover_pieces += 1;
+        }
         let Some((preview, tree)) = text.split_once("</FP_PREVIEW>") else { return };
         let (Some(polygons), Some(pieces)) = (polygons(preview), pieces(tree)) else { return };
         let pieces = if pieces.len() == polygons.len() {
@@ -183,6 +207,57 @@ impl Styles {
     pub(super) fn votes(&self, series: &str, code: &str) -> Votes {
         self.votes.get(&(series.to_string(), code.to_string())).copied().unwrap_or_default()
     }
+
+    /// The trims read of one cover, piece by piece.
+    #[cfg(test)]
+    pub(super) fn trims(&self, series: &str, code: &str) -> Vec<f64> {
+        self.trims.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
+    }
+}
+
+/// The meeting covers of a style's node tree (after its preview, before its section drawings),
+/// each with the trim its length formula gives: in the order its tags come, a cover is a door's
+/// when the last `FP_MACRO` before it to say says `DoorWin="1"`. At most [`MAX_PIECES`] are read.
+fn cover_trims(text: &str) -> Vec<(Key, f64)> {
+    let mut out = Vec::new();
+    let mut door = false;
+    let tree = text.split_once("</FP_PREVIEW>").map_or(text, |(_, t)| t);
+    let mut rest = tree.split_once("<FP_SECTIONS").map_or(tree, |(t, _)| t);
+    let mut pieces = 0usize;
+    while let Some(at) = rest.find("<FP_") {
+        let Some(after) = rest.get(at + 4..) else { break };
+        let close = after.find('>').unwrap_or(after.len());
+        let tag = after.get(..close).unwrap_or_default();
+        rest = after.get(close..).unwrap_or_default();
+        let named = |name: &str| tag.strip_prefix(name).filter(|t| t.chars().next().is_none_or(|c| c.is_ascii_whitespace() || c == '/'));
+        if let Some(t) = named("MACRO") {
+            if let Some(dw) = attr(t, "DoorWin") {
+                door = dw.trim() == "1";
+            }
+        } else if let Some(t) = named("PIECE") {
+            pieces += 1;
+            if pieces > MAX_PIECES {
+                break;
+            }
+            if attr(t, "Type").and_then(|v| v.trim().parse::<u16>().ok()) != Some(COVER) {
+                continue;
+            }
+            let (Some(cover), Some(n)) = (attr(t, "DXF").and_then(key), attr(t, "CFormula").and_then(formula)) else { continue };
+            out.push((cover, if door { -2.0 * n } else { -n }));
+        }
+    }
+    out
+}
+
+/// A cover's length formula, the millimetres it adds to the leaves' height: a signed number,
+/// after `MAX` (of the two leaves' heights) or not.
+fn formula(f: &str) -> Option<f64> {
+    let f = f.trim();
+    let n = match f.get(..3) {
+        Some(head) if head.eq_ignore_ascii_case("max") => f.get(3..)?,
+        _ => f,
+    };
+    n.trim().parse::<f64>().ok().filter(|n| n.is_finite() && n.abs() <= MAX_TRIM)
 }
 
 /// Whether `b` spans `o` at a corner they meet at (`Some(true)`), `o` spans `b` (`Some(false)`),
@@ -322,7 +397,27 @@ fn attr<'t>(tag: &'t str, name: &str) -> Option<&'t str> {
 /// its own series folder takes what the styles show of its code in the others: a range's styles
 /// often take their beads from a folder of common profiles, of which a series has its own copy.
 pub(super) fn apply(series: &mut [Series], styles: &Styles) -> JointCounts {
-    let mut counts = JointCounts { styles: styles.files, matched: styles.matched, unread: styles.unread, ..JointCounts::default() };
+    let mut counts = JointCounts {
+        styles: styles.files,
+        matched: styles.matched,
+        unread: styles.unread,
+        cover_pieces: styles.cover_pieces,
+        ..JointCounts::default()
+    };
+    let mut trims_by_code: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+    for ((_, code), t) in &styles.trims {
+        trims_by_code.entry(code.as_str()).or_default().extend(t);
+    }
+    for s in series.iter_mut() {
+        let sk = s.code.to_ascii_uppercase();
+        for m in s.meetings.iter_mut().filter(|m| m.kind == MeetingKind::Cover) {
+            let code = m.profile.to_ascii_uppercase();
+            let Some(trims) = styles.trims.get(&(sk.clone(), code.clone())).or_else(|| trims_by_code.get(code.as_str())) else { continue };
+            let Some(trim) = mode(&tally(trims.iter().copied())) else { continue };
+            m.trim = trim;
+            counts.cover_trims += 1;
+        }
+    }
     let mut by_code: BTreeMap<&str, Votes> = BTreeMap::new();
     for ((_, code), v) in &styles.votes {
         let all = by_code.entry(code.as_str()).or_default();
