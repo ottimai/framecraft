@@ -28,6 +28,8 @@ use crate::{FormatError, dxf};
 
 #[path = "fpz_colours.rs"]
 mod colours;
+#[path = "fpz_hardware.rs"]
+mod hardware;
 #[path = "fpz_kits.rs"]
 mod kits;
 #[path = "fpz_setup.rs"]
@@ -40,7 +42,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 15;
+pub const IMPORT_VERSION: u32 = 16;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +122,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     // series folder -> system folder -> drawings
     let mut found: BTreeMap<String, BTreeMap<String, Vec<Entry>>> = BTreeMap::new();
     let mut tables = Tables::default();
+    let mut hardware = hardware::Hardware::default();
     let entries: Vec<(usize, String, bool)> =
         (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
     for (index, path, is_dir) in entries {
@@ -143,6 +146,15 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
             [_] if upper == "ARCHIVE_REQUEST.XML" || upper == "SETUP_MANIFEST.XML" => {
                 let text = read_text(&mut z, index, &path, caps, &mut left)?;
                 read_names(&text, upper == "ARCHIVE_REQUEST.XML", &mut names, &mut brand);
+            }
+            [a, _, f] if a.eq_ignore_ascii_case("accessori") && hardware::maker(&extension(f)).is_some() => {
+                let stem = f.rsplit_once('.').map_or(*f, |(s, _)| s);
+                let maker = hardware::maker(&extension(f)).unwrap_or_default();
+                match read_member(&mut z, index, &path, caps.table, &mut left) {
+                    Ok(b) => hardware.read(stem, maker, &decode(b)),
+                    Err(Budget::Member(why)) => report.skip(why),
+                    Err(Budget::Total(e)) => return Err(e),
+                }
             }
             [a, _, f] if a.eq_ignore_ascii_case("accessori") && Tables::takes(&extension(f)) => {
                 match read_member(&mut z, index, &path, caps.table, &mut left) {
@@ -168,7 +180,19 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     }
     report.series = series.len();
     report.profiles = series.iter().map(|s| s.profiles.len()).sum();
-    let tables::Added { accessories, glass, colours, kits, treatments, counts } = tables.apply(&mut series, &mut report);
+    let tables::Added { accessories, glass, colours, mut kits, treatments, mut counts } = tables.apply(&mut series, &mut report);
+    let taken: BTreeSet<String> = accessories.iter().map(|a| a.code.clone()).chain(kits.iter().map(|k| k.code.clone())).collect();
+    let mut skipped = Vec::new();
+    let added = hardware.build(&accessories, &taken, &mut skipped);
+    for why in skipped {
+        report.skip(why);
+    }
+    let hw = added.counts;
+    (counts.hardware_tables, counts.hardware_sets, counts.hardware_kits, counts.hardware_items) = (hw.tables, hw.sets, hw.kits, hw.items);
+    (counts.hardware_rows_left_out, counts.hardware_multi_sash) = (hw.rows_left_out, hw.multi_sash);
+    kits.extend(added.kits);
+    kits.sort_by(|a, b| a.code.cmp(&b.code));
+    let hardware_sets = added.sets;
     report.tables = counts;
     report.notes.push(format!(
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
@@ -194,6 +218,12 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them.",
         counts.priced_finishes, counts.unpriced_finishes, counts.treatments, counts.grouped_colours
     ));
+    if counts.hardware_tables > 0 {
+        report.notes.push(format!(
+            "From the hardware makers' selection tables (`.gu`, `.roto`): {} tables gave {} hardware sets for one-sash casement, tilt-turn and hopper windows, with {} kits (one per hand where the table tells them apart) of {} fittings, each on the sash's height, width and handle height its row gives; {} rows left out (not an accessory of the archive by the piece, or sizes that don't parse) and {} types for two sashes or more. An item takes a set by hand: the tables name no series.",
+            counts.hardware_tables, counts.hardware_sets, counts.hardware_kits, counts.hardware_items, counts.hardware_rows_left_out, counts.hardware_multi_sash
+        ));
+    }
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
     );
@@ -204,7 +234,19 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     if id.is_empty() {
         id = "imported".into();
     }
-    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, kits, treatments, ..Catalog::default() };
+    let catalog = Catalog {
+        id,
+        name: title,
+        maker: brand,
+        series,
+        glass,
+        colours,
+        accessories,
+        kits,
+        treatments,
+        hardware: hardware_sets,
+        ..Catalog::default()
+    };
     catalog.validate()?;
     Ok(Import { catalog, report })
 }

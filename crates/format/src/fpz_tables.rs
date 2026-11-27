@@ -129,6 +129,18 @@ pub struct TableCounts {
     pub treatments: usize,
     /// Colours made with one of them.
     pub grouped_colours: usize,
+    /// Hardware makers' selection tables read (`.gu`, `.roto`).
+    pub hardware_tables: usize,
+    /// Hardware sets made from them, one per one-sash window type.
+    pub hardware_sets: usize,
+    /// Their kits, one per hand where a table tells the hands apart.
+    pub hardware_kits: usize,
+    /// The fittings in those kits.
+    pub hardware_items: usize,
+    /// Selection-table rows left out: not a piece accessory of the archive, or sizes that don't parse.
+    pub hardware_rows_left_out: usize,
+    /// Window types for two sashes or more, left out.
+    pub hardware_multi_sash: usize,
 }
 
 /// What the tables add to a catalog.

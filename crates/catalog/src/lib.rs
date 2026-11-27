@@ -14,8 +14,8 @@ mod demo;
 mod tables;
 pub use demo::{DEMO70_TOML, demo70};
 pub use tables::{
-    CeCertificate, Chosen, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitChoice, KitDim, KitEvery, KitGroup, KitItem, KitRange,
-    KitSizes, LabourRate, MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, Pick, PriceList, ProfileThermal, Treatment,
+    CeCertificate, Chosen, EstimateConfig, Expense, ExpenseBasis, GlassThermal, HardwareSet, Kit, KitChoice, KitDim, KitEvery, KitGroup, KitItem,
+    KitRange, KitSizes, LabourRate, MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, Pick, PriceList, ProfileThermal, Treatment,
 };
 
 /// Why a catalog cannot be used.
@@ -472,6 +472,9 @@ pub struct Catalog {
     pub treatments: Vec<Treatment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kits: Vec<Kit>,
+    /// The hardware makers' sets a job item can take, each a kit per hand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hardware: Vec<HardwareSet>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labour: Vec<LabourRate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -502,6 +505,7 @@ impl Default for Catalog {
             panels: Vec::new(),
             treatments: Vec::new(),
             kits: Vec::new(),
+            hardware: Vec::new(),
             labour: Vec::new(),
             expenses: Vec::new(),
             estimate_configs: Vec::new(),
@@ -613,6 +617,10 @@ impl Catalog {
         self.kits.iter().find(|k| k.code == code).ok_or_else(|| CatalogError::Missing { kind: "kit", code: code.to_string() })
     }
 
+    pub fn hardware_set(&self, code: &str) -> Result<&HardwareSet, CatalogError> {
+        self.hardware.iter().find(|h| h.code == code).ok_or_else(|| CatalogError::Missing { kind: "hardware set", code: code.to_string() })
+    }
+
     pub fn labour_rate(&self, code: &str) -> Result<&LabourRate, CatalogError> {
         self.labour.iter().find(|l| l.code == code).ok_or_else(|| CatalogError::Missing { kind: "labour cost", code: code.to_string() })
     }
@@ -720,6 +728,7 @@ impl Catalog {
         count("panels", self.panels.len())?;
         count("surface treatments", self.treatments.len())?;
         count("kits", self.kits.len())?;
+        count("hardware sets", self.hardware.len())?;
         count("labour costs", self.labour.len())?;
         count("expenses", self.expenses.len())?;
         count("estimate configurations", self.estimate_configs.len())?;
@@ -732,6 +741,7 @@ impl Catalog {
         unique("surface treatment", self.treatments.iter().map(|t| t.code.as_str()))?;
         // A kit rule names accessories and kits alike.
         unique("accessory or kit", self.accessories.iter().map(|a| a.code.as_str()).chain(self.kits.iter().map(|k| k.code.as_str())))?;
+        unique("hardware set", self.hardware.iter().map(|h| h.code.as_str()))?;
         unique("labour cost", self.labour.iter().map(|l| l.code.as_str()))?;
         unique("expense", self.expenses.iter().map(|e| e.code.as_str()))?;
         unique("estimate configuration", self.estimate_configs.iter().map(|e| e.code.as_str()))?;
@@ -760,6 +770,7 @@ impl Catalog {
             for i in &k.items {
                 if let Some(c) = &i.choice {
                     text(&format!("kit {} choice group", k.code), &c.group, true)?;
+                    text(&format!("kit {} choice", k.code), &c.option, false)?;
                     if *picks.entry(&c.group).or_insert(c.pick) != c.pick {
                         return Err(CatalogError::Invalid(format!("kit {}: choice group {} mixes how many to pick", k.code, c.group)));
                     }
@@ -783,6 +794,16 @@ impl Catalog {
                     check_range(&what("most by distance"), e.max, 0.0, f64::from(limits::MAX_QTY))?;
                 }
             }
+        }
+        for h in &self.hardware {
+            text("hardware set code", &h.code, true)?;
+            text("hardware set description", &h.description, false)?;
+            text("hardware set maker", &h.maker, false)?;
+            if !matches!(h.applies, Applies::Casement | Applies::TiltTurn | Applies::Hung | Applies::Door) {
+                return Err(CatalogError::Invalid(format!("hardware set {} must fit a kind of sash", h.code)));
+            }
+            self.kit(&h.left)?;
+            self.kit(&h.right)?;
         }
         for l in &self.labour {
             text("labour cost code", &l.code, true)?;
@@ -1024,7 +1045,7 @@ fn text(what: &str, s: &str, required: bool) -> Result<(), CatalogError> {
 
 /// A kit size's factors stay small and its constant inside a size.
 fn check_kit_dim(what: &str, d: &KitDim) -> Result<(), CatalogError> {
-    for v in [d.width, d.height, d.sash] {
+    for v in [d.width, d.height, d.sash, d.sash_height, d.handle] {
         check_range(what, v, -MAX_KIT_FACTOR, MAX_KIT_FACTOR)?;
     }
     check_range(what, d.mm, -MAX_KIT_SIZE, MAX_KIT_SIZE)?;

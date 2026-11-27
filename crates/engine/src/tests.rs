@@ -104,6 +104,9 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "kit" => json!("K-TT"),
         "group" => json!("Handle"),
         "items" => json!(["A-HDB"]),
+        // No set: the demo catalog has none, and "" lets junk reach `handle`.
+        "hardware" => json!(""),
+        "handle" => json!(0),
         "id" => json!(pos),
         "uid" => json!(1),
         "width" => json!(1200),
@@ -782,6 +785,75 @@ fn an_item_picks_the_series_optional_kits() {
     // The picks go with the job to its file and back.
     let text = serde_json::to_string(s.job().unwrap()).unwrap();
     assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().optional_kits, ["K-RC2", "K-DRP", "A-VNT"]);
+}
+
+/// A job item takes one of the catalog's hardware sets: each sash the set fits takes the set's kit
+/// for its hand, measured at the kit's own handle height unless the item gives one; a set or a
+/// height the catalog can't use is refused, and each change is one undo step.
+#[test]
+fn an_item_takes_a_hardware_set() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    let warned = |s: &mut Session, says: &str| ex(s, "calc.position", json!({"id": id}))["warnings"].to_string().contains(says);
+    let hardware = ex(&mut s, "catalog.info", json!({}))["hardware"].clone();
+    assert_eq!(hardware, json!([{"code": "HW-TT", "description": "Tilt-turn hardware by sash size", "maker": "Demo", "applies": "tilt_turn"}]));
+
+    let before = s.undo_depth().0;
+    assert_eq!(ex(&mut s, "position.setHardware", json!({"hardware": " HW-TT "})), json!({"id": id, "hardware": "HW-TT", "handle": 0.0}));
+    // A fixed light takes none of it.
+    assert_eq!(qty(&mut s, "A-TTL"), 0.0);
+    assert!(warned(&mut s, "hardware set HW-TT fits none of the item's sashes"));
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_left"}));
+    assert_eq!([qty(&mut s, "A-TTL"), qty(&mut s, "A-TTR"), qty(&mut s, "A-RCP"), qty(&mut s, "A-VNT")], [1.0, 0.0, 3.0, 0.0]);
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_right"}));
+    assert_eq!([qty(&mut s, "A-TTL"), qty(&mut s, "A-TTR"), qty(&mut s, "A-RCP")], [0.0, 1.0, 3.0]);
+    assert!(!warned(&mut s, "hardware set"));
+    // Its option is picked like any kit's.
+    let k = ex(&mut s, "position.kitChoices", json!({}));
+    assert!(k["kits"].as_array().unwrap().iter().any(|k| k["kit"] == "K-HWR" && k["groups"][0]["group"] == "Ventilation"), "{k}");
+    ex(&mut s, "position.pickKit", json!({"kit": "K-HWR", "group": "Ventilation", "items": ["A-VNT"]}));
+    assert_eq!(qty(&mut s, "A-VNT"), 1.0);
+
+    // A handle the kit has nothing for at this size takes no locking points, and says so.
+    ex(&mut s, "position.setHardware", json!({"handle": 400}));
+    assert_eq!((qty(&mut s, "A-RCP"), qty(&mut s, "A-TTR")), (0.0, 1.0));
+    assert!(warned(&mut s, "kit K-HWR has nothing for a handle at 400 mm"));
+    ex(&mut s, "position.setHardware", json!({"id": id, "handle": 500}));
+    assert_eq!(qty(&mut s, "A-RCP"), 3.0);
+    ex(&mut s, "position.setHardware", json!({"handle": 0}));
+    // Taller than the kit's table: no handle height to measure it at.
+    ex(&mut s, "style.resize", json!({"id": id, "height": 3000}));
+    assert_eq!(qty(&mut s, "A-RCP"), 0.0);
+    assert!(warned(&mut s, "kit K-HWR has no handle height for a"));
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(qty(&mut s, "A-RCP"), 3.0);
+    ex(&mut s, "position.setHardware", json!({"handle": 500}));
+
+    // Refused: a set the catalog doesn't have, a handle out of range, junk.
+    for (params, says) in [
+        (json!({"hardware": "HW-NONE"}), "catalog.info"),
+        (json!({"handle": -1}), "handle must be 0 to"),
+        (json!({"handle": 1e9}), "handle must be 0 to"),
+        (json!({"hardware": 3}), "hardware"),
+        (json!({"handle": "high"}), "handle"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.setHardware", &params).unwrap_err();
+        assert!(e.to_string().contains(says), "{params}: {e}");
+        assert!(state == self::state(&s));
+    }
+
+    // The set and the height go with the job to its file and back; "" takes the set off.
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    let back = serde_json::from_str::<framecraft_doc::Job>(&text).unwrap();
+    assert_eq!((back.position(id).unwrap().hardware.as_str(), back.position(id).unwrap().handle), ("HW-TT", 500.0));
+    ex(&mut s, "position.setHardware", json!({"hardware": ""}));
+    assert_eq!((qty(&mut s, "A-TTR"), qty(&mut s, "A-RCP")), (0.0, 0.0));
+    assert_eq!(s.undo_depth().0, before + 9);
 }
 
 #[test]

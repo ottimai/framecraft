@@ -416,6 +416,18 @@ description = "Drip rail end cap"
 unit = "piece"
 price = 0.80
 
+[[accessories]]
+code = "A-TTL"
+description = "Tilt-turn hinge set, left"
+unit = "piece"
+price = 31.00
+
+[[accessories]]
+code = "A-TTR"
+description = "Tilt-turn hinge set, right"
+unit = "piece"
+price = 31.00
+
 # The tilt-turn rule's kit. Its handles are a choice group (exactly one, the plain handle unless
 # the job picks another); the lock and the stay are extras the job may add.
 [[kits]]
@@ -456,6 +468,36 @@ items = [{ accessory = "A-RCP", qty = 4.0 }, { accessory = "A-RCG", qty = 1.0 }]
 code = "K-DRP"
 description = "Drip rail kit"
 items = [{ accessory = "A-DRP", qty = 1.0, width = 1.0 }, { accessory = "A-DRE", qty = 2.0 }]
+
+# A hardware maker's set: a kit for each hand, its items by the sash's size, the locking points by
+# where the handle is (each kit's own height unless the job item gives one) and an option to add.
+[[kits]]
+code = "K-HWL"
+description = "Tilt-turn hardware, left"
+items = [
+    { accessory = "A-TTL", qty = 1.0 },
+    { accessory = "A-RCP", qty = 2.0, when = [{ of = { sash_height = 1.0 }, max = 1100.0 }, { of = { handle = 1.0 }, min = 400.0, max = 400.0 }] },
+    { accessory = "A-RCP", qty = 3.0, when = [{ of = { sash_height = 1.0 }, min = 1100.1, max = 2400.0 }, { of = { handle = 1.0 }, min = 500.0, max = 500.0 }] },
+    { accessory = "A-VNT", qty = 1.0, choice = { group = "Ventilation", pick = "up_to_one" } },
+]
+
+[[kits]]
+code = "K-HWR"
+description = "Tilt-turn hardware, right"
+items = [
+    { accessory = "A-TTR", qty = 1.0 },
+    { accessory = "A-RCP", qty = 2.0, when = [{ of = { sash_height = 1.0 }, max = 1100.0 }, { of = { handle = 1.0 }, min = 400.0, max = 400.0 }] },
+    { accessory = "A-RCP", qty = 3.0, when = [{ of = { sash_height = 1.0 }, min = 1100.1, max = 2400.0 }, { of = { handle = 1.0 }, min = 500.0, max = 500.0 }] },
+    { accessory = "A-VNT", qty = 1.0, choice = { group = "Ventilation", pick = "up_to_one" } },
+]
+
+[[hardware]]
+code = "HW-TT"
+description = "Tilt-turn hardware by sash size"
+maker = "Demo"
+applies = "tilt_turn"
+left = "K-HWL"
+right = "K-HWR"
 
 # The tables below are examples of the other archives; none is used by the demo series' rules or
 # colours, so they change no calculation until a job or a record names them.

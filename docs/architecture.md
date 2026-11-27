@@ -96,7 +96,13 @@ does the same for every label the window builds from the engine's tables.
   older archive cut a code of eight characters from) or by the archive's kit–series links
   (`.KPS`), checked against the kit's description (one-sash windows and one-leaf doors), each
   rule with the other kits of its kit group (`.KNF`) for the same window as alternatives, and the
-  groups that take one or none, or any, as the series' optional kits; `format::fpz_colours` prices
+  groups that take one or none, or any, as the series' optional kits; `format::fpz_hardware`
+  makes the hardware makers' selection tables (`.roto`, `.gu`) into hardware sets
+  (`catalog::HardwareSet`), one per one-sash window type with a kit for each hand, whose rows are
+  sized on the sash's height and width and the handle height (`KitDim::SASH_HEIGHT`, `HANDLE`)
+  and whose options are choice groups keyed by the option's name; an item takes a set by hand
+  (`Position::hardware`, `handle`) and `calc::bom` gives each sash it fits its hand's kit;
+  `format::fpz_colours` prices
   each finish and colour group per kg over the mill finish from the profiles priced both ways. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer

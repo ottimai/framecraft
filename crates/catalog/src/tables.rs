@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Applies;
+
 /// An opaque infill (a sandwich panel, a sheet) a light takes instead of glass. A light names it
 /// by code like a glass type; panel and glass codes share one namespace.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +102,11 @@ pub struct KitChoice {
     /// Picked unless the job picks otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
     pub default: bool,
+    /// The named alternative the item is part of ("Scontro antieffrazione", the strikers of a
+    /// burglar-resistant lock): the items of one group with the same name are picked together.
+    /// Empty: the item's accessory is an alternative of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub option: String,
 }
 
 /// The most size conditions one kit item can have.
@@ -116,11 +123,17 @@ pub struct KitSizes {
     pub height: f64,
     /// The width of the sash the kit is fitted to (0 when there is none).
     pub sash: f64,
+    /// The height of that sash (0 when there is none).
+    pub sash_height: f64,
+    /// The height of its handle (0 when there is none): the incumbent's HND, asked when a window
+    /// goes into a job.
+    pub handle: f64,
 }
 
 /// A size of the window, as `width` × its width + `height` × its height + `sash` × the width of
-/// its sash + `mm` (mm): the height is `height: 1`, three sides (2H+L) `width: 1, height: 2`, and
-/// "the width less 300 mm" `width: 1, mm: -300`.
+/// its sash + `sash_height` × the sash's height + `handle` × the height of its handle + `mm`
+/// (mm): the height is `height: 1`, three sides (2H+L) `width: 1, height: 2`, and "the width less
+/// 300 mm" `width: 1, mm: -300`.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KitDim {
@@ -131,17 +144,24 @@ pub struct KitDim {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sash: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
+    pub sash_height: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub handle: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub mm: f64,
 }
 
 impl KitDim {
-    pub const WIDTH: KitDim = KitDim { width: 1.0, height: 0.0, sash: 0.0, mm: 0.0 };
-    pub const HEIGHT: KitDim = KitDim { width: 0.0, height: 1.0, sash: 0.0, mm: 0.0 };
-    pub const SASH: KitDim = KitDim { width: 0.0, height: 0.0, sash: 1.0, mm: 0.0 };
+    const ZERO: KitDim = KitDim { width: 0.0, height: 0.0, sash: 0.0, sash_height: 0.0, handle: 0.0, mm: 0.0 };
+    pub const WIDTH: KitDim = KitDim { width: 1.0, ..KitDim::ZERO };
+    pub const HEIGHT: KitDim = KitDim { height: 1.0, ..KitDim::ZERO };
+    pub const SASH: KitDim = KitDim { sash: 1.0, ..KitDim::ZERO };
+    pub const SASH_HEIGHT: KitDim = KitDim { sash_height: 1.0, ..KitDim::ZERO };
+    pub const HANDLE: KitDim = KitDim { handle: 1.0, ..KitDim::ZERO };
 
     /// The size on a window (mm).
     pub fn on(&self, at: KitSizes) -> f64 {
-        self.width * at.width + self.height * at.height + self.sash * at.sash + self.mm
+        self.width * at.width + self.height * at.height + self.sash * at.sash + self.sash_height * at.sash_height + self.handle * at.handle + self.mm
     }
 }
 
@@ -199,6 +219,14 @@ impl KitItem {
         KitItem { width, height, ..KitItem::each(accessory, qty) }
     }
 
+    /// What picks the item in its choice group: its named option, else its accessory.
+    pub fn key(&self) -> &str {
+        match &self.choice {
+            Some(c) if !c.option.is_empty() => &c.option,
+            _ => &self.accessory,
+        }
+    }
+
     /// How many one kit holds on a window of these sizes: none when a size condition fails.
     pub fn amount(&self, at: KitSizes) -> f64 {
         if !self.when.iter().all(|r| r.holds(at)) {
@@ -210,18 +238,19 @@ impl KitItem {
     }
 }
 
-/// A kit's choice group: its name, how many to pick and the accessories it holds, each once in
-/// item order, with the ones picked by default.
+/// A kit's choice group: its name, how many to pick and its alternatives (the items'
+/// [`KitItem::key`]s: accessory codes, or named options), each once in item order, with the ones
+/// picked by default.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KitGroup<'a> {
     pub name: &'a str,
     pub pick: Pick,
-    pub accessories: Vec<&'a str>,
+    pub keys: Vec<&'a str>,
     pub defaults: Vec<&'a str>,
 }
 
-/// The accessories a job takes in some of a kit's choice groups instead of the defaults, by group
-/// name.
+/// The alternatives (keys) a job takes in some of a kit's choice groups instead of the defaults,
+/// by group name.
 pub type Chosen<'a> = BTreeMap<&'a str, &'a [String]>;
 
 impl Kit {
@@ -232,29 +261,30 @@ impl Kit {
         let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
         for (i, c) in self.items.iter().filter_map(|i| i.choice.as_ref().map(|c| (i, c))) {
             let g = *at.entry(&c.group).or_insert_with(|| {
-                groups.push(KitGroup { name: &c.group, pick: c.pick, accessories: Vec::new(), defaults: Vec::new() });
+                groups.push(KitGroup { name: &c.group, pick: c.pick, keys: Vec::new(), defaults: Vec::new() });
                 groups.len() - 1
             });
             let Some(group) = groups.get_mut(g) else { continue };
-            if seen.insert((&c.group, &i.accessory)) {
-                group.accessories.push(&i.accessory);
+            let key = i.key();
+            if seen.insert((&c.group, key)) {
+                group.keys.push(key);
             }
-            if c.default && !group.defaults.contains(&i.accessory.as_str()) {
-                group.defaults.push(&i.accessory);
+            if c.default && !group.defaults.contains(&key) {
+                group.defaults.push(key);
             }
         }
         groups
     }
 
-    /// Whether a job can take `items` (accessory codes) in the choice group `group`: each is one of
-    /// its alternatives, named once, and there are as many as the group allows.
+    /// Whether a job can take `items` (alternatives' keys) in the choice group `group`: each is one
+    /// of its alternatives, named once, and there are as many as the group allows.
     pub fn check_pick(&self, group: &str, items: &[String]) -> Result<(), String> {
         let groups = self.groups();
         let Some(g) = groups.iter().find(|g| g.name == group) else {
             return Err(format!("kit {} has no choice group `{group}`", self.code));
         };
         for (n, item) in items.iter().enumerate() {
-            if !g.accessories.contains(&item.as_str()) {
+            if !g.keys.contains(&item.as_str()) {
                 return Err(format!("kit {}'s group `{group}` has no alternative `{item}`", self.code));
             }
             if items.iter().take(n).any(|i| i == item) {
@@ -269,7 +299,7 @@ impl Kit {
     }
 
     /// Whether each item (in order) is in the kit on a window of these sizes: every item outside a
-    /// choice group; of a group in `chosen`, the items of the accessories it names; of the others,
+    /// choice group; of a group in `chosen`, the items of the alternatives it names; of the others,
     /// the items picked by default, or for a group of exactly one with none picked, its first
     /// item that fits the window.
     pub fn taken(&self, at: KitSizes, chosen: &Chosen<'_>) -> Vec<bool> {
@@ -288,7 +318,7 @@ impl Kit {
             .map(|i| match &i.choice {
                 None => true,
                 Some(c) => match chosen.get(c.group.as_str()) {
-                    Some(items) => items.contains(&i.accessory),
+                    Some(keys) => keys.iter().any(|k| k == i.key()),
                     None if c.default => true,
                     None if picked.contains(c.group.as_str()) => false,
                     None => match open.get_mut(c.group.as_str()) {
@@ -308,6 +338,44 @@ impl Kit {
     pub fn amounts(&self, at: KitSizes, chosen: &Chosen<'_>) -> Vec<f64> {
         self.items.iter().zip(self.taken(at, chosen)).map(|(i, t)| if t { i.amount(at) } else { 0.0 }).collect()
     }
+
+    /// The handle height (mm) to measure the kit on when the job gives none: the highest its
+    /// items are made for (a condition on [`KitDim::HANDLE`] alone, its lowest end) among those
+    /// whose other conditions hold at `at`. Items outside choice groups decide; when none of them
+    /// names a handle height, every item does. None when no item names one.
+    pub fn handle_height(&self, at: KitSizes) -> Option<f64> {
+        let highest = |base: bool| {
+            self.items
+                .iter()
+                .filter(|i| !base || i.choice.is_none())
+                .filter(|i| i.when.iter().filter(|r| r.of != KitDim::HANDLE).all(|r| r.holds(at)))
+                .flat_map(|i| i.when.iter().filter(|r| r.of == KitDim::HANDLE).map(|r| r.min))
+                .filter(|h| h.is_finite())
+                .fold(None, |best: Option<f64>, h| Some(best.map_or(h, |b| b.max(h))))
+        };
+        highest(true).or_else(|| highest(false))
+    }
+}
+
+/// A hardware maker's set for one kind of sash, from its selection table (the incumbent's Roto
+/// and GU tables, "Finestra 1 anta DK"): the kit a sash hinged on the left takes and the one a
+/// sash hinged on the right takes, the same kit when the hand makes no difference. A job item
+/// takes a set by code; each of its sashes of that kind takes the set's kit for its hand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HardwareSet {
+    pub code: String,
+    #[serde(default)]
+    pub description: String,
+    /// The hardware maker (GU, ROTO).
+    #[serde(default)]
+    pub maker: String,
+    /// The sashes the set fits: casement, tilt_turn or hung.
+    pub applies: Applies,
+    /// The kit of a sash hinged on the left, as drawn.
+    pub left: String,
+    /// The kit of a sash hinged on the right.
+    pub right: String,
 }
 
 fn is_zero(v: &f64) -> bool {

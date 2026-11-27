@@ -345,7 +345,7 @@ impl Kits {
                                     name
                                 }
                             };
-                            item.choice = Some(KitChoice { group, pick, default: c.default });
+                            item.choice = Some(KitChoice { group, pick, default: c.default, option: String::new() });
                         }
                         item
                     })
@@ -459,7 +459,7 @@ pub(super) fn formula(text: &str) -> Option<KitDim> {
         && [d.width, d.height].iter().all(|v| v.abs() <= MAX_KIT_FACTOR)
         && d.mm.abs() <= MAX_KIT_SIZE
         && [d.width, d.height, d.mm].iter().all(|v| v.is_finite());
-    ok.then_some(KitDim { width: d.width + 0.0, height: d.height + 0.0, sash: 0.0, mm: d.mm + 0.0 })
+    ok.then_some(KitDim { width: d.width + 0.0, height: d.height + 0.0, mm: d.mm + 0.0, ..KitDim::default() })
 }
 
 struct Parser<'a> {
@@ -478,7 +478,7 @@ impl Parser<'_> {
             self.at += 1;
             let k = if op == '+' { 1.0 } else { -1.0 };
             let e = self.product(depth)?;
-            d = KitDim { width: d.width + k * e.width, height: d.height + k * e.height, sash: 0.0, mm: d.mm + k * e.mm };
+            d = KitDim { width: d.width + k * e.width, height: d.height + k * e.height, mm: d.mm + k * e.mm, ..KitDim::default() };
         }
         Some(d)
     }
@@ -554,7 +554,7 @@ fn constant(d: &KitDim) -> bool {
 }
 
 fn scale(d: &KitDim, k: f64) -> KitDim {
-    KitDim { width: d.width * k, height: d.height * k, sash: 0.0, mm: d.mm * k }
+    KitDim { width: d.width * k, height: d.height * k, mm: d.mm * k, ..KitDim::default() }
 }
 
 /// The words of a kit name, upper case, split at spaces, underscores and hyphens.

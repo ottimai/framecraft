@@ -1,11 +1,11 @@
-//! The right panel: the active job's details, then the selected item's, its kits' optional
-//! fittings and the selected light's. Its buttons open the same forms as the ribbon; a light's
+//! The right panel: the active job's details, then the selected item's (its hardware set
+//! included), its kits' optional fittings and the selected light's. Its buttons open the same forms as the ribbon; a light's
 //! opening and glass and an item's fittings change in place, through their commands.
 
 use egui::{CollapsingHeader, Grid, RichText, ScrollArea};
 use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices, KitGroupChoice, OptionalGroup};
-use framecraft_catalog::Pick;
-use framecraft_doc::{Cell, JobKind, Opening};
+use framecraft_catalog::{HardwareSet, Pick};
+use framecraft_doc::{Cell, JobKind, Opening, Position};
 use serde_json::{Value, json};
 
 use crate::FrameApp;
@@ -93,6 +93,32 @@ fn choice_ticks<'a>(ui: &mut egui::Ui, salt: impl egui::AsIdSalt, items: &'a [Ch
         }
     });
     changed
+}
+
+/// The item's hardware set on a grid row: a list of the catalog's sets, with "none", each by its
+/// code and what it is for. The set's kits size themselves on each sash it fits.
+fn hardware(ui: &mut egui::Ui, muted: egui::Color32, p: &Position, sets: &[HardwareSet]) -> Option<Action> {
+    let mut action = None;
+    let text = |h: &HardwareSet| if h.description.trim().is_empty() { h.code.clone() } else { format!("{} — {}", h.code, h.description) };
+    let none = format!("({})", tr("none"));
+    let shown =
+        if p.hardware.is_empty() { none.clone() } else { sets.iter().find(|h| h.code == p.hardware).map_or_else(|| p.hardware.clone(), text) };
+    ui.label(RichText::new(tr("Hardware set")).color(muted));
+    let combo = craft_ui::ComboBox::from_id_salt("props-hardware").selected_text(shown.as_str()).width(180.0).truncate().show_ui(ui, |ui| {
+        let run = |code: &str| Action::Run("position.setHardware", json!({"id": p.id, "hardware": code}));
+        if ui.selectable_label(p.hardware.is_empty(), none.as_str()).clicked() && !p.hardware.is_empty() {
+            action = Some(run(""));
+        }
+        for h in sets {
+            let label = if h.maker.trim().is_empty() { text(h) } else { format!("{} · {}", text(h), h.maker) };
+            if ui.selectable_label(p.hardware == h.code, label).clicked() && p.hardware != h.code {
+                action = Some(run(&h.code));
+            }
+        }
+    });
+    combo.response.on_hover_text(shown);
+    ui.end_row();
+    action
 }
 
 /// The kit groups of the selected item's series rules: a list of the series' kit and its
@@ -264,6 +290,13 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                     row(ui, muted, tr("Inside colour"), colour(&p.colour_in));
                 }
                 row(ui, muted, tr("Glass"), or_dash(&p.glass));
+                if !catalog.hardware.is_empty() || !p.hardware.is_empty() {
+                    if let Some(a) = hardware(ui, muted, p, &catalog.hardware) {
+                        action = Some(a);
+                    }
+                    let handle = if p.handle > 0.0 { format!("{} mm", fmt::mm(p.handle)) } else { format!("({})", tr("each kit's own")) };
+                    row(ui, muted, tr("Handle height"), handle);
+                }
                 row(ui, muted, tr("Size"), format!("{} × {} mm", fmt::mm(p.style.width), fmt::mm(p.style.height)));
                 if let Some(price) = unit_price {
                     row(ui, muted, tr("Unit price"), fmt::money(price, currency));
@@ -275,6 +308,9 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                     if ui.small_button(text).clicked() {
                         action = Some(Action::Invoke(id));
                     }
+                }
+                if !catalog.hardware.is_empty() && ui.small_button(tr("Hardware set…")).clicked() {
+                    action = Some(Action::Invoke("position.setHardware"));
                 }
             });
         });

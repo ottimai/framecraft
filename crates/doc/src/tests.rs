@@ -395,3 +395,39 @@ fn optional_kits_are_validated() {
     bare.add_position(window(1200.0, 1400.0)).unwrap();
     assert!(!serde_json::to_string(&bare).unwrap().contains("optional_kits"));
 }
+
+#[test]
+fn an_items_hardware_set_and_handle_height_are_validated() {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(1200.0, 1400.0)).unwrap();
+    let bare = serde_json::to_string(&job).unwrap();
+    assert!(!bare.contains("hardware") && !bare.contains("handle"), "an item without them is written as before: {bare}");
+    job.update_position(id, |p| {
+        p.hardware = "HW-TT".into();
+        p.handle = 500.0;
+        Ok(())
+    })
+    .unwrap();
+    let before = job.clone();
+    let broken: [fn(&mut super::Position); 5] = [
+        |p| p.hardware = "x".repeat(limits::MAX_TEXT + 1),
+        |p| p.handle = -1.0,
+        |p| p.handle = f64::NAN,
+        |p| p.handle = f64::INFINITY,
+        |p| p.handle = limits::MAX_LENGTH_MM + 1.0,
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let r = job.update_position(id, |p| {
+            f(p);
+            Ok(())
+        });
+        assert!(r.is_err(), "{n}");
+        assert_eq!(job, before, "{n}");
+    }
+    let text = serde_json::to_string(&job).unwrap();
+    assert!(text.contains(r#""hardware":"HW-TT""#) && text.contains(r#""handle":500.0"#), "{text}");
+    assert_eq!(serde_json::from_str::<Job>(&text).unwrap(), job);
+    // An older job has neither: none and each kit's own.
+    let old: Job = serde_json::from_str(&bare).unwrap();
+    assert_eq!((old.positions[0].hardware.as_str(), old.positions[0].handle), ("", 0.0));
+}

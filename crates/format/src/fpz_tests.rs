@@ -457,7 +457,7 @@ fn a_gasket_formula_is_read_only_when_it_adds_width_and_height() {
 fn a_size_formula_is_read_when_it_is_linear_in_width_and_height() {
     use super::kits::formula;
     use framecraft_catalog::KitDim;
-    let d = |width: f64, height: f64, mm: f64| Some(KitDim { width, height, sash: 0.0, mm });
+    let d = |width: f64, height: f64, mm: f64| Some(KitDim { width, height, sash: 0.0, mm, ..KitDim::default() });
     assert_eq!(formula("L/2+45"), d(0.5, 0.0, 45.0));
     assert_eq!(formula("(4*L)+130"), d(4.0, 0.0, 130.0));
     assert_eq!(formula("H-300"), d(0.0, 1.0, -300.0));
@@ -693,7 +693,7 @@ fn kit_rows_in_choice_groups_are_alternatives_picked_by_default() {
     let import = import("acme.fpz", &z).unwrap();
     let cat = &import.catalog;
     let items = &cat.kits.iter().find(|x| x.code == k).unwrap().items;
-    let choice = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default });
+    let choice = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default, option: String::new() });
     let got: Vec<(&str, f64, Option<KitChoice>)> = items.iter().map(|i| (i.accessory.as_str(), i.qty, i.choice.clone())).collect();
     assert_eq!(
         got,
@@ -712,7 +712,7 @@ fn kit_rows_in_choice_groups_are_alternatives_picked_by_default() {
     assert!(r.notes.iter().any(|n| n.contains("3 groups in the kits with 4 alternatives")), "{:?}", r.notes);
     cat.validate().unwrap();
     // A window takes the plain screws and the picked handle and stop.
-    let at = framecraft_catalog::KitSizes { width: 1000.0, height: 1000.0, sash: 1000.0 };
+    let at = framecraft_catalog::KitSizes { width: 1000.0, height: 1000.0, sash: 1000.0, ..framecraft_catalog::KitSizes::default() };
     let kit = cat.kit(k).unwrap();
     assert_eq!(kit.amounts(at, &framecraft_catalog::Chosen::new()), [3.0, 1.0, 0.0, 0.0, 1.0]);
 }
@@ -1144,4 +1144,132 @@ fn finishes_and_colour_groups_are_priced_per_kg_over_the_mill_finish() {
     assert!(skipped.iter().any(|s| s.starts_with("colour-group prices: 1 row")), "{skipped:?}");
     assert!(import.report.notes.iter().any(|n| n.contains("4 finishes priced per kg")), "{:?}", import.report.notes);
     cat.validate().unwrap();
+}
+
+/// One row of a hardware maker's selection table: 175 fields, the ones read set from `set`.
+fn hardware_row(set: &[(usize, &str)]) -> String {
+    let mut f = vec![String::new(); 175];
+    for (i, v) in set {
+        f[*i] = (*v).to_string();
+    }
+    f.join(";")
+}
+
+#[test]
+fn a_selection_table_becomes_hardware_sets_with_a_kit_for_each_hand() {
+    use framecraft_catalog::{Applies, KitDim, KitSizes, Pick};
+    // A one-sash tilt-turn type, a one-sash casement one with no hands, a hopper, and a two-sash
+    // type, which is left out.
+    let tt = |more: &[(usize, &str)]| {
+        let mut set = vec![(0, "1"), (2, "Finestra 1 anta DK"), (3, "F1-dk")];
+        set.extend_from_slice(more);
+        hardware_row(&set)
+    };
+    let rows = [
+        tt(&[(158, "H-BASE"), (166, "1")]),
+        tt(&[(18, "DX"), (158, "H-DX"), (166, "1")]),
+        tt(&[(18, "SX"), (158, "H-SX"), (166, "1")]),
+        tt(&[(12, "0"), (13, "1100"), (158, "H-CR1"), (166, "1")]),
+        tt(&[(12, "1100,1"), (13, "2400"), (158, "H-CR2"), (166, "1")]),
+        tt(&[(12, "0"), (13, "1100"), (14, "400"), (15, "400"), (158, "H-LCK"), (166, "2")]),
+        tt(&[(19, "Scelta SC"), (20, "Scontro standard"), (158, "H-STD"), (166, "1")]),
+        tt(&[(19, "Scelta SC"), (20, "Scontro sicurezza"), (158, "H-SEC"), (166, "2")]),
+        tt(&[(11, "BIANCO"), (158, "H-CVW"), (166, "1")]),
+        tt(&[(11, "MARRONE"), (158, "H-CVB"), (166, "1")]),
+        // Not an accessory of the archive, and a quantity that doesn't parse.
+        tt(&[(158, "H-NOPE"), (166, "1")]),
+        tt(&[(158, "H-BASE"), (166, "many")]),
+        hardware_row(&[(0, "1"), (2, "Finestra 1 anta"), (3, "F1-bat"), (158, "H-BASE"), (166, "1")]),
+        hardware_row(&[(0, "1"), (2, "Vasistas"), (3, "was-mar"), (16, "900"), (17, "2000"), (158, "H-CR1"), (166, "1")]),
+        hardware_row(&[(0, "2"), (2, "Finestra 2 ante DK"), (3, "F2-dk"), (158, "H-BASE"), (166, "1")]),
+    ];
+    let fit: String = ["H-BASE", "H-DX", "H-SX", "H-CR1", "H-CR2", "H-LCK", "H-STD", "H-SEC", "H-CVW", "H-CVB"]
+        .iter()
+        .map(|c| format!("ACME;HARDWARE;{c};;Fitting {c};ACC. PEZZO;1;1;GR;2.0000;;;;0;1;\r\n"))
+        .collect();
+    let bytes = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        ("Accessori/ACME/Acme.fit".into(), fit.into_bytes()),
+        ("Accessori/ACME/Acme_tt.gu".into(), rows.join("\r\n").into_bytes()),
+    ]);
+    let import = import("acme.fpz", &bytes).unwrap();
+    let cat = &import.catalog;
+    cat.validate().unwrap();
+    let sets: Vec<(&str, Applies, &str, &str)> =
+        cat.hardware.iter().map(|h| (h.code.as_str(), h.applies, h.left.as_str(), h.right.as_str())).collect();
+    assert_eq!(
+        sets,
+        [
+            ("ACME_TT F1-bat", Applies::Casement, "ACME_TT F1-bat", "ACME_TT F1-bat"),
+            ("ACME_TT F1-dk", Applies::TiltTurn, "ACME_TT F1-dk SX", "ACME_TT F1-dk DX"),
+            ("ACME_TT was-mar", Applies::Hung, "ACME_TT was-mar", "ACME_TT was-mar"),
+        ],
+        "one set per one-sash type, a kit per hand where the rows tell them apart"
+    );
+    let set = cat.hardware_set("ACME_TT F1-dk").unwrap();
+    assert_eq!((set.maker.as_str(), set.description.as_str()), ("GU", "Finestra 1 anta DK"));
+
+    let left = cat.kit("ACME_TT F1-dk SX").unwrap();
+    assert_eq!(left.description, "Finestra 1 anta DK SX");
+    let codes: Vec<&str> = left.items.iter().map(|i| i.accessory.as_str()).collect();
+    assert_eq!(codes, ["H-BASE", "H-SX", "H-CR1", "H-CR2", "H-LCK", "H-STD", "H-SEC", "H-CVW", "H-CVB"], "the left hand's rows and both hands'");
+    assert!(cat.kit("ACME_TT F1-dk DX").unwrap().items.iter().any(|i| i.accessory == "H-DX"));
+
+    // Sizes: the sash's height and the handle's, a decimal comma.
+    let item = |code: &str| left.items.iter().find(|i| i.accessory == code).unwrap();
+    let on = |sash_height: f64, handle: f64| KitSizes { width: 1000.0, height: 1500.0, sash: 870.0, sash_height, handle };
+    assert_eq!((item("H-CR1").amount(on(1000.0, 0.0)), item("H-CR2").amount(on(1000.0, 0.0))), (1.0, 0.0));
+    assert_eq!((item("H-CR1").amount(on(1100.1, 0.0)), item("H-CR2").amount(on(1100.1, 0.0))), (0.0, 1.0));
+    assert_eq!(item("H-LCK").amount(on(1000.0, 400.0)), 2.0);
+    assert_eq!(item("H-LCK").amount(on(1000.0, 500.0)), 0.0, "a handle height is a point");
+    assert!(item("H-LCK").when.iter().any(|r| r.of == KitDim::HANDLE && (r.min, r.max) == (400.0, 400.0)));
+    assert_eq!(left.handle_height(on(1000.0, 0.0)), Some(400.0), "the handle height its fittings are made for");
+    assert_eq!(left.handle_height(on(1500.0, 0.0)), None);
+
+    // The option is a group of one or none, its standard value picked; the colours one of exactly
+    // one, the first picked.
+    let choice = |code: &str| item(code).choice.clone().unwrap();
+    let c = choice("H-STD");
+    assert_eq!((c.group.as_str(), c.pick, c.default, c.option.as_str()), ("Scelta SC", Pick::UpToOne, true, "Scontro standard"));
+    let c = choice("H-SEC");
+    assert_eq!((c.pick, c.default, c.option.as_str()), (Pick::UpToOne, false, "Scontro sicurezza"));
+    let c = choice("H-CVW");
+    assert_eq!((c.group.as_str(), c.pick, c.default), ("Handle colour", Pick::One, true));
+    assert!(!choice("H-CVB").default);
+    assert!(item("H-BASE").choice.is_none());
+
+    let hopper = cat.kit("ACME_TT was-mar").unwrap();
+    assert!(hopper.items[0].when.iter().any(|r| r.of == KitDim::SASH && (r.min, r.max) == (900.0, 2000.0)));
+
+    let t = &import.report.tables;
+    assert_eq!((t.hardware_tables, t.hardware_sets, t.hardware_kits, t.hardware_items), (1, 3, 4, 20));
+    assert_eq!((t.hardware_rows_left_out, t.hardware_multi_sash), (2, 1));
+    assert!(import.report.notes.iter().any(|n| n.contains("1 tables gave 3 hardware sets")), "{:?}", import.report.notes);
+}
+
+#[test]
+fn junk_in_a_selection_table_never_panics() {
+    let rows = [
+        hardware_row(&[(0, "1"), (3, "F1-dk"), (12, "2000"), (13, "100"), (158, "H1"), (166, "1")]),
+        hardware_row(&[(0, "1"), (3, "F1-dk"), (12, "NaN"), (158, "H1"), (166, "1")]),
+        hardware_row(&[(0, "1"), (3, "F1-dk"), (18, "XX"), (158, "H1"), (166, "1")]),
+        hardware_row(&[(0, "1"), (3, "F1-dk"), (158, "H1"), (166, "-1")]),
+        hardware_row(&[(0, "1"), (3, "F1-dk"), (158, "H1"), (166, "1e300")]),
+        hardware_row(&[(0, "1"), (3, ""), (158, "H1"), (166, "1")]),
+        hardware_row(&[(0, "1"), (3, "F1-dk"), (158, ""), (166, "1")]),
+        "1;;F1-dk".to_string(),
+        ";;;;".to_string(),
+        "\u{0}\u{1}é;;".to_string(),
+    ];
+    let bytes = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        ("Accessori/ACME/Acme.fit".into(), b"ACME;HW;H1;;Hinge;ACC. PEZZO;1;1;GR;2.0000;;;;0;1;".to_vec()),
+        ("Accessori/ACME/junk.roto".into(), rows.join("\n").into_bytes()),
+        ("Accessori/ACME/empty.gu".into(), Vec::new()),
+    ]);
+    let import = import("acme.fpz", &bytes).unwrap();
+    import.catalog.validate().unwrap();
+    assert!(import.catalog.hardware.is_empty(), "{:?}", import.catalog.hardware);
+    assert_eq!(import.report.tables.hardware_tables, 2);
+    assert_eq!(import.report.tables.hardware_rows_left_out, 10);
 }

@@ -140,8 +140,8 @@ pub static MENU: &[MenuItem] = &[
     m!("Job", "Attachments", "job.attachments"),
     m!("Job", "Close", "file.close"),
     // FrameCraft's own (in `OWN`): the open jobs, an item's production times, and its kit groups,
-    // optional kits and kits' optional fittings on their own (the incumbent asks for them in the
-    // Store in Job wizard).
+    // optional kits, kits' optional fittings and hardware set on their own (the incumbent asks for
+    // them in the Store in Job wizard).
     m!("Job", SEP, ""),
     m!("Job", "Open jobs", "file.list"),
     m!("Job", "Switch to job", "file.activate"),
@@ -151,6 +151,7 @@ pub static MENU: &[MenuItem] = &[
     m!("Job", "Kit groups…", "position.swapKit"),
     m!("Job", "Optional kits…", "position.pickOptionalKit"),
     m!("Job", "Optional fittings…", "position.pickKit"),
+    m!("Job", "Hardware set…", "position.setHardware"),
     m!("Job", "Item fittings", "position.kitChoices"),
     m!("Job", "Style details", "style.info"),
     m!("Job", "Calculate item", "calc.position"),
@@ -242,7 +243,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 34] = [
+const OWN: [&str; 35] = [
     "file.saveAs",
     "app.setLanguage",
     "app.checkForUpdates",
@@ -260,6 +261,7 @@ const OWN: [&str; 34] = [
     "position.swapKit",
     "position.pickOptionalKit",
     "position.pickKit",
+    "position.setHardware",
     "position.kitChoices",
     "style.info",
     "calc.position",

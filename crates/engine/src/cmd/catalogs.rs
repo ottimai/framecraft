@@ -107,6 +107,11 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         .collect::<Result<_>>()?;
     let glass: Vec<Value> = c.glass.iter().map(|g| json!({"code": g.code, "description": g.description})).collect();
     let colours: Vec<Value> = c.colours.iter().map(|k| json!({"code": k.code, "name": k.name})).collect();
+    let hardware: Vec<Value> = c
+        .hardware
+        .iter()
+        .map(|h| Ok(json!({"code": h.code, "description": h.description, "maker": h.maker, "applies": to_json(h.applies)?})))
+        .collect::<Result<_>>()?;
     Ok(json!({
         "id": c.id,
         "name": c.name,
@@ -116,6 +121,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         "glass": glass,
         "colours": colours,
         "accessories": c.accessories.len(),
+        "hardware": hardware,
     }))
 }
 
@@ -187,6 +193,9 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "series_with_optional_kits": report.tables.optional_series,
         "optional_kit_groups": report.tables.optional_groups,
         "optional_kits": report.tables.optional_kits,
+        "hardware_sets": catalog.hardware.len(),
+        "hardware_kits": report.tables.hardware_kits,
+        "hardware_rows_left_out": report.tables.hardware_rows_left_out,
         "treatments": catalog.treatments.len(),
         "priced_finishes": report.tables.priced_finishes,
         "skipped": report.skipped,

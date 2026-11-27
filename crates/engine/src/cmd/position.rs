@@ -57,6 +57,14 @@ pub fn specs() -> Vec<CommandSpec> {
             true,
             pick_optional_kit
         ),
+        spec!(
+            "position.setHardware",
+            "Hardware set",
+            "{id?, hardware? (a hardware set of the catalog; \"\": none), handle? (the handles' height, mm from the sash's foot; \
+             0: each kit's own)}",
+            true,
+            set_hardware
+        ),
         spec!("position.kitChoices", "Item fittings", "{id?}", false, kit_choices),
         spec!("position.list", "Items", "{}", false, list),
         spec!("position.info", "Item details", "{id?}", false, info),
@@ -261,6 +269,34 @@ fn set_times(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .map_err(crate::refused(cmd))?;
     crate::cmd::ok()
+}
+
+/// The hardware set a position's sashes take (each the set's kit for its hand) and the height of
+/// their handles.
+fn set_hardware(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "position.setHardware";
+    let id = target(s, cmd, p)?;
+    let hardware = opt_string(cmd, p, "hardware")?.map(|h| h.trim().to_string());
+    let handle = opt_num(cmd, p, "handle")?;
+    if let Some(code) = hardware.as_deref().filter(|h| !h.is_empty()) {
+        s.doc()?.catalog.hardware_set(code).map_err(|e| bad(cmd, format!("{e} (the catalog's hardware sets are in catalog.info)")))?;
+    }
+    if let Some(h) = handle.filter(|h| !(0.0..=limits::MAX_LENGTH_MM).contains(h)) {
+        return Err(bad(cmd, format!("handle must be 0 to {} mm, not {h}", limits::MAX_LENGTH_MM)));
+    }
+    s.job_mut()?
+        .update_position(id, |pos| {
+            if let Some(h) = hardware {
+                pos.hardware = h;
+            }
+            if let Some(h) = handle {
+                pos.handle = h;
+            }
+            Ok(())
+        })
+        .map_err(crate::refused(cmd))?;
+    let pos = s.job()?.position(id)?;
+    Ok(json!({"id": id, "hardware": pos.hardware, "handle": pos.handle}))
 }
 
 /// A list of codes: a JSON list, or text with commas between them.

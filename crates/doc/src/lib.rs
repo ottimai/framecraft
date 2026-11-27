@@ -265,6 +265,14 @@ pub struct Position {
     /// The optional kits this position adds on, by code, from its series' optional kit groups.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub optional_kits: Vec<String>,
+    /// The catalog's hardware set (code) the position's sashes take, each the set's kit for its
+    /// hand; empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hardware: String,
+    /// The height of the sashes' handles (mm; the incumbent's HND). 0: each kit's own, the
+    /// highest its items are made for at the sash's size.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub handle: f64,
 }
 
 /// A quote or an order: who it is for and what they get.
@@ -375,6 +383,8 @@ impl Job {
             picks: Vec::new(),
             swaps: Vec::new(),
             optional_kits: Vec::new(),
+            hardware: String::new(),
+            handle: 0.0,
         };
         validate_position(&p)?;
         // Only a position that is kept takes an id.
@@ -481,6 +491,10 @@ impl Job {
 }
 
 /// Checks one position's fields and style.
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 pub fn validate_position(p: &Position) -> Result<()> {
     text("position code", &p.code, true)?;
     text("position description", &p.description, false)?;
@@ -525,6 +539,8 @@ pub fn validate_position(p: &Position) -> Result<()> {
             return Err(DocError::Invalid(format!("kit {} is swapped twice", k.kit)));
         }
     }
+    text("hardware set", &p.hardware, false)?;
+    check_range("handle height", p.handle, 0.0, limits::MAX_LENGTH_MM)?;
     if p.optional_kits.len() > MAX_KIT_PICKS {
         return Err(DocError::Invalid(format!("a position adds at most {MAX_KIT_PICKS} optional kits")));
     }

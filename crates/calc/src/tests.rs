@@ -524,7 +524,7 @@ fn a_kit_takes_the_picked_items_of_its_choice_groups() {
         c.accessories.push(Accessory { code: code.into(), description: String::new(), unit: Unit::Piece, price: 1.0 });
     }
     let alt = |code: &str, group: &str, pick: Pick, default: bool| KitItem {
-        choice: Some(KitChoice { group: group.into(), pick, default }),
+        choice: Some(KitChoice { group: group.into(), pick, default, option: String::new() }),
         ..KitItem::each(code, 1.0)
     };
     // The demo kit's own groups are left out, so these are the kit's only ones.
@@ -793,4 +793,92 @@ fn an_item_adds_the_optional_kits_it_picks() {
     let b = bom(job.positions.front().unwrap(), &bare).unwrap();
     assert!(b.optional_kits.is_empty());
     assert_eq!(added.map(|a| acc(&b, a)), [0.0; 5]);
+}
+
+/// A hardware set taken by hand: each sash it fits takes its kit for the sash's hand, sized on the
+/// sash and on the handle's height (the kit's own when the item gives none); a named option is
+/// one alternative of its items; a set that fits nothing, or has nothing for the sizes, says so.
+#[test]
+fn an_item_takes_a_hardware_set_for_each_sash_it_fits() {
+    use framecraft_catalog::{KitChoice, KitItem, Pick};
+    use framecraft_doc::KitPick;
+    let c = cat();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let job_of = |opening: Opening, hardware: &str, handle: f64| {
+        let mut job = Job::new("J", "demo");
+        let id = job.add_position(window(1000.0, 1400.0, 2)).unwrap();
+        job.update_position(id, |pos| {
+            pos.hardware = hardware.into();
+            pos.handle = handle;
+            pos.style.set_opening(&CellPath::root(), opening)
+        })
+        .unwrap();
+        job
+    };
+    let left = Opening::TiltTurn { hinge: Hand::Left };
+    let codes = ["A-TTL", "A-TTR", "A-RCP", "A-VNT"];
+    let base = bom(job_of(left, "", 0.0).positions.front().unwrap(), &c).unwrap();
+    let added = |b: &crate::Bom| codes.map(|a| acc(b, a) - acc(&base, a));
+    assert!(base.choices.iter().all(|k| k.kit != "K-HWL"));
+
+    // The left hand's kit, two windows: the stays for the sash's height at the handle height the
+    // kit is made for (500 mm on a sash over 1100 mm).
+    let job = job_of(left, "HW-TT", 0.0);
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added(&b), [2.0, 0.0, 6.0, 0.0]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let kit = b.choices.iter().find(|k| k.kit == "K-HWL").unwrap();
+    assert_eq!(kit.groups[0].group, "Ventilation");
+    assert_eq!(kit.groups[0].items.iter().map(|i| (i.accessory.as_str(), i.taken)).collect::<Vec<_>>(), [("A-VNT", false)]);
+    let calc = calc_job(&job, &c).unwrap();
+    let was = calc_job(&job_of(left, "", 0.0), &c).unwrap();
+    let price = |code: &str| c.accessory(code).unwrap().price;
+    assert_close(calc.positions[0].costs.fittings - was.positions[0].costs.fittings, 2.0 * price("A-TTL") + 6.0 * price("A-RCP"));
+
+    // Its option, picked; the right hand; a handle height given.
+    let mut picked = job.clone();
+    picked.positions[0].picks = vec![KitPick { kit: "K-HWL".into(), group: "Ventilation".into(), items: vec!["A-VNT".into()] }];
+    assert_eq!(added(&bom(picked.positions.front().unwrap(), &c).unwrap()), [2.0, 0.0, 6.0, 2.0]);
+    let b = bom(job_of(Opening::TiltTurn { hinge: Hand::Right }, "HW-TT", 500.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added(&b), [0.0, 2.0, 6.0, 0.0]);
+    let b = bom(job_of(left, "HW-TT", 400.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added(&b), [2.0, 0.0, 0.0, 0.0], "the stays for a 400 mm handle are for a lower sash");
+    assert_eq!(b.warnings.len(), 1, "{:?}", b.warnings);
+    assert!(b.warnings[0].starts_with("kit K-HWL has nothing for a handle at 400 mm on a "), "{:?}", b.warnings);
+
+    // A sash it doesn't fit, a set the catalog doesn't have.
+    let b = bom(job_of(Opening::Casement { hinge: Hand::Left, outward: false }, "HW-TT", 0.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(b.warnings, ["hardware set HW-TT fits none of the item's sashes"]);
+    let b = bom(job_of(left, "HW-NONE", 0.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(b.warnings, ["hardware set HW-NONE is not in the catalog: the item takes none"]);
+    assert_eq!(added(&b), [0.0; 4]);
+
+    // A kit made only for some sizes: outside them, nothing, said once for the set.
+    let mut sized = c.clone();
+    let k = sized.kits.iter_mut().find(|k| k.code == "K-HWL").unwrap();
+    k.items.retain(|i| i.accessory == "A-RCP");
+    let b = bom(job_of(left, "HW-TT", 450.0).positions.front().unwrap(), &sized).unwrap();
+    assert_eq!(added(&b), [0.0; 4]);
+    assert!(b.warnings.iter().any(|w| w.starts_with("hardware set HW-TT has nothing for a ") && w.ends_with(" mm sash")), "{:?}", b.warnings);
+
+    // Named options: the standard one by default, all its items; the other picked by its name.
+    let mut options = c.clone();
+    let k = options.kits.iter_mut().find(|k| k.code == "K-HWL").unwrap();
+    let opt = |code: &str, option: &str, default: bool| KitItem {
+        choice: Some(KitChoice { group: "Strikers".into(), pick: Pick::UpToOne, default, option: option.into() }),
+        ..KitItem::each(code, 1.0)
+    };
+    k.items.extend([opt("A-DRE", "Strikers standard", true), opt("A-RCG", "Strikers RC2", false), opt("A-RCG", "Strikers RC2", false)]);
+    options.validate().unwrap();
+    let strikers = |b: &crate::Bom| ["A-DRE", "A-RCG"].map(|a| acc(b, a) - acc(&base, a));
+    let job = job_of(left, "HW-TT", 0.0);
+    let b = bom(job.positions.front().unwrap(), &options).unwrap();
+    assert_eq!(strikers(&b), [2.0, 0.0]);
+    let group = b.choices.iter().find(|k| k.kit == "K-HWL").unwrap().groups.iter().find(|g| g.group == "Strikers").unwrap();
+    let items: Vec<(&str, bool, bool)> = group.items.iter().map(|i| (i.accessory.as_str(), i.default, i.taken)).collect();
+    assert_eq!(items, [("Strikers standard", true, true), ("Strikers RC2", false, false)]);
+    assert_eq!(group.items[1].description, options.accessory("A-RCG").unwrap().description, "an option reads as its fittings");
+    let mut picked = job.clone();
+    picked.positions[0].picks = vec![KitPick { kit: "K-HWL".into(), group: "Strikers".into(), items: vec!["Strikers RC2".into()] }];
+    assert_eq!(strikers(&bom(picked.positions.front().unwrap(), &options).unwrap()), [0.0, 4.0]);
 }

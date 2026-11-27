@@ -170,7 +170,7 @@ fn a_price_list_has_one_price_per_size_in_order() {
 #[test]
 fn a_kit_item_can_hang_on_the_window_size() {
     use super::{Kit, KitDim, KitEvery, KitItem, KitRange, KitSizes};
-    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0, ..KitSizes::default() };
     let tall = KitRange { of: KitDim::HEIGHT, min: 1200.1, max: 2400.0 };
     let low = KitRange { of: KitDim::HEIGHT, min: 0.0, max: 1200.0 };
     let narrow = KitRange { of: KitDim::SASH, min: 400.0, max: 560.0 };
@@ -233,9 +233,9 @@ fn a_kit_item_can_hang_on_the_window_size() {
 #[test]
 fn a_job_picks_the_alternatives_of_a_kit_choice_group() {
     use super::{Chosen, Kit, KitChoice, KitDim, KitGroup, KitItem, KitRange, KitSizes, Pick};
-    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0, ..KitSizes::default() };
     let alt = |code: &str, group: &str, pick: Pick, default: bool| KitItem {
-        choice: Some(KitChoice { group: group.into(), pick, default }),
+        choice: Some(KitChoice { group: group.into(), pick, default, option: String::new() }),
         ..KitItem::each(code, 1.0)
     };
     let tall = KitRange { of: KitDim::HEIGHT, min: 1500.0, max: 3000.0 };
@@ -255,9 +255,9 @@ fn a_job_picks_the_alternatives_of_a_kit_choice_group() {
     assert_eq!(
         kit.groups(),
         [
-            KitGroup { name: "Handle", pick: Pick::One, accessories: vec!["H-SILVER", "H-BRONZE"], defaults: vec!["H-SILVER"] },
-            KitGroup { name: "Corner", pick: Pick::Any, accessories: vec!["C-CLEAT", "C-WELD"], defaults: vec!["C-CLEAT"] },
-            KitGroup { name: "Lock", pick: Pick::UpToOne, accessories: vec!["L-LOCK"], defaults: vec![] },
+            KitGroup { name: "Handle", pick: Pick::One, keys: vec!["H-SILVER", "H-BRONZE"], defaults: vec!["H-SILVER"] },
+            KitGroup { name: "Corner", pick: Pick::Any, keys: vec!["C-CLEAT", "C-WELD"], defaults: vec!["C-CLEAT"] },
+            KitGroup { name: "Lock", pick: Pick::UpToOne, keys: vec!["L-LOCK"], defaults: vec![] },
         ]
     );
     let v = |items: &[&str]| items.iter().map(|i| i.to_string()).collect::<Vec<_>>();
@@ -290,8 +290,8 @@ fn a_job_picks_the_alternatives_of_a_kit_choice_group() {
 #[test]
 fn a_kit_counts_the_picked_items_of_a_choice_group() {
     use super::{Chosen, Kit, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
-    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0 };
-    let pick = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default });
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0, ..KitSizes::default() };
+    let pick = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default, option: String::new() });
     let alt = |code: &str, choice: Option<KitChoice>| KitItem { choice, ..KitItem::each(code, 1.0) };
     let tall = KitRange { of: KitDim::HEIGHT, min: 1500.0, max: 3000.0 };
     let kit = Kit {
@@ -327,9 +327,9 @@ fn a_kit_counts_the_picked_items_of_a_choice_group() {
     assert!(!text.contains("default = false") && !text.contains("choice = {}"));
 
     let broken: [fn(&mut KitItem); 3] = [
-        |i| i.choice = Some(KitChoice { group: " ".into(), pick: Pick::One, default: false }),
-        |i| i.choice = Some(KitChoice { group: "Handle".into(), pick: Pick::Any, default: false }),
-        |i| i.choice = Some(KitChoice { group: "x".repeat(70_000), pick: Pick::One, default: false }),
+        |i| i.choice = Some(KitChoice { group: " ".into(), pick: Pick::One, default: false, option: String::new() }),
+        |i| i.choice = Some(KitChoice { group: "Handle".into(), pick: Pick::Any, default: false, option: String::new() }),
+        |i| i.choice = Some(KitChoice { group: "x".repeat(70_000), pick: Pick::One, default: false, option: String::new() }),
     ];
     for (n, f) in broken.iter().enumerate() {
         let mut bad = c.clone();
@@ -405,4 +405,76 @@ fn optional_kit_groups_are_validated() {
         f(&mut bad.series[0].optional_kits);
         assert!(bad.validate().is_err(), "{n}");
     }
+}
+
+/// A hardware set names a kit per hand from the catalog's kits, for one kind of sash; its kits'
+/// items hang on the sash's height and the handle's, and a named option picks all its items.
+#[test]
+fn hardware_sets_size_on_the_sash_and_the_handle_and_are_validated() {
+    use super::{Chosen, HardwareSet, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
+    use crate::{Applies, CatalogError};
+    let c = demo70().unwrap();
+    let set = c.hardware_set("HW-TT").unwrap();
+    assert_eq!((set.applies, set.left.as_str(), set.right.as_str()), (Applies::TiltTurn, "K-HWL", "K-HWR"));
+    assert!(matches!(c.hardware_set("HW-NONE"), Err(CatalogError::Missing { kind: "hardware set", .. })));
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.hardware, c.hardware);
+    let mut bare = c.clone();
+    bare.hardware.clear();
+    assert!(!bare.to_toml().unwrap().contains("[[hardware]]"), "a catalog without sets is written as before");
+    bare.validate().unwrap();
+
+    // The demo's left-hand kit: so many stays by the sash's height, for a handle at one height.
+    let kit = c.kit("K-HWL").unwrap();
+    let on = |sash_height: f64, handle: f64| KitSizes { width: 1000.0, height: 1500.0, sash: 870.0, sash_height, handle };
+    let stays =
+        |at: KitSizes| kit.amounts(at, &Chosen::new()).iter().zip(&kit.items).filter(|(_, i)| i.accessory == "A-RCP").map(|(n, _)| *n).sum::<f64>();
+    assert_eq!((stays(on(1000.0, 400.0)), stays(on(1000.0, 500.0)), stays(on(1270.0, 500.0)), stays(on(2500.0, 500.0))), (2.0, 0.0, 3.0, 0.0));
+    assert_eq!(kit.handle_height(on(1000.0, 0.0)), Some(400.0), "the highest its fittings outside an option are made for");
+    assert_eq!(kit.handle_height(on(1270.0, 0.0)), Some(500.0));
+    assert_eq!(kit.handle_height(on(2500.0, 0.0)), None);
+    // No handle height of its own: the handle side's highest of the option's items.
+    let opt = |option: &str, handle: f64| KitItem {
+        when: vec![KitRange { of: KitDim::HANDLE, min: handle, max: handle }],
+        choice: Some(KitChoice { group: "Lock".into(), pick: Pick::UpToOne, default: option == "Standard", option: option.into() }),
+        ..KitItem::each("A-HDL", 1.0)
+    };
+    let mut locks = kit.clone();
+    locks.items = vec![KitItem::each("A-TTL", 1.0), opt("Standard", 600.0), opt("Standard", 0.0), opt("Secure", 700.0), KitItem::each("A-VNT", 1.0)];
+    assert_eq!(locks.handle_height(on(1000.0, 0.0)), Some(700.0));
+    // A named option is one alternative: its items are picked together.
+    let groups = locks.groups();
+    assert_eq!((groups[0].keys.clone(), groups[0].defaults.clone()), (vec!["Standard", "Secure"], vec!["Standard"]));
+    assert_eq!(locks.items[1].key(), "Standard");
+    assert_eq!(locks.items[0].key(), "A-TTL");
+    let secure = ["Secure".to_string()];
+    let chosen: Chosen = [("Lock", &secure[..])].into_iter().collect();
+    assert_eq!(locks.taken(on(1000.0, 700.0), &chosen), [true, false, false, true, true]);
+    assert_eq!(locks.taken(on(1000.0, 600.0), &Chosen::new()), [true, true, true, false, true]);
+    assert!(locks.check_pick("Lock", &["A-HDL".to_string()]).is_err(), "an option is picked by its name");
+    locks.check_pick("Lock", &secure).unwrap();
+
+    let broken: [fn(&mut HardwareSet); 8] = [
+        |h| h.code = " ".into(),
+        |h| h.code = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |h| h.description = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |h| h.maker = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |h| h.applies = Applies::Frame,
+        |h| h.applies = Applies::Sash,
+        |h| h.left = "K-NONE".into(),
+        |h| h.right = String::new(),
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        let Some(h) = bad.hardware.first_mut() else { panic!("no set") };
+        f(h);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+    let mut twice = c.clone();
+    twice.hardware.push(set.clone());
+    assert!(twice.validate().is_err(), "a code once");
+    let mut sized = c.clone();
+    let Some(i) = sized.kits.iter_mut().find(|k| k.code == "K-HWL").and_then(|k| k.items.get_mut(1)) else { panic!("no item") };
+    i.when[1].min = 900.0;
+    assert!(sized.validate().is_err(), "a handle range in order");
 }

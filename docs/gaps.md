@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ad: kits of series codes cut short) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ae: hardware makers' selection tables) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices and each series' door leaf, bottom rail, threshold and door kit; not the hardware makers' selection tables (`.roto`, `.gu`), the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 3–9 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, and the hardware makers' selection tables as hardware sets (an item takes one by hand); not their two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–7 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~279–555 h. To alpha: gaps 1 and 2, ~7–17 h.
+Total ~278–553 h. To alpha: gaps 1 and 2, ~6–15 h.
 
 ## Entries
 
@@ -100,11 +100,33 @@ three- or four-sided gaskets shared through `.KPS`). Still missing: the
 0/1 flag in a row's 37th field (meaning unknown), the
 kit rows left out (profiles, other conditions and formulas), gaskets and sizes measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,
-where the incumbent measures it at the hardware groove by default), the hardware makers' selection
-tables some archives carry (93 `.roto` and `.gu` files in 24 archives, 23 of them Domal's: for
-each window type, Roto's or GU's items with their prices by the sash's size, hand and options
-such as a handle or a strike plate), a form for sized and grouped kit items in the Database window (they are
-edited as JSON), and the picked defaults compared with the supplier's own. The count by distance rounds
+where the incumbent measures it at the hardware groove by default), the hardware makers'
+two-sash tables (below), a form for sized and grouped kit items in the Database window (they are
+edited as JSON), and the picked defaults compared with the supplier's own. The hardware makers'
+selection tables (`Accessori/<maker>/*.roto` and `*.gu`, 93 files in 24 archives, 23 of them
+Domal's, 10 distinct; the incumbent's *ferramenta* tables, which the manuals don't describe) list
+for each window type Roto's or GU's fittings by the sash's height and width, the hand (`DX`,
+`SX` or both), the handle height and options such as a strike plate or a handle's colour. Each
+one-sash type becomes a hardware set (`DOMAL_POOLFILE F1-dk`) for a casement, tilt-turn or hopper
+sash, with a kit for each hand: a row is a kit item with its sizes as conditions, an option is a
+choice group of one or none (a value named *standard* picked by default) and a fitting in one of
+several colours a group of exactly one. The tables name no series and no other table links them,
+so an item takes a set by hand (`position.setHardware`, Properties ▸ Item ▸ Hardware set), with a
+handle height or, by default, the highest its kit's fittings are made for. Each sash the set
+fits takes its hand's kit, sized on the sash; a set that fits no sash of the item, a kit with
+nothing for the handle height and a set with nothing for the sash's size are warned about. Over
+the 90 public archives 395 sets with 709 kits import (52 rows left out: 42 of Askey's naming Domal
+fittings its accessory table lacks, and two rows of Domal's TOP65 W GU table in five archives
+whose code is a placeholder, `D61010xx`). A Domal TOP65 1000 × 1400 mm tilt-turn (sash
+870 × 1270 mm) with `DOMAL_POOLFILE F1-dk` takes the left hand's ten fittings, 40.47 before
+mark-up, read by hand against the table's rows (base kit, the espagnolette for a sash of 1101–1350
+mm, the arm for 751–950 mm, the side lock, the white covers); unit price 434.58 → 508.40. Still
+missing: the two-sash types (which sash a row is for is not read), field 160 (a position on the
+sash, unread), Roto's per-hand types (`F1AntaSxDk`), which become a set used for both hands so the
+item picks the set for its hand, and a handle height's range (the tables write points). Domal's
+TOP65 W GU table types rows 261–288 `F1-dk-scf` amid its `F1-bt-scf` rows, so that tilt-turn set
+takes them too, as the table says. A hopper table (`was-mar`, sashes up to 1200 mm high and from
+900 mm wide) has nothing for a 1270 mm sash and says so. The count by distance rounds
 down: the manual doesn't say, but over a thousand supplier formulas add one distance to the size
 (`2*L+4*H+2000` every 2000 mm), which only rounds up on that reading. Doors import: a series' door leaf is
 the first sash whose description names a door (*porta*, *portoncino*; a French window's
