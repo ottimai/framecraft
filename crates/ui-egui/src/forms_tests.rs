@@ -231,3 +231,38 @@ fn ok_runs_the_command_and_errors_keep_the_form() {
     assert_eq!(app.session.job().unwrap().positions.len(), 1);
     assert_eq!(app.session.job().unwrap().positions[0].style.width, 900.0);
 }
+
+/// The customer offer's setup opens on what is set: the theme from the six, the parts as
+/// switches, the texts over several lines and the pictures with a file picker. OK sends only what
+/// changed, and the session keeps it.
+#[test]
+fn the_offer_setup_form_opens_on_the_setup_and_sends_what_changed() {
+    let mut s = Session::new();
+    s.execute("offer.setup", &json!({"theme": "violet", "company": "Synthetic Windows Ltd", "about": true})).unwrap();
+    let mut form = Form::for_command("offer.setup", &s).unwrap();
+    let get = |form: &Form, name: &str| form.fields.iter().find(|f| f.name == name).cloned().unwrap();
+    let theme = get(&form, "theme");
+    let Kind::Choice(themes) = &theme.kind else { panic!("{:?}", theme.kind) };
+    assert_eq!(themes.len(), 6);
+    assert_eq!(theme.value, "violet");
+    assert_eq!((get(&form, "company").value.as_str(), get(&form, "about").value.as_str()), ("Synthetic Windows Ltd", "true"));
+    assert_eq!(get(&form, "back_cover").kind, Kind::Switch);
+    assert_eq!(get(&form, "letter_text").kind, Kind::LongText);
+    assert_eq!(get(&form, "address").kind, Kind::LongText);
+    assert!(
+        matches!(get(&form, "logo").kind, Kind::Path { save: false, ref extensions } if extensions.contains(&"png") && extensions.contains(&"jpg"))
+    );
+    assert_eq!(form.params().unwrap(), json!({}), "nothing changed");
+
+    form.field_mut("letter_text").unwrap().value = "Dear customer,\n\nhere is our offer.\n".into();
+    form.field_mut("terms").unwrap().value = "true".into();
+    form.field_mut("theme").unwrap().value = "orange".into();
+    let p = form.params().unwrap();
+    assert_eq!(p, json!({"theme": "orange", "letter_text": "Dear customer,\n\nhere is our offer.", "terms": true}));
+    s.execute("offer.setup", &p).unwrap();
+    assert_eq!((s.offer.theme.as_str(), s.offer.terms), ("orange", true));
+    assert_eq!(s.offer.letter_text, "Dear customer,\n\nhere is our offer.");
+    // The CE marking form keeps its one-line address.
+    let ce = Form::for_command("ce.setup", &s).unwrap();
+    assert_eq!(get(&ce, "address").kind, Kind::Text);
+}

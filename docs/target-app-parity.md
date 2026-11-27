@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.au: the bead for the glazing rebate) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.av: the customer offer) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -10,11 +10,11 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 
 | Number | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **41.2%** (54 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-16) |
-| Feature breadth (does each feature exist, weighted) | **~36%** | estimated from the area table below |
+| Menu/command breadth | **42.7%** (56 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-27) |
+| Feature breadth (does each feature exist, weighted) | **~37%** | estimated from the area table below |
 | Ready for real work | **~34%** | estimated (dimension table below) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~274–549 h** one agent | estimated |
+| Remaining to full parity | **~268–540 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -52,14 +52,14 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
 | 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice; the optional kits an item ticks; the hardware set it takes, by each sash's size, hand and handle height), weights, per item and per job | The store-in-job wizard's optional kits and fittings pages (an item picks them in Properties instead), fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
 | 5 | Bar optimisation | 8 | 55% | Best-fit decreasing across the job, kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre | Bar search, offcut stock kept between jobs, the optimiser's finer settings |
-| 6 | Estimate | 10 | 35% | The cost cascade from material through overheads and margins to the selling price, with labour and expenses from the catalog's tables, estimate presets, and its printout. Price lists: a window priced across a grid of sizes, kept in the catalog, for every customer or one with a discount | Pricing a job from a price list, the offer to the customer, revisions, alternatives, zero-cost items |
-| 7 | Printouts | 8 | 25% | Style sheets, materials, cutting list, bar plan and estimate as A4 PDF | About 15 more (item list, sections, assembly, glass, panel and fitting lists, bar summary, machining, offer, thermal); preview; printer setup; the company header; page numbers across a whole print run |
+| 6 | Estimate | 10 | 40% | The cost cascade from material through overheads and margins to the selling price, with labour and expenses from the catalog's tables, estimate presets, and its printout. Price lists: a window priced across a grid of sizes, kept in the catalog, for every customer or one with a discount. The offer to the customer: the positions and totals in one of the six theme colours or any colour, with the logo, a cover with a title and photo, a covering letter, a page about the company, a closing text, the terms of sale and a back cover, each optional, set up once per user | Pricing a job from a price list, the offer's texts per job and its other layouts, revisions, alternatives, zero-cost items |
+| 7 | Printouts | 8 | 30% | Style sheets, materials, cutting list, bar plan, estimate and the offer to the customer as A4 PDF, the offer with the company's logo and details on each page | About 14 more (item list, sections, assembly, glass, panel and fitting lists, bar summary, machining, thermal); preview; printer setup; the company header on the other printouts; page numbers across a whole print run |
 | 8 | Thermal transmittance | 4 | 35% | Uw per item by the area method, with per-profile Uf and per-glass Ug and Ψ from the catalog | The thermal printouts |
 | 9 | CE marking and quality (FPC) | 4 | 10% | The company's CE setup and a CE certificates table per series | Declarations of performance and labels; the factory production control manager |
 | 10 | Production and machining | 4 | 5% | Production times stored per item | Machining, CNC output, carts, the production schedule |
 | 11 | Facade module | 2 | 0% | — | Facade parameters, the facade wizard, static calculation, joints and floors |
 
-Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 100, ~36%**.
+Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 4 + 2.4 + 1.4 + 0.4 + 0.2 + 0 = **37.3 of 100, ~37%**.
 
 ## By dimension (ready for real work)
 
@@ -121,6 +121,13 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.av, the customer offer (`print.offer`, set up with `offer.setup`): the positions
+  and totals dressed for the customer after the incumbent's offer program, in its six theme
+  colours or any colour, with the logo, cover, covering letter, page about the company, closing
+  text, terms of sale and back cover, each optional. Laid out from the manual's screenshots of the
+  offer program, which itself exits at once without a licence. Estimate 35 → 40%, printouts
+  25 → 30%, feature breadth ~36 → ~37%; gap 7 13–25 → 9–18 h, gap 8 15–25 → 13–22 h, total
+  268–540 h; menu breadth 42.0 → 42.7% (measured). Ready for real work unchanged.
 - 2026-11-27: M1.au, the bead for the glazing rebate: every imported profile keeps its glazing
   rebate and the bead rules come from every rebate, so a light takes the bead for its holder's
   rebate. In 169 public styles 72 take the bead FP Pro saved (47 before), and none that took it before has lost it.

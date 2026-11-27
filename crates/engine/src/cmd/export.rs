@@ -65,7 +65,7 @@ fn printouts(cmd: &str, p: &Value) -> Result<Vec<Printout>> {
 }
 
 /// The language a printout is in: `lang`, else the interface's.
-fn print_lang(cmd: &str, p: &Value) -> Result<Lang> {
+pub(crate) fn print_lang(cmd: &str, p: &Value) -> Result<Lang> {
     match get(p, "lang") {
         None | Some(Value::Null) => Ok(framecraft_i18n::current()),
         Some(Value::String(code)) => Lang::from_code(code).ok_or_else(|| bad(cmd, "`lang` must be one of en, it")),

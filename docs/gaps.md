@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ar: per-piece profiles) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.av: the customer offer) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -20,8 +20,8 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
-| 7 | Estimate depth: the customer offer, revisions, alternatives, pricing a job from a price list | Feature | 13–25 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 8 | Printouts: 5 of about 20; no preview, printer setup or company header, and page numbers restart in each printout | Feature | 15–25 | [cli](cli.md#export) |
+| 7 | Estimate depth: revisions, alternatives, pricing a job from a price list; the offer's per-job texts and its alternative layouts | Feature | 9–18 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 8 | Printouts: 6 of about 20; no preview or printer setup, the company header only on the customer offer, and page numbers restart in each printout | Feature | 13–22 | [cli](cli.md#export) |
 | 9 | Calculation depth: fitting parameters, per-area quantities | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 10 | Thermal: Uw only, no thermal printouts | Feature | 4–7 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 11 | CE marking: declarations of performance and labels; factory production control | Feature | 12–24 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~274–549 h. To alpha: gaps 1 and 2, ~5–11 h.
+Total ~268–540 h. To alpha: gaps 1 and 2, ~5–11 h.
 
 ## Entries
 
@@ -510,13 +510,18 @@ the incumbent shows the series' styles ([`feature-names.md`](feature-names.md)).
 The cost cascade and its printout exist. Labour rates, per-job expenses, kits, panels and
 surface treatments come from the catalog's tables, and an estimate preset fills the job's pricing
 in one step (`job.applyEstimateConfig`). Price lists hold what one window style sells for across a grid of sizes,
-per customer if wanted (`catalog.createPriceList`). Missing: pricing a job's positions from a
-price list instead of the cascade, the offer document with its texts, revisions and alternatives inside one job, and zero-cost items.
+per customer if wanted (`catalog.createPriceList`). The offer to the customer prints the
+positions and totals in one of six theme colours (or any colour), with a logo, a cover with a
+title and photo, a covering letter, a page about the company, a closing text, the terms of sale
+and a back cover, each one optional (`offer.setup`, `print.offer`). Missing: pricing a job's
+positions from a price list instead of the cascade, the offer's texts per job (they are set once
+per user), its other layouts, revisions and alternatives inside one job, and zero-cost items.
 
 ### 8. Printouts
 
-Five printouts: style sheets, materials, cutting list, bar plan and estimate. The incumbent has
-about twenty, a print preview, printer setup and a company header. FrameCraft's page numbers
+Six printouts: style sheets, materials, cutting list, bar plan, estimate and the offer to the
+customer. The incumbent has about twenty, a print preview, printer setup and a company header on
+each; FrameCraft's header with the logo and the company's details is only on the offer. FrameCraft's page numbers
 restart in each printout; a print run should number its pages through.
 
 ### 9. Calculation depth

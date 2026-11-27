@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.au: the bead for the glazing rebate) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.av: the customer offer) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -14,11 +14,11 @@ channel. This page is the one-page summary; agents choosing work start with
 
 | | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
-| Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
+| Menu/command breadth | **42.7%** (56 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
+| Feature breadth | **~37%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~274–549 h** one agent | estimated |
+| Remaining to full parity | **~268–540 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -30,7 +30,8 @@ hardware-key check without a licence, so nothing of it can be observed.
 **Pre-alpha.** One vertical slice works end to end on FrameCraft's own data: import or load a
 series, design rectangular windows and doors from fixed lights, hinged sashes and door leaves, keep them in a job,
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
-sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
+sheets, materials, a cutting list, a bar plan, an estimate and the offer to the customer in a
+colour theme with the company's logo and texts. It works on the invented Demo 70
 series. A catalog's tables are edited in the Database window. A real supplier's series imports with
 its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits (sized rows, choice groups and the profiles they cut to length included), the hardware makers' fittings tables, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
@@ -44,7 +45,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
-| Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
+| Features (depth) | 29% | 229–448 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
 | Supplier data | 55% | 1–3 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
@@ -61,8 +62,8 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Jobs | 50% | 10–20 | 6 |
 | Calculation | 45% | 15–30 | 9 |
 | Bar optimisation | 55% | part of 12 | 12 |
-| Estimate | 35% | 15–28 | 7 |
-| Printouts | 25% | 15–25 | 8 |
+| Estimate | 40% | 11–22 | 7 |
+| Printouts | 30% | 13–22 | 8 |
 | Thermal transmittance | 35% | 4–7 | 10 |
 | CE marking and quality | 10% | 12–24 | 11 |
 | Production and machining | 5% | 40–80 | 12 |
@@ -84,6 +85,18 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-27** · M1.av: the customer offer. `print.offer` prints the job's positions and totals
+  for the customer as the incumbent's offer program does, from the manual's screenshots of it: a
+  block per position with its drawing, description, size, pieces, variants and prices, in the
+  bars of one of its six theme colours (orange, light blue, grey, black, green, violet) or any
+  `#RRGGBB`. Around them, each optional: a cover with the logo, a title and a photo, a covering
+  letter, a page about the company with a picture above or below its text, a closing text after
+  the totals, the general terms of sale and a back cover with the company's details. Each inner
+  page carries the logo, the date and offer number and the company at its foot. Customer offer
+  setup (`offer.setup`, under Estimate ▸ Print) sets them in one form, saved with the app's
+  settings like the CE setup; the company and address default to the CE marking's. Pictures are
+  PNG or JPEG, checked when set and read again when printed, so a missing one stops the print and
+  says which. The texts are the user's, in English or Italian printouts alike.
 - **2026-11-27** · M1.au: the bead for the glazing rebate. A series' glazing table gives its beads
   by the rebate of the profile holding the glass and by the glass's thickness, but the import kept
   only one rebate's rows, the sash's, so a fixed light in a frame with a deeper or shallower

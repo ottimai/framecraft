@@ -32,4 +32,6 @@ mod database_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]
+mod offer_tests;
+#[cfg(test)]
 mod tests;

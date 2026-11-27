@@ -105,6 +105,54 @@ pub fn fit(text: &str, size: f64, width: f64) -> String {
     out
 }
 
+/// The most lines [`wrap`] returns; the rest of the text is dropped.
+pub const MAX_LINES: usize = 2_000;
+
+/// `text` as lines no wider than `width` at em `size`: broken at its own line breaks, then between
+/// words; a word longer than a line is broken between letters. A blank line stays an empty line.
+/// A width that is not a positive number keeps the text's own lines.
+pub fn wrap(text: &str, size: f64, width: f64) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let usable = width.is_finite() && width > 0.0 && size.is_finite() && size > 0.0;
+    for para in text.lines() {
+        if out.len() >= MAX_LINES {
+            break;
+        }
+        if !usable {
+            out.push(para.chars().take(MAX_CHARS).collect());
+            continue;
+        }
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if measure(&candidate, size) <= width {
+                line = candidate;
+                continue;
+            }
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            line = word.chars().take(MAX_CHARS).collect();
+            while measure(&line, size) > width && line.chars().count() > 1 && out.len() < MAX_LINES {
+                let mut head = String::new();
+                for c in line.chars() {
+                    head.push(c);
+                    if head.chars().count() > 1 && measure(&head, size) > width {
+                        head.pop();
+                        break;
+                    }
+                }
+                let rest: String = line.chars().skip(head.chars().count()).collect();
+                out.push(head);
+                line = rest;
+            }
+        }
+        out.push(line);
+    }
+    out.truncate(MAX_LINES);
+    out
+}
+
 fn advance(c: char) -> f64 {
     table().get(&c).map_or_else(|| compose(c).map_or(BOX_W + GAP, |(base, _)| advance(base)), |g| g.advance)
 }

@@ -1,10 +1,12 @@
 //! Scenes to PDF pages with krilla: every fill, stroke and label stays vector.
 
 use framecraft_geom::BezPath;
+use framecraft_geom::Rect;
 use framecraft_geom::kurbo::PathEl;
-use framecraft_render::{Color, Item, Scene};
+use framecraft_render::{Color, Item, Picture, PictureKind, Scene};
 use krilla::color::rgb;
-use krilla::geom::{Path, PathBuilder};
+use krilla::geom::{Path, PathBuilder, Size, Transform};
+use krilla::image::Image;
 use krilla::num::NormalizedF32;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke, StrokeDash};
 use krilla::surface::Surface;
@@ -62,7 +64,34 @@ fn draw(s: &mut Surface, item: &Item) {
                 stroke(s, &path, *color, width, None, true);
             }
         }
+        Item::Image { picture, rect } => image(s, picture, *rect),
     }
+}
+
+/// `picture` as a PDF image; an error when krilla cannot read it.
+pub(crate) fn pdf_image(picture: &Picture) -> Result<Image, PdfError> {
+    let data = krilla::Data::from(picture.shared());
+    let image = match picture.kind() {
+        PictureKind::Png => Image::from_png(data, true),
+        PictureKind::Jpeg => Image::from_jpeg(data, true),
+    };
+    image.map_err(|e| PdfError::Write(format!("the picture cannot be embedded: {e}")))
+}
+
+/// Checks that `picture` can go in a PDF (its header as krilla reads it), so a print does not fail
+/// on it later.
+pub fn check_picture(picture: &Picture) -> Result<(), PdfError> {
+    pdf_image(picture).map(|_| ())
+}
+
+fn image(s: &mut Surface, picture: &Picture, rect: Rect) {
+    let finite = [rect.x0, rect.y0, rect.x1, rect.y1].iter().all(|v| v.is_finite() && v.abs() < 1e7);
+    let Some(size) = Size::from_wh(rect.width() as f32, rect.height() as f32) else { return };
+    // A picture krilla cannot read is left out; `check_picture` refuses it before printing.
+    let (true, Ok(img)) = (finite, pdf_image(picture)) else { return };
+    s.push_transform(&Transform::from_translate(rect.x0 as f32, rect.y0 as f32));
+    s.draw_image(img, size);
+    s.pop();
 }
 
 fn stroke(s: &mut Surface, path: &BezPath, color: Color, width: f64, dash: Option<StrokeDash>, round: bool) {

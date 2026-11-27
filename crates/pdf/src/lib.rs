@@ -11,6 +11,7 @@
 //! supplier wrote it. Run under `framecraft_i18n::scoped` to print in another language.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod offer;
 mod page;
 mod sheets;
 mod write;
@@ -20,8 +21,9 @@ use framecraft_catalog::Catalog;
 use framecraft_doc::Job;
 use framecraft_render::{RenderError, Scene};
 
+pub use offer::{About, Company, Cover, Offer, THEMES, offer_pages, print_offer, theme};
 pub use page::{MAX_PAGES, PAGE_H, PAGE_W};
-pub use write::{MAX_PAGE_SIDE, to_pdf};
+pub use write::{MAX_PAGE_SIDE, check_picture, to_pdf};
 
 /// Why a printout could not be made.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -119,5 +121,7 @@ pub fn print(job: &Job, catalog: &Catalog, printouts: &[Printout]) -> Result<Vec
     to_pdf(&all, &format!("{} – {what}", job.code))
 }
 
+#[cfg(test)]
+mod offer_tests;
 #[cfg(test)]
 mod tests;

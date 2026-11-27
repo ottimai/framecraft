@@ -9,10 +9,12 @@
 
 mod elevation;
 pub mod font;
+mod picture;
 mod raster;
 mod scene;
 
 pub use elevation::{Elevation, Fit, Palette, View, elevation, light_at};
+pub use picture::{MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, Picture, PictureKind};
 pub use raster::{MAX_PIXELS, MAX_SIDE, png, rasterize};
 pub use scene::{Align, Color, Dash, Item, MAX_ITEMS, Scene, polygon, polyline};
 
@@ -38,3 +40,6 @@ pub fn mm_label(v: f64) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod picture_tests;

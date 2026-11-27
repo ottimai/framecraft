@@ -2,7 +2,7 @@
 
 use framecraft_geom::{Point, Rect};
 use framecraft_i18n::{fmt, tr, trf};
-use framecraft_render::{Align, Color, Scene, font};
+use framecraft_render::{Align, Color, Picture, Scene, font};
 
 use crate::PdfError;
 
@@ -39,9 +39,37 @@ pub struct Head {
     pub subject: String,
 }
 
+/// How a printout's pages are dressed.
+#[derive(Debug, Clone, Default)]
+pub enum Chrome {
+    /// The title, job and subject over a rule; the job and page number under one.
+    #[default]
+    Plain,
+    /// The customer offer's: a band in the theme colour with the logo at the top right, the
+    /// offer's lines at the top left, the company's details and the page number at the foot.
+    Offer(OfferChrome),
+}
+
+/// The customer offer's page dress.
+#[derive(Debug, Clone)]
+pub struct OfferChrome {
+    pub theme: Color,
+    pub logo: Option<Picture>,
+    /// At the top left ("Date 2026-11-27 – Offer no. J1", "Series D70").
+    pub lines: Vec<String>,
+    /// At the foot (the company's name, address and contacts).
+    pub footer: String,
+}
+
+/// Where an offer page's content starts.
+const OFFER_TOP: f64 = 124.0;
+
 /// The pages of one printout, filled top to bottom.
 pub struct Pages {
     head: Head,
+    chrome: Chrome,
+    /// Where the content starts under the header.
+    top: f64,
     pages: Vec<Scene>,
     /// The next free line on the last page.
     y: f64,
@@ -52,7 +80,22 @@ pub struct Pages {
 
 impl Pages {
     pub fn new(head: Head) -> Pages {
-        Pages { head, pages: Vec::new(), y: TOP, overflow: false, spare: Scene::new(PAGE_W, PAGE_H) }
+        Pages::with_chrome(head, Chrome::Plain)
+    }
+
+    pub fn with_chrome(head: Head, chrome: Chrome) -> Pages {
+        let top = match chrome {
+            Chrome::Plain => TOP,
+            Chrome::Offer(_) => OFFER_TOP,
+        };
+        Pages { head, chrome, top, pages: Vec::new(), y: top, overflow: false, spare: Scene::new(PAGE_W, PAGE_H) }
+    }
+
+    /// Starts a page unless the current one is still empty.
+    pub fn fresh_page(&mut self) {
+        if self.pages.is_empty() || self.y > self.top {
+            self.new_page();
+        }
     }
 
     /// Starts a page with the header; past [`MAX_PAGES`] the content is dropped and
@@ -62,17 +105,22 @@ impl Pages {
             // Callers keep drawing without checking; what they draw is never returned.
             self.overflow = true;
             self.spare.items.clear();
-            self.y = TOP;
+            self.y = self.top;
             return;
         }
         let mut s = Scene::new(PAGE_W, PAGE_H);
         let right = PAGE_W - MARGIN;
-        s.text(font::fit(&self.head.title, 14.0, content_w() * 0.6), Point::new(MARGIN, MARGIN + 14.0), 14.0, INK, Align::Start);
-        s.text(font::fit(&self.head.job, 8.0, content_w() * 0.38), Point::new(right, MARGIN + 10.0), 8.0, INK, Align::End);
-        s.text(font::fit(&self.head.subject, 8.0, content_w()), Point::new(MARGIN, MARGIN + 30.0), 8.0, MUTED, Align::Start);
-        s.line(Point::new(MARGIN, MARGIN + 36.0), Point::new(right, MARGIN + 36.0), INK, 0.8);
+        match &self.chrome {
+            Chrome::Plain => {
+                s.text(font::fit(&self.head.title, 14.0, content_w() * 0.6), Point::new(MARGIN, MARGIN + 14.0), 14.0, INK, Align::Start);
+                s.text(font::fit(&self.head.job, 8.0, content_w() * 0.38), Point::new(right, MARGIN + 10.0), 8.0, INK, Align::End);
+                s.text(font::fit(&self.head.subject, 8.0, content_w()), Point::new(MARGIN, MARGIN + 30.0), 8.0, MUTED, Align::Start);
+                s.line(Point::new(MARGIN, MARGIN + 36.0), Point::new(right, MARGIN + 36.0), INK, 0.8);
+            }
+            Chrome::Offer(o) => offer_head(&mut s, o),
+        }
         self.pages.push(s);
-        self.y = TOP;
+        self.y = self.top;
     }
 
     /// The page being filled (started if there is none).
@@ -112,10 +160,23 @@ impl Pages {
     /// A section heading, kept with at least `keep` points of what follows it.
     pub fn heading(&mut self, text: &str, keep: f64) {
         let top = self.room(26.0 + keep);
-        let y = if top > TOP { top + 8.0 } else { top };
+        let y = if top > self.top { top + 8.0 } else { top };
         let s = self.scene();
         s.text(font::fit(text, 10.5, content_w()), Point::new(MARGIN, y + 10.5), 10.5, INK, Align::Start);
         self.y = y + 18.0;
+    }
+
+    /// `text` wrapped to the content width and flowed across pages, a line every
+    /// `size × 1.4`.
+    pub fn paragraph(&mut self, text: &str, size: f64, color: Color) {
+        let lead = size * 1.4;
+        for line in font::wrap(text, size, content_w()) {
+            let top = self.room(lead);
+            if !line.is_empty() {
+                self.scene().text(line, Point::new(MARGIN, top + size), size, color, Align::Start);
+            }
+            self.advance(lead);
+        }
     }
 
     /// A line of plain text.
@@ -185,13 +246,36 @@ impl Pages {
         }
         let n = self.pages.len();
         let mut pages = self.pages;
+        let (rule, foot) = match &self.chrome {
+            Chrome::Plain => (RULE, self.head.job.as_str()),
+            Chrome::Offer(o) => (o.theme, o.footer.as_str()),
+        };
         for (i, s) in pages.iter_mut().enumerate() {
             let y = PAGE_H - MARGIN;
-            s.line(Point::new(MARGIN, y - 10.0), Point::new(PAGE_W - MARGIN, y - 10.0), RULE, 0.5);
-            s.text(font::fit(&self.head.job, 7.0, content_w() * 0.7), Point::new(MARGIN, y), 7.0, MUTED, Align::Start);
+            s.line(Point::new(MARGIN, y - 10.0), Point::new(PAGE_W - MARGIN, y - 10.0), rule, 0.5);
+            s.text(font::fit(foot, 7.0, content_w() * 0.8), Point::new(MARGIN, y), 7.0, MUTED, Align::Start);
             s.text(trf("Page {page} / {pages}", &[("page", &(i + 1)), ("pages", &n)]), Point::new(PAGE_W - MARGIN, y), 7.0, MUTED, Align::End);
         }
         Ok(pages)
+    }
+}
+
+/// The offer's page head: the theme's band sweeping down to the top right corner with the logo
+/// on it, and the offer's lines at the top left.
+fn offer_head(s: &mut Scene, o: &OfferChrome) {
+    let mut band = framecraft_geom::BezPath::new();
+    band.move_to(Point::new(PAGE_W * 0.40, 0.0));
+    band.line_to(Point::new(PAGE_W, 0.0));
+    band.line_to(Point::new(PAGE_W, 112.0));
+    band.curve_to(Point::new(PAGE_W * 0.80, 70.0), Point::new(PAGE_W * 0.58, 22.0), Point::new(PAGE_W * 0.40, 0.0));
+    band.close_path();
+    s.fill(band, o.theme);
+    if let Some(logo) = &o.logo {
+        s.image(logo, Rect::new(PAGE_W - MARGIN - 120.0, 14.0, PAGE_W - MARGIN, 62.0));
+    }
+    for (i, line) in o.lines.iter().take(3).enumerate() {
+        let size = if i == 0 { 9.5 } else { 8.5 };
+        s.text(font::fit(line, size, content_w() * 0.5), Point::new(MARGIN, 58.0 + 13.0 * i as f64), size, INK, Align::Start);
     }
 }
 

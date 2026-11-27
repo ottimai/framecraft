@@ -194,6 +194,9 @@ pub static MENU: &[MenuItem] = &[
     m!("Estimate", "Revision", "calc.revision"),
     m!("Estimate/Print", "Detailed estimate", "print.estimate"),
     m!("Estimate/Print", "Offer to customer", "print.offer"),
+    // FrameCraft's own (in `OWN`): what the incumbent's offer program sets up in its own windows
+    // (the company, the logo, the texts and the theme), kept in one form.
+    m!("Estimate/Print", "Customer offer setup", "offer.setup"),
     m!("Estimate/Print", "Priced lists", "print.pricedLists"),
     m!("Estimate/Print", "Detailed lists", "print.detailedLists"),
     // The Database program.
@@ -246,7 +249,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 36] = [
+const OWN: [&str; 37] = [
     "file.saveAs",
     "app.setLanguage",
     "app.checkForUpdates",
@@ -283,6 +286,7 @@ const OWN: [&str; 36] = [
     "catalog.deleteRecord",
     "job.applyEstimateConfig",
     "job.setExpenses",
+    "offer.setup",
 ];
 
 /// Whether `id` is one of FrameCraft's own items, which [`parity`] leaves out.
