@@ -7,6 +7,10 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-27
+
+A light takes the glazing bead for the rebate of the profile holding its glass.
+
 ### Fixed
 
 - Supplier catalogs give a light the glazing bead for the rebate of the profile holding its
