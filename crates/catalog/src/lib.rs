@@ -111,6 +111,8 @@ pub struct Profile {
     #[serde(default)]
     pub depth: f64,
     /// How far the glass enters the profile past its inner edge (mm), clearance taken off.
+    /// Negative stops the glass that far short of the inner edge: a face measured to the
+    /// rebate floor or bead seat, with the glass on setting blocks in front of it.
     #[serde(default)]
     pub glass_bite: f64,
     /// Sash only: how far the sash reaches past the edge of the light it closes, behind the frame
@@ -946,7 +948,7 @@ impl Catalog {
             text("profile description", &p.description, false)?;
             check_range(&w("face"), p.face, 1.0, 1000.0)?;
             check_range(&w("depth"), p.depth, 0.0, 1000.0)?;
-            check_range(&w("glass bite"), p.glass_bite, 0.0, 200.0)?;
+            check_range(&w("glass bite"), p.glass_bite, -200.0, 200.0)?;
             check_range(&w("overlap"), p.overlap, -200.0, 200.0)?;
             check_range(&w("engagement"), p.engagement, -200.0, 200.0)?;
             check_range(&w("bar length"), p.bar_length, 100.0, limits::MAX_LENGTH_MM)?;

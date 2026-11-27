@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~6–13 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~5–12 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ak: faces from the calculation lines, sash overlaps from the node files) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.al: glass bites and the mullions' reach into the frame from the node files) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~6–13 h** one agent | estimated |
-| Remaining to full parity | **~276–551 h** one agent | estimated |
+| Remaining to alpha | **~5–12 h** one agent | estimated |
+| Remaining to full parity | **~275–550 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -38,14 +38,14 @@ the manuals' screenshots; the other screens have not.
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 2–5 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 1–4 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 53% | 2–5 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 54% | 1–4 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,14 +75,29 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Correct cuts from supplier catalogs: the glass's bite and how far mullions and transoms reach
-   into the frame, from the archives' nodes, then one real series checked by hand: 1–3 h (in gap 1).
+1. Correct cuts from supplier catalogs: how each imported profile's corners are joined (all are
+   cut mitred now) and which way a turned drawing's depth runs, then a two-sash window and a door
+   of one real series checked by hand: 1–3 h (in gap 1).
 2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.al: glass bites and the mullions' reach into the frame from the node
+  files. An imported profile's glass ran to the line its face ends at, and a mullion or transom
+  stopped at the frame's, so the glass was cut too big and the mullions too short. The node files
+  that draw a glazing bead on its profile and the glass in its bead now give where the glass
+  stops: from the profile's start line to the bead, across it, and on to the glass's edge, 5 to
+  9.5 mm short of the line on most series. It is kept as a negative glass bite, the most common
+  over the profile's beads. The nodes of a frame or threshold with a mullion or transom give how
+  far the bar reaches into the frame, most often 4.5 or 5 mm. Over the same 20 public archives
+  2,831 profiles take a glass bite from 70,623 bead and glass nodes and 343 mullions and transoms
+  an engagement from 2,755 nodes (148 on the series' default frame or threshold). Aluk's 45N
+  casement at 1200 × 1400 mm now cuts its glass to 1040 × 1240 mm (it was 1054 × 1254), and a
+  1200 × 1400 mm fixed window split by a mullion cuts the mullion to 1353 mm (it was 1344) and
+  each glass to 543 × 1330 mm, hand-checked. A light too small for its glass is now an error.
+  Supplier data 53 → 54%; gap 1 1–4 h, alpha 5–12 h, total 275–550 h.
 - **2026-11-27** · M1.ak: faces from the calculation lines, sash overlaps from the node files.
   An imported profile's face was its drawing's whole extent and every sash's overlap 0, so frames
   and mullions took too much of the light and sashes were cut to the light. The drawings' marked

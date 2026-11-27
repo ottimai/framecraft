@@ -14,6 +14,11 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
   of the drawing's whole width, and a sash's overlap on its frame from the archive's node files
   instead of 0 (M1.ak). Import the archives again to get them. A flush door leaf's negative
   overlap is accepted.
+- Supplier catalogs size the glass and the mullions right. The glass stops short of each frame,
+  sash and mullion by what the archive's node files give, instead of running to the line the
+  face ends at, and a mullion or transom is cut to reach into the frame by the nodes' amount
+  instead of stopping at it (M1.al). Import the archives again to get them. A profile's glass
+  bite can now be negative; a light too small for its glass is an error.
 
 ## [0.2.0] - 2026-11-27
 

@@ -172,7 +172,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => false,
     };
-    Ok(json!({
+    let mut result = json!({
         "id": id,
         "name": catalog.name,
         "replaced": replaced.is_some(),
@@ -202,6 +202,13 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "hardware_rows_left_out": report.tables.hardware_rows_left_out,
         "treatments": catalog.treatments.len(),
         "priced_finishes": report.tables.priced_finishes,
+        "skipped": report.skipped,
+        "ignored": report.ignored,
+        "notes": report.notes,
+    });
+    // What the calculation lines and node files gave, kept apart: one object this long is past
+    // what the json! macro expands.
+    let calc = json!({
         "calc_line_drawings": report.calc.drawings,
         "turned_drawings": report.calc.turned,
         "faces_from_calc_lines": report.calc.faces,
@@ -209,10 +216,16 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "frame_sash_nodes": report.calc.joints,
         "overlaps_from_nodes": report.calc.overlaps,
         "overlaps_on_default_frame": report.calc.overlaps_default,
-        "skipped": report.skipped,
-        "ignored": report.ignored,
-        "notes": report.notes,
-    }))
+        "glass_nodes": report.calc.glass_nodes,
+        "glass_bites_from_nodes": report.calc.glass_bites,
+        "frame_divider_nodes": report.calc.divider_nodes,
+        "engagements_from_nodes": report.calc.engagements,
+        "engagements_on_default_frame": report.calc.engagements_default,
+    });
+    if let (Some(out), Value::Object(calc)) = (result.as_object_mut(), calc) {
+        out.extend(calc);
+    }
+    Ok(result)
 }
 
 fn use_catalog(s: &mut Session, p: &Value) -> Result<Value> {

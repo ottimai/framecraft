@@ -100,6 +100,42 @@ fn a_flush_sash_is_cut_smaller_than_its_light() {
 }
 
 #[test]
+fn glass_set_back_from_its_members_is_smaller_than_its_light() {
+    let job = two_light_job(1);
+    let mut cat = cat();
+    for p in cat.series[0].profiles.iter_mut().filter(|p| ["D70-100", "D70-200", "D70-300"].contains(&p.code.as_str())) {
+        p.glass_bite = -7.0;
+    }
+    cat.validate().unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    // The fixed light is 510 × 1300 and its glass stops 7 mm short of the frame and the mullion
+    // all round: 496 × 1286. The sash's 406 × 1196 glass space takes 392 × 1182.
+    assert_rect(b.lights[0].pane, 57.0, 57.0, 553.0, 1343.0);
+    assert_rect(b.lights[1].visible, 692.0, 102.0, 1098.0, 1298.0);
+    assert_rect(b.lights[1].pane, 699.0, 109.0, 1091.0, 1291.0);
+    // The beads still go round the light and the sash's glass space.
+    let mut beads: Vec<f64> = b.members.iter().filter(|m| m.role == Role::Bead).map(|m| m.length).collect();
+    beads.sort_by(f64::total_cmp);
+    assert_eq!(beads, [406.0, 406.0, 510.0, 510.0, 1196.0, 1196.0, 1300.0, 1300.0]);
+    // Set back further than half the light: an error, never a pane of no size.
+    for code in ["D70-100", "D70-200"] {
+        let mut cat = cat.clone();
+        for p in cat.series[0].profiles.iter_mut().filter(|p| p.code == code || p.code == "D70-300") {
+            p.glass_bite = -200.0;
+        }
+        let mut job = Job::new("J1", "demo");
+        let id = job.add_position(window(900.0, 1400.0, 1)).unwrap();
+        job.update_position(id, |pos| {
+            pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+            pos.style.set_opening(&p("1"), Opening::Casement { hinge: Hand::Right, outward: false })
+        })
+        .unwrap();
+        let err = bom(job.positions.front().unwrap(), &cat).unwrap_err().to_string();
+        assert!(err.contains("too small for its glass"), "{code}: {err}");
+    }
+}
+
+#[test]
 fn hand_checked_cutting_list_glass_and_hardware() {
     let job = two_light_job(1);
     let b = bom(job.positions.front().unwrap(), &cat()).unwrap();
