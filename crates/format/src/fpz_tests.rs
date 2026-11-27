@@ -590,6 +590,81 @@ fn kit_rows_by_size_and_by_distance_are_taken() {
     cat.validate().unwrap();
 }
 
+/// Kit rows of profiles cut to length (kind 10) and gaskets cut with an offset (kind 4) are
+/// taken; the profiles are copied into the series that take their kits from the series each row
+/// names, else from the first that has them.
+#[test]
+fn kit_profiles_cut_to_length_and_offsets_are_imported() {
+    use framecraft_catalog::{Applies, KitDim};
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let (k, lock) = ("S70 1AR", "S70 SERRATURA");
+    let kits = [
+        sized_row(k, 1, "H5", "1", &[]),
+        // Two drive rods of H - 57 from the range's common series, one of L + 43 - 238, one of
+        // the series' own frame profile across the width; a gasket round the window less 40 mm.
+        sized_row(k, 10, "R10", "2", &[(7, "COMUNE"), (12, "1"), (16, "-57")]),
+        sized_row(k, 10, "R20", "1", &[(7, "COMUNE"), (12, "5"), (13, "L+43-238")]),
+        sized_row(k, 10, "F100", "1", &[(12, "2")]),
+        sized_row(k, 4, "G7", "2", &[(12, "3"), (16, "-40")]),
+        // A profile no series has is dropped.
+        sized_row(k, 10, "NOPE", "1", &[(12, "1")]),
+        // Left out: the first sash's width, an unknown code, an offset that isn't a number, a
+        // handle-height formula, a length out of bounds, an offset on a piece accessory and on a
+        // gasket that isn't a number.
+        sized_row(k, 10, "R10", "1", &[(12, "101")]),
+        sized_row(k, 10, "R10", "1", &[(12, "9")]),
+        sized_row(k, 10, "R10", "1", &[(12, "1"), (16, "x")]),
+        sized_row(k, 10, "R10", "1", &[(12, "5"), (13, "HND-30")]),
+        sized_row(k, 10, "R10", "1", &[(12, "1"), (16, "2e6")]),
+        sized_row(k, 1, "H5", "1", &[(16, "10")]),
+        sized_row(k, 4, "G7", "1", &[(12, "3"), (16, "x")]),
+        // An optional lock's rod, from a series that doesn't have it: the first that does.
+        sized_row(lock, 10, "R30", "1", &[(12, "1"), (16, "-100")]),
+    ]
+    .join("\n");
+    let z = zip_of(&[
+        dxf("A80", "A80", "R10", section(12.0, 6.0, &["DESC:Asta 80"])),
+        dxf("COMUNE", "COMUNE", "R10", section(10.0, 4.0, &["DESC:Asta comune"])),
+        dxf("COMUNE", "COMUNE", "R20", section(10.0, 4.0, &["DESC:Binario"])),
+        dxf("COMUNE", "COMUNE", "R30", section(10.0, 4.0, &["DESC:Asta serratura"])),
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70"])),
+        t(
+            "fit",
+            "ACME;HINGES;H5;;Hinge;ACC. PEZZO;1;1;GR;6.0000;;;;0;1;\n\
+             ACME;GASKETS;G7;;Gasket 7 mm;GUARNIZIONE;4;1;GR;1.2000;;;;0;1;",
+        ),
+        t("kit", &kits),
+        t("kgo", "Chiusure;1;g2"),
+        t("KNF", &format!("ACME;{lock};g2")),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let items: Vec<(&str, f64, bool, Option<KitDim>)> =
+        cat.kits.iter().find(|x| x.code == k).unwrap().items.iter().map(|i| (i.accessory.as_str(), i.qty, i.profile, i.cut)).collect();
+    let dim = |width: f64, height: f64, mm: f64| Some(KitDim { width, height, mm, ..KitDim::default() });
+    assert_eq!(
+        items,
+        [
+            ("F100", 1.0, true, dim(1.0, 0.0, 0.0)),
+            ("G7", 2.0, false, dim(2.0, 2.0, -40.0)),
+            ("H5", 1.0, false, None),
+            ("R10", 2.0, true, dim(0.0, 1.0, -57.0)),
+            ("R20", 1.0, true, dim(1.0, 0.0, -195.0)),
+        ]
+    );
+    let s70 = cat.series("S70").unwrap();
+    assert_eq!(s70.kits.iter().map(|r| (r.applies, r.accessory.as_str())).collect::<Vec<_>>(), [(Applies::TiltTurn, k)]);
+    assert_eq!(s70.optional_kits.iter().flat_map(|g| &g.kits).collect::<Vec<_>>(), [lock]);
+    let got: Vec<(&str, Role, &str)> = s70.profiles.iter().map(|p| (p.code.as_str(), p.role, p.description.as_str())).collect();
+    assert_eq!(got[1..], [("R10", Role::Other, "Asta comune"), ("R20", Role::Other, "Binario"), ("R30", Role::Other, "Asta serratura")], "{got:?}");
+    assert_eq!(got[0].0, "F100");
+    assert_eq!(cat.series("COMUNE").unwrap().profiles.len(), 3, "the common series is as it was");
+    let r = &import.report.tables;
+    assert_eq!((r.kit_profile_items, r.kit_offset_items, r.kit_profiles_copied, r.kit_rows_left_out), (4, 1, 3, 7));
+    assert!(import.report.notes.iter().any(|n| n.contains("4 kit items are profiles cut to length")), "{:?}", import.report.notes);
+    cat.validate().unwrap();
+}
+
 #[test]
 fn junk_in_kit_sizes_never_panics_and_validates() {
     let junk = [
@@ -814,6 +889,10 @@ fn kit_rules_skip_sliding_error_and_other_series_kits() {
         // tilt-turn's lose to a longer casement kit.
         kit_row("S70 1A", 1, "H5", "1", "", desc("1 anta scorrevole su 1 binario")),
         kit_row("S70 1A 1B", 1, "H5", "1", "", desc("Accessori base per telaio 1 anta 1 binario")),
+        // ... or by a count of tracks in the name alone (a drainage cover for one sash on one
+        // track), and a track's (S70_X's, below).
+        kit_row("S70 C 1A 1B", 1, "H5", "1", "", desc("Copertura drenaggio in alluminio")),
+        kit_row("S70_X BINARIO 1A", 1, "H5", "1", "", desc("Profilo in acciaio")),
         kit_row("S70 MARTELLINA 1A", 1, "H5", "1", "", desc("Martellina interna")),
         kit_row("S70 A-R 1 A", 1, "H5", "1", "", desc("Kit base per 1 anta ribalta")),
         kit_row("S70 1ANTA FIN", 1, "H5", "1", "", desc("1 anta a battente")),

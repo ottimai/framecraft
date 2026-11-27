@@ -478,3 +478,57 @@ fn hardware_sets_size_on_the_sash_and_the_handle_and_are_validated() {
     i.when[1].min = 900.0;
     assert!(sized.validate().is_err(), "a handle range in order");
 }
+
+/// A kit item may be a profile of some series cut to length, so many pieces each as long as a
+/// size of the window, and an accessory by the metre may be cut to runs of a size less an offset.
+/// Both are written only when set and validated.
+#[test]
+fn kit_profiles_are_cut_to_length_and_validated() {
+    use super::{KitDim, KitItem, KitSizes};
+    let rod = KitDim { height: 1.0, mm: -57.0, ..KitDim::default() };
+    let run = KitDim { width: 2.0, height: 2.0, mm: -40.0, ..KitDim::default() };
+    let at = KitSizes { width: 1000.0, height: 1400.0, ..KitSizes::default() };
+    let piece = KitItem::pieces("D70-350", 2.0, rod);
+    assert_eq!((piece.piece(at), piece.amount(at)), (Some(1343.0), 2.0), "two pieces, each H - 57");
+    assert_eq!(piece.amount(KitSizes { height: 50.0, ..at }), 0.0, "a piece of no length is none");
+    let gasket = KitItem { cut: Some(run), ..KitItem::each("A-GSW", 2.0) };
+    assert!((gasket.amount(at) - 2.0 * 4.76).abs() < 1e-9, "two runs of 2L + 2H - 40: {}", gasket.amount(at));
+    assert_eq!(KitItem::each("A-GSW", 2.0).piece(at), None);
+
+    let mut c = demo70().unwrap();
+    let plain = c.to_toml().unwrap();
+    assert!(!plain.contains("profile = true") && !plain.contains("cut ="), "a catalog without cut items is written as before");
+    let Some(k) = c.kits.iter_mut().find(|k| k.code == "K-TT") else { panic!("no K-TT") };
+    k.items.extend([piece.clone(), gasket.clone()]);
+    c.validate().unwrap();
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.kits, c.kits);
+
+    type Break = (fn(&mut KitItem), &'static str);
+    let broken: [Break; 7] = [
+        (|i| i.cut = None, "a profile with no length"),
+        (|i| i.accessory = "X-ROD".into(), "a profile no series has"),
+        (|i| i.accessory = "A-GSW".into(), "an accessory is not a profile"),
+        (|i| i.height = 1.0, "a length and factors"),
+        (|i| i.cut = Some(KitDim { mm: 2e6, ..KitDim::default() }), "a length out of bounds"),
+        (|i| i.cut = Some(KitDim { height: 1000.0, ..KitDim::default() }), "a factor out of bounds"),
+        (|i| i.cut = Some(KitDim { mm: f64::NAN, ..KitDim::default() }), "a length not a number"),
+    ];
+    for (f, why) in broken {
+        let mut bad = c.clone();
+        let Some(i) = bad.kits.iter_mut().find(|k| k.code == "K-TT").and_then(|k| k.items.iter_mut().find(|i| i.profile)) else { panic!("no item") };
+        f(i);
+        assert!(bad.validate().is_err(), "{why}");
+    }
+    let mut cut = c.clone();
+    let Some(i) = cut.kits.iter_mut().find(|k| k.code == "K-TT").and_then(|k| k.items.iter_mut().find(|i| !i.profile && i.cut.is_some())) else {
+        panic!("no gasket")
+    };
+    i.width = 2.0;
+    assert!(cut.validate().is_err(), "a gasket's run and factors");
+    let mut gone = c.clone();
+    let Some(s) = gone.series.first_mut() else { panic!("no series") };
+    s.profiles.retain(|p| p.code != "D70-350");
+    let err = gone.validate().map_err(|e| e.to_string());
+    assert!(matches!(&err, Err(m) if m.contains("no series has profile D70-350")), "the series no longer has it: {err:?}");
+}

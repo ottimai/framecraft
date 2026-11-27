@@ -76,6 +76,16 @@ pub struct KitItem {
     /// in one of two finishes, corner cleats or a welded corner).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<KitChoice>,
+    /// The item is a profile of the window's series cut to length, not an accessory: `accessory`
+    /// names the profile, and the window takes `qty` pieces (counted as any item's quantity is),
+    /// each [`KitItem::cut`] long (a drive rod cut to the sash's height less 57 mm).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub profile: bool,
+    /// The length of one piece (mm). Of a profile, each piece cut; of an accessory by the metre,
+    /// each run, the item's metres `qty` × this ÷ 1000 (a gasket round the window less 40 mm).
+    /// Takes the place of `width` and `height`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<KitDim>,
 }
 
 /// How many of a choice group's items a window takes.
@@ -211,12 +221,23 @@ impl KitEvery {
 impl KitItem {
     /// A fixed quantity of an accessory.
     pub fn each(accessory: impl Into<String>, qty: f64) -> KitItem {
-        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0, when: Vec::new(), every: None, choice: None }
+        KitItem { accessory: accessory.into(), qty, width: 0.0, height: 0.0, when: Vec::new(), every: None, choice: None, profile: false, cut: None }
     }
 
     /// A length of an accessory that follows the window (see [`KitItem::width`]).
     pub fn length(accessory: impl Into<String>, qty: f64, width: f64, height: f64) -> KitItem {
         KitItem { width, height, ..KitItem::each(accessory, qty) }
+    }
+
+    /// `qty` pieces of a profile, each `cut` long (see [`KitItem::profile`]).
+    pub fn pieces(profile: impl Into<String>, qty: f64, cut: KitDim) -> KitItem {
+        KitItem { profile: true, cut: Some(cut), ..KitItem::each(profile, qty) }
+    }
+
+    /// The length (mm) of one piece on a window of these sizes, for an item with a
+    /// [`KitItem::cut`].
+    pub fn piece(&self, at: KitSizes) -> Option<f64> {
+        self.cut.map(|c| c.on(at))
     }
 
     /// What picks the item in its choice group: its named option, else its accessory.
@@ -227,13 +248,25 @@ impl KitItem {
         }
     }
 
-    /// How many one kit holds on a window of these sizes: none when a size condition fails.
+    /// How many one kit holds on a window of these sizes (pieces, or metres of a length): none
+    /// when a size condition fails, or for a profile whose pieces come to no length.
     pub fn amount(&self, at: KitSizes) -> f64 {
         if !self.when.iter().all(|r| r.holds(at)) {
             return 0.0;
         }
         let n = self.every.map_or(self.qty, |e| e.count(self.qty, at));
-        let q = if self.width == 0.0 && self.height == 0.0 { n } else { n * (self.width * at.width + self.height * at.height) / 1000.0 };
+        let q = match self.piece(at) {
+            Some(mm) if self.profile => {
+                if mm > 0.0 {
+                    n
+                } else {
+                    0.0
+                }
+            }
+            Some(mm) => n * mm / 1000.0,
+            None if self.width == 0.0 && self.height == 0.0 => n,
+            None => n * (self.width * at.width + self.height * at.height) / 1000.0,
+        };
         if q.is_finite() && q > 0.0 { q } else { 0.0 }
     }
 }

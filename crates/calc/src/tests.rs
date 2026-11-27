@@ -882,3 +882,61 @@ fn an_item_takes_a_hardware_set_for_each_sash_it_fits() {
     picked.positions[0].picks = vec![KitPick { kit: "K-HWL".into(), group: "Strikers".into(), items: vec!["Strikers RC2".into()] }];
     assert_eq!(strikers(&bom(picked.positions.front().unwrap(), &options).unwrap()), [0.0, 4.0]);
 }
+
+/// A kit's profile cut to length: so many pieces a window, each as long as its size, square cut
+/// in the cutting list after the members and in the profile use, weight and price; a gasket cut
+/// to runs of the window's perimeter less an offset; a profile the series lacks and a piece no bar
+/// can be are warned about once and left out.
+#[test]
+fn a_kits_profile_pieces_are_cut_weighed_and_priced() {
+    use framecraft_catalog::{KitDim, KitItem};
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let job = {
+        let mut job = Job::new("J", "demo");
+        let id = job.add_position(window(1000.0, 1400.0, 3)).unwrap();
+        job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })).unwrap();
+        job.pricing.profile_basis = ProfileBasis::Pieces;
+        job
+    };
+    let with = |items: Vec<KitItem>| {
+        let mut c = cat();
+        c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.extend(items);
+        c
+    };
+    let rod = |profile: &str, mm: f64| KitItem::pieces(profile, 2.0, KitDim { height: 1.0, mm, ..KitDim::default() });
+    let run = KitItem { cut: Some(KitDim { width: 2.0, height: 2.0, mm: -40.0, ..KitDim::default() }), ..KitItem::each("A-GSW", 1.0) };
+    let c = with(vec![rod("D70-350", -57.0), run]);
+    c.validate().unwrap();
+    let base = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+
+    // Two pieces of H - 57 a window, three windows; square cut, after the members.
+    let line = b.cuts.last().unwrap();
+    assert_eq!((line.role, line.profile.as_str(), line.length, line.angles, line.qty), (Role::Other, "D70-350", 1343.0, [90.0, 90.0], 6));
+    assert_eq!(b.cuts.len(), base.cuts.len() + 1);
+    let used = b.profiles.iter().find(|u| u.profile == "D70-350").unwrap();
+    assert_close(used.metres, 6.0 * 1.343);
+    assert_close(used.kg, 6.0 * 1.343 * 1.70);
+    assert_close(b.weight - base.weight, used.kg);
+    // The gasket: a run of 2L + 2H - 40 a window.
+    assert_close(acc(&b, "A-GSW") - acc(&base, "A-GSW"), 3.0 * 4.76);
+
+    let calc = calc_job(&job, &c).unwrap();
+    let cost = calc.positions[0].profile_costs.iter().find(|p| p.profile == "D70-350").unwrap();
+    let p = c.series[0].profile("D70-350").unwrap();
+    assert_close(cost.metres, 6.0 * 1.343);
+    assert_close(cost.raw, used.kg * c.series[0].price_kg + used.metres * p.price_m);
+    assert!(cost.raw > 0.0);
+
+    // A profile the series lacks, twice; a piece longer than any bar.
+    let b = bom(job.positions.front().unwrap(), &with(vec![rod("X-ROD", -57.0), rod("X-ROD", 0.0), rod("D70-350", 60_000.0)])).unwrap();
+    assert_eq!(
+        b.warnings,
+        ["kit profile X-ROD is not in series D70: its pieces are left out", "a 61400.0 mm piece of kit profile D70-350 is left out"]
+    );
+    assert_eq!(b.cuts, base.cuts);
+    // A piece of no length is no piece, and says nothing.
+    let b = bom(job.positions.front().unwrap(), &with(vec![rod("D70-350", -1400.0)])).unwrap();
+    assert!(b.warnings.is_empty() && b.cuts == base.cuts, "{:?}", b.warnings);
+}

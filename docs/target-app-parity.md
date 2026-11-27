@@ -13,8 +13,8 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Menu/command breadth | **41.2%** (54 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-16) |
 | Feature breadth (does each feature exist, weighted) | **~36%** | estimated from the area table below |
 | Ready for real work | **~34%** | estimated (dimension table below) |
-| Remaining to alpha | **~6–15 h** one agent | estimated |
-| Remaining to full parity | **~278–553 h** one agent | estimated |
+| Remaining to alpha | **~6–14 h** one agent | estimated |
+| Remaining to full parity | **~277–552 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -66,14 +66,14 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 52% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in) and its optional add-on kits (an item ticks them), door kits, colour prices per kg and the hardware makers' one-sash selection tables (`.roto`, `.gu`, as hardware sets an item takes by hand) import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks); the makers' two-sash tables and rows on other conditions do not import |
+| Supplier data | 20% | 53% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, the profiles they cut to length (drive rods, tracks, copied in from a range's common series), their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in) and its optional add-on kits (an item ticks them), door kits, colour prices per kg and the hardware makers' one-sash selection tables (`.roto`, `.gu`, as hardware sets an item takes by hand) import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks); the makers' two-sash tables, rows on other conditions and formulas of the handle's height do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 10.15 + 10.4 + 3 + 1.5 + 5 + 1.75 + 2.5 = **34.3, ~34%** after rounding down.
+Weighted: 10.15 + 10.6 + 3 + 1.5 + 5 + 1.75 + 2.5 = **34.5, ~34%** after rounding down.
 
 ## Alpha gate
 
@@ -121,6 +121,12 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.af, kit profiles cut to length: a kit's kind-10 rows (drive rods, tracks) cut
+  pieces to the window's height, width or a formula of them plus the row's offset, on the
+  cutting list and bar plan, weighed and priced; 41,830 such items and 2,942 gaskets with an
+  offset over the 90 archives, 450 profiles copied in from a range's common series. A count of
+  tracks in a kit's name marks a sliding window's. Supplier data 52 → 53%, ready ~34%; gap 1
+  2–6 h, alpha 6–14 h, total 277–552 h.
 - 2026-11-27: M1.ae, the hardware makers' selection tables: `.roto` and `.gu` import as hardware
   sets (395 sets, 709 kits from 24 archives), one per one-sash casement, tilt-turn and hopper
   type with a kit for each hand, sized on the sash and the handle height; an item takes one by

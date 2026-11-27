@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~6–15 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~6–14 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ae: hardware makers' selection tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.af: kit profiles cut to length) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -17,8 +17,8 @@ channel. This page is the one-page summary; agents choosing work start with
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~6–15 h** one agent | estimated |
-| Remaining to full parity | **~278–553 h** one agent | estimated |
+| Remaining to alpha | **~6–14 h** one agent | estimated |
+| Remaining to full parity | **~277–552 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -32,20 +32,20 @@ series, design rectangular windows and doors from fixed lights, hinged sashes an
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
 series. A catalog's tables are edited in the Database window. A real supplier's series imports with
-its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits (sized rows and choice groups included), the hardware makers' fittings tables, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
+its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits (sized rows, choice groups and the profiles they cut to length included), the hardware makers' fittings tables, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 2–7 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 2–6 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 52% | 2–7 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 53% | 2–6 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -75,11 +75,24 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: the kit rows left out, the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–7 h.
+1. Supplier catalogs: the kit rows still left out (handle-height formulas, other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–6 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
+
+- **2026-11-27** · M1.af: kit profiles cut to length. A kit's rows of kind 10 are profiles cut
+  to length: drive rods, tracks, a sliding sash's interlock. Each piece is the window's height,
+  width or a formula of them (`(H-312)/2`) plus the row's length offset, which also cuts a
+  gasket's runs. They were left out, so a tilt-turn took none of its drive rods. Now the pieces
+  are on the cutting list (square cuts) and the bar plan, weighed and priced like the series'
+  profiles, which are copied from the range's common series when the series lacks them. Over the
+  90 public archives 41,830 kit items are profiles and 2,942 gaskets take an offset; 450 profiles
+  are copied, kits 50,567 → 51,709 and optional kits 4,896 → 5,031 (kits that were empty before),
+  and Gastaldello's EL60 gains its casement kit. A count of tracks in a kit's name (`1B`) now marks
+  a sliding window's, so Domal's SLTB65 drainage cover is not taken as a casement's. Aluk's 45N
+  1300 × 1500 mm tilt-turn cuts its drive rod to 615.5, 551.5 and 551 mm, read by hand against
+  the kit's rows. Supplier data 52 → 53%; gap 1 2–6 h, alpha 6–14 h, total 277–552 h.
 
 - **2026-11-27** · M1.ae: hardware makers' selection tables. The `.roto` and `.gu` tables some
   archives carry (Roto's and GU's fittings for each window type, by the sash's height and width,

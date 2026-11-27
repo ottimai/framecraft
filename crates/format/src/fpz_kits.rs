@@ -12,7 +12,18 @@
 //!   `5` a formula in the fourteenth field that adds `L` and `H`, each times a number
 //!   (`2*L+3*H`, `2H+L`, `H`, either case, spaces allowed). Lengths are in mm and the quantity
 //!   field multiplies them. Under codes 1 to 4 the formula field is ignored: archives often leave
-//!   an old formula there.
+//!   an old formula there;
+//! - profiles cut to length (kind 10: drive rods, tracks, a sliding sash's interlock), whose code
+//!   is a profile of one of the archive's series: the quantity is a number of pieces, each as long
+//!   as the size the thirteenth field names, read as a condition's size below (`1` the height, `2`
+//!   the width, `5` a formula such as `(H-312)/2` or `L+43-238`).
+//!
+//! A row's length offset (field 17, mm) adds to each piece of a profile, and to each run of a
+//! gasket, which is then counted as that many runs (a gasket round the window less 40 mm): an
+//! archive writes `L+43-238` with no offset and `L-238` with 43 for the same piece. A profile
+//! row's profile is most often in a series common to a range (the drive rods of all its
+//! tilt-turns), the one the row names in field 8, so it is copied from there into each series that
+//! takes the kit, with no role of its own.
 //!
 //! The codes were read off the archives: across them, the code-3 gaskets of a kit are counted
 //! once whatever the number of sashes, the code-1 gaskets once more per extra sash (the meeting
@@ -39,9 +50,10 @@
 //!   width (the incumbent measures it at the hardware groove by default).
 //!
 //! Rows on other conditions (a sash's weight or another sash's width, which profiles or tracks a
-//! sliding window has, other formula variables, a range with no size), a distance with no size,
-//! a length offset (field 17), gaskets measured some other way and profiles cut from a formula
-//! are counted and left out, and a kit with none of its rows taken is not kept. Rows with no
+//! sliding window has, other formula variables such as the handle's height, a range with no
+//! size), a distance with no size, an offset on a piece accessory, gaskets measured some other
+//! way and profiles cut to a formula that isn't read are counted and left out, and a kit with
+//! none of its rows taken is not kept. Rows with no
 //! condition and no distance add up by accessory; the others each stay an item of their own.
 //!
 //! A row may be one of a kit's choice group's alternatives (the incumbent's optional kits and
@@ -57,8 +69,9 @@
 //! for a side-hung casement, a tilt-turn, a hopper sash and a one-leaf door: the shortest kit name
 //! with the series' code and that one-sash window, once per sash of that kind. An inward door's
 //! kit comes before an outward one's (`EST`), and a double-action door's (`VENTOLA`) and a French
-//! window's (`PF`) are not taken. Nor is a sliding window's kit, by its name or by its description
-//! (`… scorrevole …`, `alzante`, `1 binario`), a kit that handles a sash's sizing errors
+//! window's (`PF`) are not taken. Nor is a sliding window's kit, by its name (`SCORREVOLE`, `ALZ`,
+//! `BINARIO`, a count of tracks such as `1B`) or by its description (`… scorrevole …`, `alzante`,
+//! `1 binario`), a kit that handles a sash's sizing errors
 //! (`ERRORI`), a handle's kit (`MARTELLINA 1A IN`), or a kit named after another series whose code
 //! starts with this one's (`DSLIDE_PA80 1 ANTA` is not series `DSLIDE`'s). A kit named like a
 //! casement's but described as a door's (`Porta 1 anta…`) is the door's, and one described as a
@@ -104,7 +117,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
     Accessory, Applies, Kit, KitAlternatives, KitChoice, KitDim, KitEvery, KitItem, KitRange, KitRule, MAX_KIT_ALTERNATIVES, MAX_KIT_CONDITIONS,
-    MAX_KIT_FACTOR, MAX_KIT_SIZE, MAX_OPTIONAL_GROUPS, OptionalKits, Pick, Qty, Series, Unit,
+    MAX_KIT_FACTOR, MAX_KIT_SIZE, MAX_OPTIONAL_GROUPS, OptionalKits, Pick, Profile, Qty, Role, Series, Unit,
 };
 use framecraft_geom::limits;
 
@@ -117,7 +130,7 @@ const CONDITIONS: [(usize, usize, usize, usize); MAX_KIT_CONDITIONS] =
 /// A row's count by distance: the fields of the distance, the most, the size's code and formula.
 const DISTANCE: (usize, usize, usize, usize) = (24, 25, 81, 80);
 
-/// A row's length offset (mm): not read, so a row with one is left out.
+/// A row's length offset (mm), added to each piece a profile or gasket row cuts.
 const OFFSET: usize = 16;
 
 /// A row's choice group: whether it is picked by default, the group's name and its id.
@@ -143,6 +156,10 @@ struct Raw {
 /// The kits the `.KPS` table lists for each series: kit names by series code, upper case.
 pub(super) type Links = BTreeMap<String, BTreeSet<String>>;
 
+/// The series a kit's profile row names (field 8), upper case, by kit name and profile code: the
+/// first row's.
+pub(super) type Sources = BTreeMap<(String, String), String>;
+
 /// The kit groups of the `.KNF` table, with the `.kgo` table's names and counts.
 #[derive(Default)]
 pub(super) struct KitGroups {
@@ -165,6 +182,7 @@ pub(super) struct Kits {
     links: Links,
     /// How many links `links` holds, capped at the catalog's limit.
     linked: usize,
+    sources: Sources,
     /// Rows that are not taken.
     pub(super) left_out: usize,
 }
@@ -196,20 +214,29 @@ impl Kits {
         let (name, code) = (clip(field(1)), clip(field(8)));
         let qty = super::tables::num(field(10)).filter(|q| (0.0..=f64::from(limits::MAX_QTY)).contains(q));
         let (Some(qty), false, false) = (qty, name.is_empty(), code.is_empty()) else { return false };
-        let piece = field(5) == "1" && field(13).is_empty();
-        let length = if field(5) == "4" { measure(field(12), field(13)) } else { None };
+        let kind = field(5);
+        let piece = kind == "1" && field(13).is_empty();
+        let length = if kind == "4" { measure(field(12), field(13)) } else { None };
+        let profile = kind == "10";
+        let cut = cut(kind, length, field(12), field(13), field(OFFSET));
+        // A length offset is read on a gasket's and a profile's length, and not on a piece.
+        let offset = zero(field(OFFSET)) || cut.is_some();
         let when = conditions(&field);
         let every = distance(&field);
         let room = self.by_name.contains_key(&name) || self.by_name.len() < limits::MAX_CATALOG_ITEMS;
-        let (Some(when), Some(every), true, true, true, true) = (when, every, zero(field(OFFSET)), piece || length.is_some(), qty > 0.0, room) else {
+        let taken = piece || length.is_some() || (profile && cut.is_some());
+        let (Some(when), Some(every), true, true, true, true) = (when, every, offset, taken, qty > 0.0, room) else {
             self.left_out += 1;
             return true;
         };
+        if profile && self.sources.len() < limits::MAX_CATALOG_ITEMS {
+            self.sources.entry((name.clone(), code.clone())).or_insert_with(|| clip(field(7)).to_uppercase());
+        }
         let kit = self.by_name.entry(name).or_insert_with(|| Raw { description: clip(field(2)), items: Vec::new(), plain: BTreeMap::new() });
         let (default, group, id) = CHOICE;
         let id = clip(field(id));
         let choice = (!id.is_empty() && id != "0").then(|| RawChoice { id, name: clip(field(group)), default: field(default) == "1" });
-        let steady = when.is_empty() && every.is_none() && choice.is_none();
+        let steady = when.is_empty() && every.is_none() && choice.is_none() && cut.is_none();
         let merge = if steady { kit.plain.get(&(code.clone(), length.is_some())).copied() } else { None };
         if let Some(i) = merge.filter(|i| *i < kit.items.len()) {
             let Some((item, _)) = kit.items.get_mut(i) else { return true };
@@ -223,11 +250,16 @@ impl Kits {
             self.left_out += 1;
             return true;
         }
-        let mut item = match length {
+        let mut item = match (cut, length) {
+            (Some(c), _) if profile => KitItem::pieces(code.clone(), qty, c),
+            // Each run of the gasket is cut to the offset length: `qty` of them.
+            (Some(c), _) => KitItem { cut: Some(c), ..KitItem::each(code.clone(), qty) },
             // A plain length takes its quantity into its factors, so later rows add to them.
-            Some((w, h)) if every.is_none() => KitItem::length(code.clone(), 1.0, (qty * w).min(MAX_KIT_FACTOR), (qty * h).min(MAX_KIT_FACTOR)),
-            Some((w, h)) => KitItem::length(code.clone(), qty, w, h),
-            None => KitItem::each(code.clone(), qty),
+            (None, Some((w, h))) if every.is_none() => {
+                KitItem::length(code.clone(), 1.0, (qty * w).min(MAX_KIT_FACTOR), (qty * h).min(MAX_KIT_FACTOR))
+            }
+            (None, Some((w, h))) => KitItem::length(code.clone(), qty, w, h),
+            (None, None) => KitItem::each(code.clone(), qty),
         };
         (item.when, item.every) = (when, every);
         if steady {
@@ -297,6 +329,11 @@ impl Kits {
         true
     }
 
+    /// The series the profile rows read so far name, taken out.
+    pub(super) fn take_sources(&mut self) -> Sources {
+        std::mem::take(&mut self.sources)
+    }
+
     /// The kit groups read so far, taken out, with the `.kgo` table's names and counts.
     pub(super) fn take_kit_groups(&mut self) -> KitGroups {
         let mut g = std::mem::take(&mut self.kit_groups);
@@ -305,9 +342,9 @@ impl Kits {
     }
 
     /// The kits whose rows name an accessory of the catalog in the unit they count it in (pieces,
-    /// or metres for a length), sorted by code. A kit named like an accessory is left out (a kit
-    /// rule names either).
-    pub(super) fn build(self, accessories: &[Accessory]) -> (Vec<Kit>, ChoiceCounts) {
+    /// or metres for a length) or one of the archive's `profiles` cut to length, sorted by code.
+    /// A kit named like an accessory is left out (a kit rule names either).
+    pub(super) fn build(self, accessories: &[Accessory], profiles: &BTreeSet<&str>) -> (Vec<Kit>, ChoiceCounts) {
         let unit_of = |u: Unit| -> BTreeSet<&str> { accessories.iter().filter(|a| a.unit == u).map(|a| a.code.as_str()).collect() };
         let (pieces, metres) = (unit_of(Unit::Piece), unit_of(Unit::Metre));
         let all: BTreeSet<&str> = accessories.iter().map(|a| a.code.as_str()).collect();
@@ -319,7 +356,14 @@ impl Kits {
             .filter(|(code, _)| !all.contains(code.as_str()))
             .filter_map(|(code, raw)| {
                 let fits = |(i, _): &(KitItem, Option<RawChoice>)| {
-                    if i.width == 0.0 && i.height == 0.0 { pieces.contains(i.accessory.as_str()) } else { metres.contains(i.accessory.as_str()) }
+                    let code = i.accessory.as_str();
+                    if i.profile {
+                        profiles.contains(code)
+                    } else if i.cut.is_some() || i.width != 0.0 || i.height != 0.0 {
+                        metres.contains(code)
+                    } else {
+                        pieces.contains(code)
+                    }
                 };
                 // A group's name in this kit, by its id.
                 let mut names: BTreeMap<String, String> = BTreeMap::new();
@@ -367,6 +411,50 @@ impl Kits {
             .collect();
         (kits, counts)
     }
+}
+
+/// Copies into each series the profiles its kits cut to length that it lacks (its kit rules'
+/// kits, their alternatives and its optional kits), with no role of the window's own
+/// ([`Role::Other`]): the archives keep most of them, drive rods and tracks, in a series common to
+/// a range. Each comes from the series the kit's row names, else from the first that has it (two
+/// series may draw a code differently). A series' own profile of that code stays. Returns how
+/// many were copied.
+pub(super) fn copy_profiles(series: &mut [Series], kits: &[Kit], sources: &Sources) -> usize {
+    let cut: BTreeMap<&str, Vec<&str>> = kits
+        .iter()
+        .map(|k| (k.code.as_str(), k.items.iter().filter(|i| i.profile).map(|i| i.accessory.as_str()).collect::<Vec<_>>()))
+        .filter(|(_, p)| !p.is_empty())
+        .collect();
+    if cut.is_empty() {
+        return 0;
+    }
+    let all: &[Series] = series;
+    let find = |kit: &str, code: &str| -> Option<Profile> {
+        let has = |s: &&Series| s.profiles.iter().any(|p| p.code == code);
+        let named = sources.get(&(kit.to_string(), code.to_string())).and_then(|n| all.iter().find(|s| s.code.eq_ignore_ascii_case(n)));
+        let from = named.filter(has).or_else(|| all.iter().find(has))?;
+        from.profiles.iter().find(|p| p.code == code).map(|p| Profile { role: Role::Other, ..p.clone() })
+    };
+    let mut copies: Vec<(usize, Profile)> = Vec::new();
+    for (i, s) in all.iter().enumerate() {
+        let rules = s.kits.iter().flat_map(|r| std::iter::once(&r.accessory).chain(r.alternatives.iter().flat_map(|a| &a.kits)));
+        let mut taken: BTreeSet<&str> = BTreeSet::new();
+        for kit in rules.chain(s.optional_kits.iter().flat_map(|g| &g.kits)) {
+            for code in cut.get(kit.as_str()).into_iter().flatten().copied() {
+                if s.profiles.iter().any(|p| p.code == code) || !taken.insert(code) {
+                    continue;
+                }
+                copies.extend(find(kit, code).map(|p| (i, p)));
+            }
+        }
+    }
+    let mut copied = 0;
+    for (i, p) in copies {
+        let Some(s) = series.get_mut(i).filter(|s| s.profiles.len() < limits::MAX_CATALOG_ITEMS) else { continue };
+        s.profiles.push(p);
+        copied += 1;
+    }
+    copied
 }
 
 /// A row's size conditions; `None` when one of them is not read.
@@ -417,6 +505,26 @@ fn size(code: &str, formula: &str) -> Option<KitDim> {
         "101" => Some(KitDim::SASH),
         _ => None,
     }
+}
+
+/// The length of each piece a row cuts ([`KitItem::cut`]), with the row's length `offset` (mm)
+/// added: of a profile (kind 10), the size its measure `code` names, as a condition's does (`1`
+/// the height, `2` the width, `5` a `formula`, constants and differences allowed); of a gasket
+/// with an offset (kind 4), its `length` factors. `None` for a gasket with no offset, any other
+/// kind, an offset that isn't a number and a length out of bounds; the first sash's width (`101`)
+/// is a condition's size only.
+fn cut(kind: &str, length: Option<(f64, f64)>, code: &str, formula: &str, offset: &str) -> Option<KitDim> {
+    let offset = value(offset)?;
+    let d = match kind {
+        "10" if code.trim() != "101" => size(code, formula)?,
+        "4" if offset != 0.0 => {
+            let (width, height) = length?;
+            KitDim { width, height, ..KitDim::default() }
+        }
+        _ => return None,
+    };
+    let mm = d.mm + offset;
+    (mm.is_finite() && mm.abs() <= MAX_KIT_SIZE).then_some(KitDim { mm: mm + 0.0, ..d })
 }
 
 /// The width and height factors of a gasket measured by `code` (and by `formula` under code 5).
@@ -633,8 +741,11 @@ fn window(words: &[String]) -> Option<(Applies, u8)> {
     if words.iter().any(|w| w.starts_with("VASISTAS")) {
         return Some((Applies::Hung, 0));
     }
-    let sliding = ["ALZ", "ALZANTE", "SCORREVOLE", "SCORR", "SLIDE"].iter().any(|w| has(w))
-        || words.iter().any(|w| w.ends_with("FISSE") || w.ends_with("FISSA"));
+    // A count of tracks (`1B`, `2B`: *binari*) is a sliding window's, as in `SLTB65 COP DREN ALU
+    // 1A 1B INC`, a drainage cover for one sash on one track.
+    let tracks = |w: &String| w.strip_suffix('B').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    let sliding = ["ALZ", "ALZANTE", "SCORREVOLE", "SCORR", "SLIDE", "BINARIO"].iter().any(|w| has(w))
+        || words.iter().any(|w| w.ends_with("FISSE") || w.ends_with("FISSA") || tracks(w));
     // A French window (`PF`, `PORTA FINESTRA`) is neither a door nor, by its name alone, a window
     // kit.
     let french = has("PF") || pair("PORTA", "FINESTRA") || words.iter().any(|w| w.replace('/', "") == "PORTAFINESTRA");

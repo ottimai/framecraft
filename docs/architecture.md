@@ -90,8 +90,10 @@ does the same for every label the window builds from the engine's tables.
   accessories, glass, colours, colour groups, profile uses, rebates, glazing beads and kits). From the use and glazing
   tables `format::fpz_setup` picks each series' roles, defaults (door leaf, bottom rail and
   threshold included) and bead rules; `format::fpz_kits`
-  keeps the kits' piece rows and gaskets by the metre (measured on the window by a code or a
-  formula of its width and height), with their size conditions, counts by distance and choice
+  keeps the kits' piece rows, gaskets by the metre and profiles cut to length (measured on the
+  window by a code or a formula of its width and height, plus the row's length offset; a kit's
+  profile missing from the series is copied from its range's common series), with their size
+  conditions, counts by distance and choice
   groups (`.kgo`), and attaches kits to series by name (the series' code, or the longer name an
   older archive cut a code of eight characters from) or by the archive's kit–series links
   (`.KPS`), checked against the kit's description (one-sash windows and one-leaf doors), each
@@ -102,6 +104,8 @@ does the same for every label the window builds from the engine's tables.
   sized on the sash's height and width and the handle height (`KitDim::SASH_HEIGHT`, `HANDLE`)
   and whose options are choice groups keyed by the option's name; an item takes a set by hand
   (`Position::hardware`, `handle`) and `calc::bom` gives each sash it fits its hand's kit;
+  a kit's profiles cut to length go on the cutting list as square-cut pieces (`Role::Other`)
+  and on the bar plan, weighed and priced from the series' profile;
   `format::fpz_colours` prices
   each finish and colour group per kg over the mill finish from the profiles priced both ways. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an

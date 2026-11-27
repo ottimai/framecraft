@@ -93,11 +93,17 @@ pub struct TableCounts {
     /// Series given glazing-bead rules.
     pub beads: usize,
     pub kits: usize,
-    /// Kit rows left out: not accessories by the piece or gaskets by the metre, or on a formula,
-    /// condition or distance that is not read.
+    /// Kit rows left out: not accessories by the piece, gaskets by the metre or profiles cut to
+    /// length, or on a formula, condition or distance that is not read.
     pub kit_rows_left_out: usize,
     /// Kit items that hang on the window's size (a condition or a count by distance).
     pub kit_items_sized: usize,
+    /// Kit items that are profiles cut to length.
+    pub kit_profile_items: usize,
+    /// Kit items that are gaskets cut to the window's size and a length offset.
+    pub kit_offset_items: usize,
+    /// Profiles copied into a series from another for the kits it takes.
+    pub kit_profiles_copied: usize,
     /// Choice groups in the kits, counted once per kit.
     pub kit_groups: usize,
     /// Kit items that are one of a choice group's alternatives.
@@ -415,7 +421,9 @@ impl Tables {
         counts.kit_rows_left_out = self.kits.left_out;
         let links = self.kits.take_links();
         let kit_groups = self.kits.take_kit_groups();
-        let (kits, choices) = self.kits.build(&accessories);
+        let sources = self.kits.take_sources();
+        let profiles: BTreeSet<&str> = series.iter().flat_map(|s| s.profiles.iter().map(|p| p.code.as_str())).collect();
+        let (kits, choices) = self.kits.build(&accessories, &profiles);
         (counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked) = (choices.groups, choices.items, choices.picked);
         let attached = kits::attach(series, &kits, &links);
         (counts.kit_series, counts.kit_series_linked) = (attached.series, attached.linked);
@@ -424,6 +432,9 @@ impl Tables {
         let optional = kits::optional_kits(series, &kits, &kit_groups, &links);
         (counts.optional_series, counts.optional_groups, counts.optional_kits) = (optional.series, optional.groups, optional.kits);
         counts.kit_groups_left_out = kit_groups.left_out(|id| grouped.used.contains(id) || optional.used.contains(id));
+        counts.kit_profiles_copied = kits::copy_profiles(series, &kits, &sources);
+        counts.kit_profile_items = kits.iter().flat_map(|k| &k.items).filter(|i| i.profile).count();
+        counts.kit_offset_items = kits.iter().flat_map(|k| &k.items).filter(|i| !i.profile && i.cut.is_some()).count();
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);

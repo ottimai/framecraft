@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, and the hardware makers' selection tables as hardware sets (an item takes one by hand); not their two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–7 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, and the hardware makers' selection tables as hardware sets (an item takes one by hand); not their two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–6 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~278–553 h. To alpha: gaps 1 and 2, ~6–15 h.
+Total ~277–552 h. To alpha: gaps 1 and 2, ~6–14 h.
 
 ## Entries
 
@@ -58,9 +58,17 @@ that adds its width and height. A row can hang on the window's size, the manual'
 distance systems: up to eight conditions, each a size in a range, both ends included (the
 window's width, height, perimeter, three sides, the first sash's width or a formula of the width
 and height such as `L/2+45`), and a count of one per whole distance along such a size, kept
-between the row's quantity and an optional most. Rows on other conditions (a sash's weight,
-another sash, a sliding window's tracks or profiles, other formula variables) are left out and
-counted. A row can also be one of a choice group's alternatives (the 7.0 manual's optional kits
+between the row's quantity and an optional most. A row of kind 10 is a profile cut to length
+(a drive rod, a track, a sliding sash's interlock): its quantity is a number of pieces, each the
+window's height, width or a formula of them (`(H-312)/2`, `L+43-238`) plus the row's length
+offset (field 17, which also cuts each run of a gasket to the window's size and the offset). The
+pieces go on the cutting list with square cuts and on the bar plan, and are weighed and priced
+like the series' own profiles. The archives keep most of these profiles in a series common to a
+range, the one the row names, so each is copied into the series whose kits cut it, with no role
+of the window's; a row whose profile no series has is left out, and a kit profile the item's
+series lacks is warned about at calculation. Rows on other conditions (a sash's weight, another
+sash, a sliding window's tracks or profiles, other formula variables) are left out and counted.
+A row can also be one of a choice group's alternatives (the 7.0 manual's optional kits
 and fittings: a handle in one of two finishes, corner cleats or a welded corner). The groups are
 listed in `.kgo` with how many to pick (exactly one, one or none, or any), and a window takes the
 alternatives the archive picks by default; of a group of exactly one with none picked, the first
@@ -98,7 +106,9 @@ groups with 4896 kits (Domal 286 groups, Metra 406, Ponzio 168, Aluk 26); sample
 read against their names (Domal's `DSLC160` handles and RC2 kits, Metra's locks and
 three- or four-sided gaskets shared through `.KPS`). Still missing: the
 0/1 flag in a row's 37th field (meaning unknown), the
-kit rows left out (profiles, other conditions and formulas), gaskets and sizes measured on the
+kit rows left out (other conditions, and formulas with other variables: the handle's height
+`HMAN` or `HND`, and `AE`, `O1`, `LBOX`, `HBOX`; a piece as long as the first sash's width,
+code `101`), gaskets and sizes measured on the
 sash, glass or opening rather than the window's outer size (a sash's width is its outer width,
 where the incumbent measures it at the hardware groove by default), the hardware makers'
 two-sash tables (below), a form for sized and grouped kit items in the Database window (they are
@@ -162,6 +172,30 @@ every alternative was counted, and the grouped rows no longer add to the plain o
 items). Domal's TOP55 casement kit, for one, takes two, three or four of its hinge item
 (`D4240046`) on a window up to 1200, 1800 or 5000 mm wide; checked with the CLI on 1000, 1500
 and 2000 mm windows.
+
+Profiles cut to length came next. On the 90 archives, 41,830 kit items are a profile cut to
+length and 2,942 gaskets take a length offset. 450 profiles are copied into a series from its
+range's common series. Kits went from 50,567 to 51,709 and optional kits from 4,896 to 5,031:
+these are kits that were empty before, since profiles and gaskets cut to length were all they
+held. Among them are Metra's track covers for NCS150HS and NCS170HS (16 optional kits each, in four
+archives) and Alumil's waterproofing profiles. Gastaldello's EL60 now takes its casement kit in
+three archives.
+
+A count of tracks in a kit's name (`1B`) now marks a sliding window's kit. That drops 23 rules
+that had given Domal's SLTB65 drainage cover to casements, so 851 series get kits.
+
+Checked with the CLI:
+- Aluk's REV02 APR17 45N tilt-turn at 1300 × 1500 mm cuts its K1450 drive rod to 615.5, 551.5
+  and 551 mm, square cut, which matches the kit's rows read by hand. At 1000 × 1400 mm it cuts
+  only 251 mm, as the rows' size conditions say. In the VM's release build the three pieces show
+  on the cutting list in both languages, and on the bar plan as one 6800 mm bar with 1.72 m
+  used.
+- Ponzio's PNT75TTH casement cuts its 50-5221 to the height, and two of them nest on one bar.
+- Gastaldello's ECO68 tilt-turn cuts its 299003 to the height and the width.
+
+No archive prices a kit's profile. The pieces add their weight (0.252 kg on the 1000 × 1400 mm
+Ponzio window) and are priced only when the catalog has a price for them. Rows on the handle's
+height (`HMAN`, `HND`) are still left out.
 
 ### 2. Comparison with the manuals
 

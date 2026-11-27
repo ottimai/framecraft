@@ -762,6 +762,12 @@ impl Catalog {
             text("surface treatment name", &t.name, false)?;
             price(&format!("surface treatment {} price", t.code), t.price_kg)?;
         }
+        // A kit is the catalog's, not one series': its profiles must be some series'.
+        let kit_profiles: std::collections::BTreeSet<&str> = if self.kits.iter().any(|k| k.items.iter().any(|i| i.profile)) {
+            self.series.iter().flat_map(|s| s.profiles.iter().map(|p| p.code.as_str())).collect()
+        } else {
+            Default::default()
+        };
         for k in &self.kits {
             text("kit code", &k.code, true)?;
             text("kit description", &k.description, false)?;
@@ -775,7 +781,22 @@ impl Catalog {
                         return Err(CatalogError::Invalid(format!("kit {}: choice group {} mixes how many to pick", k.code, c.group)));
                     }
                 }
-                self.accessory(&i.accessory)?;
+                if i.profile {
+                    if i.cut.is_none() {
+                        return Err(CatalogError::Invalid(format!("kit {}: profile {} has no length to cut", k.code, i.accessory)));
+                    }
+                    if !kit_profiles.contains(i.accessory.as_str()) {
+                        return Err(CatalogError::Invalid(format!("kit {}: no series has profile {}", k.code, i.accessory)));
+                    }
+                } else {
+                    self.accessory(&i.accessory)?;
+                }
+                if let Some(cut) = &i.cut {
+                    if i.width != 0.0 || i.height != 0.0 {
+                        return Err(CatalogError::Invalid(format!("kit {}: {} has a length and width and height factors", k.code, i.accessory)));
+                    }
+                    check_kit_dim(&format!("kit {} length of {}", k.code, i.accessory), cut)?;
+                }
                 check_range(&format!("kit {} quantity", k.code), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
                 check_range(&format!("kit {} width factor", k.code), i.width, 0.0, MAX_KIT_FACTOR)?;
                 check_range(&format!("kit {} height factor", k.code), i.height, 0.0, MAX_KIT_FACTOR)?;
