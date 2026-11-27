@@ -13,7 +13,10 @@
 mod bom;
 mod price;
 
-pub use bom::{AccessoryLine, Bom, CutLine, GlassLine, LightCalc, Member, ProfileUse, Thermal, bom, uw};
+pub use bom::{
+    AccessoryLine, Bom, ChoiceGroup, ChoiceItem, CutLine, GlassLine, KitChoices, KitGroupChoice, LightCalc, Member, OptionalGroup, ProfileUse,
+    Thermal, bom, uw,
+};
 pub use price::{BarGroup, Cascade, Costs, JobCalc, Labour, PositionCalc, ProfileCost, calc_job, cascade};
 
 /// Why a position or a job could not be calculated.

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -21,6 +21,7 @@ framecraft-format = { path = "crates/format" }
 framecraft-pdf = { path = "crates/pdf" }
 framecraft-engine = { path = "crates/engine" }
 framecraft-ui-egui = { path = "crates/ui-egui" }
+framecraft-update = { path = "crates/update" }
 
 # Shared Craft libraries, on the revision FigCraft pins.
 # Shared dropdown menus: a combo box whose menu grows back after shrinking (egui's cannot).

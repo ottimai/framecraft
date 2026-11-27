@@ -101,6 +101,12 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "fields" => json!({"price_m2": 50}),
         "new_id" => json!("mine2"),
         "codes" => json!(["E-TRN"]),
+        "kit" => json!("K-TT"),
+        "group" => json!("Handle"),
+        "items" => json!(["A-HDB"]),
+        // No set: the demo catalog has none, and "" lets junk reach `handle`.
+        "hardware" => json!(""),
+        "handle" => json!(0),
         "id" => json!(pos),
         "uid" => json!(1),
         "width" => json!(1200),
@@ -573,6 +579,281 @@ fn calculation_figures() {
     assert!(uw.is_finite() && uw > 0.0 && uw < 10.0, "{t}");
     // Reads only.
     assert_eq!(s.undo_depth(), (4, 0));
+}
+
+/// A tilt-turn window takes the demo kit's plain handle until the item picks another; its extras
+/// are added and taken off, a pick the kit doesn't allow is refused, and each pick is one undo step.
+#[test]
+fn an_item_picks_its_kits_optional_fittings() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    // A fixed light uses no kit with choice groups.
+    assert_eq!(ex(&mut s, "position.kitChoices", json!({}))["kits"], json!([]));
+    let e = s.execute("position.pickKit", &json!({"kit": "K-TT", "group": "Handle", "items": ["A-HDB"]})).unwrap_err();
+    assert!(e.to_string().contains("position.kitChoices"), "{e}");
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_left"}));
+    let k = ex(&mut s, "position.kitChoices", json!({"id": id}));
+    let kit = &k["kits"][0];
+    assert_eq!(kit["kit"], "K-TT");
+    let groups: Vec<_> = kit["groups"].as_array().unwrap().iter().map(|g| (g["group"].clone(), g["pick"].clone())).collect();
+    assert_eq!(groups, [(json!("Handle"), json!("one")), (json!("Extras"), json!("any"))]);
+    assert_eq!(kit["groups"][0]["items"][0], json!({"accessory": "A-HDL", "description": "Window handle", "default": true, "taken": true}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDB"), qty(&mut s, "A-CSL")], [1.0, 0.0, 0.0]);
+
+    let before = s.undo_depth().0;
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Handle", "items": ["A-HDB"]}));
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Extras", "items": "A-CSL, A-VNT"}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDB"), qty(&mut s, "A-CSL"), qty(&mut s, "A-VNT")], [0.0, 1.0, 1.0, 1.0]);
+    assert_eq!(s.undo_depth().0, before + 2);
+    assert_eq!(s.job().unwrap().position(id).unwrap().picks.len(), 2);
+    let k = ex(&mut s, "position.kitChoices", json!({}));
+    assert_eq!(k["kits"][0]["groups"][0]["picked"], true);
+    // "" takes none of a group that allows none; omitted goes back to the defaults.
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Extras", "items": ""}));
+    assert_eq!([qty(&mut s, "A-CSL"), qty(&mut s, "A-VNT")], [0.0, 0.0]);
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TT", "group": "Handle"}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDB")], [1.0, 0.0]);
+    assert_eq!(s.job().unwrap().position(id).unwrap().picks.len(), 1);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(qty(&mut s, "A-HDB"), 1.0);
+
+    // Refused: no handle for a group that takes one, two of them, an unknown alternative, group or kit.
+    for (group, items, says) in [
+        ("Handle", json!([]), "takes exactly one"),
+        ("Handle", json!(["A-HDL", "A-HDB"]), "takes exactly one"),
+        ("Handle", json!(["A-GOLD"]), "no alternative `A-GOLD`"),
+        ("Colour", json!(["A-HDL"]), "no choice group `Colour`"),
+        ("Colour", json!(null), "no choice group `Colour`"),
+        ("Handle", json!([1]), "must be text"),
+        ("Handle", json!({"a": 1}), "list of accessory codes"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.pickKit", &json!({"kit": "K-TT", "group": group, "items": items})).unwrap_err();
+        assert!(e.to_string().contains(says), "{group} {items}: {e}");
+        assert!(state == self::state(&s));
+    }
+    let e = s.execute("position.pickKit", &json!({"kit": "K-NONE", "group": "Handle"})).unwrap_err();
+    assert!(e.to_string().contains("uses no kit `K-NONE`"), "{e}");
+    let many: Vec<String> = (0..=framecraft_doc::MAX_KIT_PICKS).map(|n| format!("A-{n}")).collect();
+    assert!(s.execute("position.pickKit", &json!({"kit": "K-TT", "group": "Extras", "items": many})).is_err());
+
+    // The pick goes with the job to its file and back.
+    let saved = s.job().unwrap().position(id).unwrap().picks.clone();
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().picks, saved);
+}
+
+/// A tilt-turn window takes the series' kit K-TT until the item swaps in K-TTC from the rule's
+/// kit group; the swapped kit's own choice groups are then the ones offered, an alternative the
+/// group doesn't list is refused, and each swap is one undo step.
+#[test]
+fn an_item_swaps_a_kit_from_its_kit_group() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    // A fixed light uses no rule with a kit group.
+    assert_eq!(ex(&mut s, "position.kitChoices", json!({}))["groups"], json!([]));
+    let e = s.execute("position.swapKit", &json!({"kit": "K-TT", "with": "K-TTC"})).unwrap_err();
+    assert!(e.to_string().contains("position.kitChoices"), "{e}");
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_left"}));
+    let k = ex(&mut s, "position.kitChoices", json!({"id": id}));
+    let group = &k["groups"][0];
+    assert_eq!((&group["kit"], &group["group"], &group["picked"]), (&json!("K-TT"), &json!("Hinges"), &json!(false)));
+    let items: Vec<_> =
+        group["items"].as_array().unwrap().iter().map(|i| (i["accessory"].clone(), i["default"].clone(), i["taken"].clone())).collect();
+    assert_eq!(items, [(json!("K-TT"), json!(true), json!(true)), (json!("K-TTC"), json!(false), json!(false))]);
+    assert_eq!([qty(&mut s, "A-TTG"), qty(&mut s, "A-TTC")], [1.0, 0.0]);
+
+    let before = s.undo_depth().0;
+    let r = ex(&mut s, "position.swapKit", json!({"kit": "K-TT", "with": "K-TTC"}));
+    assert_eq!(r, json!({"id": id, "kit": "K-TT", "with": "K-TTC"}));
+    assert_eq!([qty(&mut s, "A-TTG"), qty(&mut s, "A-TTC"), qty(&mut s, "A-HDL")], [0.0, 1.0, 1.0]);
+    let k = ex(&mut s, "position.kitChoices", json!({}));
+    assert_eq!((&k["groups"][0]["picked"], &k["groups"][0]["items"][1]["taken"]), (&json!(true), &json!(true)));
+    assert_eq!(k["kits"][0]["kit"], "K-TTC");
+    // The swapped-in kit's fittings are picked as any kit's.
+    ex(&mut s, "position.pickKit", json!({"kit": "K-TTC", "group": "Handle", "items": ["A-HDK"]}));
+    assert_eq!([qty(&mut s, "A-HDL"), qty(&mut s, "A-HDK")], [0.0, 1.0]);
+    assert_eq!(s.undo_depth().0, before + 2);
+    // Omitted, "" or the series' own kit go back to it.
+    for back in [json!({"kit": "K-TT"}), json!({"kit": "K-TT", "with": ""}), json!({"kit": "K-TT", "with": "K-TT"})] {
+        ex(&mut s, "position.swapKit", json!({"kit": "K-TT", "with": "K-TTC"}));
+        assert_eq!(ex(&mut s, "position.swapKit", back.clone())["with"], "K-TT", "{back}");
+        assert!(s.job().unwrap().position(id).unwrap().swaps.is_empty(), "{back}");
+        assert_eq!([qty(&mut s, "A-TTG"), qty(&mut s, "A-TTC")], [1.0, 0.0], "{back}");
+    }
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(qty(&mut s, "A-TTC"), 1.0);
+
+    // Refused: an alternative the group doesn't list, a kit without a group, junk.
+    for (params, says) in [
+        (json!({"kit": "K-TT", "with": "K-NONE"}), "no alternative `K-NONE`"),
+        (json!({"kit": "K-TTC", "with": "K-TT"}), "uses no kit `K-TTC`"),
+        (json!({"kit": "A-HDL"}), "uses no kit `A-HDL`"),
+        (json!({"kit": "K-TT", "with": 3}), "no alternative `3`"),
+        (json!({"kit": "K-TT", "with": [1]}), "must be a string"),
+        (json!({"with": "K-TTC"}), "kit"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.swapKit", &params).unwrap_err();
+        assert!(e.to_string().contains(says), "{params}: {e}");
+        assert!(state == self::state(&s));
+    }
+
+    // The swap goes with the job to its file and back.
+    let saved = s.job().unwrap().position(id).unwrap().swaps.clone();
+    assert_eq!(saved.len(), 1);
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().swaps, saved);
+}
+
+/// The series' optional kits are offered on every window and none is taken until the item picks
+/// one: a group of one or none swaps its pick, a group of any adds each, a kit the series doesn't
+/// offer is refused (but one it no longer offers can be taken off), and each pick is one undo step.
+#[test]
+fn an_item_picks_the_series_optional_kits() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    let taken = |s: &mut Session| {
+        let k = ex(s, "position.kitChoices", json!({"id": id}));
+        k["optional"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["items"].as_array().unwrap().iter().filter(|i| i["taken"] == true).map(|i| i["accessory"].as_str().unwrap().to_string()))
+            .collect::<Vec<_>>()
+    };
+    let k = ex(&mut s, "position.kitChoices", json!({"id": id}));
+    let shape: Vec<_> =
+        k["optional"].as_array().unwrap().iter().map(|g| (g["group"].clone(), g["pick"].clone(), g["items"].as_array().unwrap().len())).collect();
+    assert_eq!(shape, [(json!("Security"), json!("up_to_one"), 2), (json!("Add-ons"), json!("any"), 2)]);
+    assert!(taken(&mut s).is_empty());
+    assert_eq!([qty(&mut s, "A-RCP"), qty(&mut s, "A-RCG")], [0.0, 0.0]);
+
+    let before = s.undo_depth().0;
+    let r = ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-RC1"}));
+    assert_eq!(r, json!({"id": id, "kit": "K-RC1", "group": "Security", "picked": true, "optional_kits": ["K-RC1"]}));
+    assert_eq!([qty(&mut s, "A-RCP"), qty(&mut s, "A-RCG")], [2.0, 0.0]);
+    // One or none: RC2 replaces RC1. Any: the drip rail and the stay are both added.
+    ex(&mut s, "position.pickOptionalKit", json!({"id": id, "kit": "K-RC2", "picked": true}));
+    ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-DRP"}));
+    ex(&mut s, "position.pickOptionalKit", json!({"kit": "A-VNT"}));
+    assert_eq!(taken(&mut s), ["K-RC2", "K-DRP", "A-VNT"]);
+    assert_eq!([qty(&mut s, "A-RCP"), qty(&mut s, "A-RCG"), qty(&mut s, "A-DRP"), qty(&mut s, "A-VNT")], [4.0, 1.0, 1.2, 1.0]);
+    let r = ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-DRP", "picked": false}));
+    assert_eq!(r["optional_kits"], json!(["K-RC2", "A-VNT"]));
+    assert_eq!(qty(&mut s, "A-DRP"), 0.0);
+    assert_eq!(s.undo_depth().0, before + 5);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(taken(&mut s), ["K-RC2", "K-DRP", "A-VNT"]);
+
+    // Refused: a kit the series doesn't offer as optional, junk.
+    for (params, says) in [
+        (json!({"kit": "K-TT"}), "no optional kit `K-TT`"),
+        (json!({"kit": "K-NONE", "picked": false}), "no optional kit `K-NONE`"),
+        (json!({"kit": "K-RC1", "picked": "maybe"}), "picked"),
+        (json!({"kit": 3}), "kit"),
+        (json!({"picked": true}), "kit"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.pickOptionalKit", &params).unwrap_err();
+        assert!(e.to_string().contains(says), "{params}: {e}");
+        assert!(state == self::state(&s));
+    }
+    // A kit the series no longer offers is left out of the bill, and can be taken off.
+    s.job_mut()
+        .unwrap()
+        .update_position(id, |p| {
+            p.optional_kits.push("K-OLD".into());
+            Ok(())
+        })
+        .unwrap();
+    assert!(ex(&mut s, "calc.position", json!({"id": id}))["warnings"].to_string().contains("K-OLD"));
+    assert_eq!(ex(&mut s, "position.pickOptionalKit", json!({"kit": "K-OLD", "picked": false}))["optional_kits"], json!(["K-RC2", "K-DRP", "A-VNT"]));
+
+    // The picks go with the job to its file and back.
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<framecraft_doc::Job>(&text).unwrap().position(id).unwrap().optional_kits, ["K-RC2", "K-DRP", "A-VNT"]);
+}
+
+/// A job item takes one of the catalog's hardware sets: each sash the set fits takes the set's kit
+/// for its hand, measured at the kit's own handle height unless the item gives one; a set or a
+/// height the catalog can't use is refused, and each change is one undo step.
+#[test]
+fn an_item_takes_a_hardware_set() {
+    let mut s = Session::new();
+    let id = window(&mut s);
+    let qty = |s: &mut Session, code: &str| {
+        let m = ex(s, "calc.position", json!({"id": id}));
+        m["accessories"].as_array().unwrap().iter().find(|a| a["code"] == code).map_or(0.0, |a| a["qty"].as_f64().unwrap())
+    };
+    let warned = |s: &mut Session, says: &str| ex(s, "calc.position", json!({"id": id}))["warnings"].to_string().contains(says);
+    let hardware = ex(&mut s, "catalog.info", json!({}))["hardware"].clone();
+    assert_eq!(hardware, json!([{"code": "HW-TT", "description": "Tilt-turn hardware by sash size", "maker": "Demo", "applies": "tilt_turn"}]));
+
+    let before = s.undo_depth().0;
+    assert_eq!(ex(&mut s, "position.setHardware", json!({"hardware": " HW-TT "})), json!({"id": id, "hardware": "HW-TT", "handle": 0.0}));
+    // A fixed light takes none of it.
+    assert_eq!(qty(&mut s, "A-TTL"), 0.0);
+    assert!(warned(&mut s, "hardware set HW-TT fits none of the item's sashes"));
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_left"}));
+    assert_eq!([qty(&mut s, "A-TTL"), qty(&mut s, "A-TTR"), qty(&mut s, "A-RCP"), qty(&mut s, "A-VNT")], [1.0, 0.0, 3.0, 0.0]);
+    ex(&mut s, "style.setOpening", json!({"id": id, "opening": "tilt_turn_right"}));
+    assert_eq!([qty(&mut s, "A-TTL"), qty(&mut s, "A-TTR"), qty(&mut s, "A-RCP")], [0.0, 1.0, 3.0]);
+    assert!(!warned(&mut s, "hardware set"));
+    // Its option is picked like any kit's.
+    let k = ex(&mut s, "position.kitChoices", json!({}));
+    assert!(k["kits"].as_array().unwrap().iter().any(|k| k["kit"] == "K-HWR" && k["groups"][0]["group"] == "Ventilation"), "{k}");
+    ex(&mut s, "position.pickKit", json!({"kit": "K-HWR", "group": "Ventilation", "items": ["A-VNT"]}));
+    assert_eq!(qty(&mut s, "A-VNT"), 1.0);
+
+    // A handle the kit has nothing for at this size takes no locking points, and says so.
+    ex(&mut s, "position.setHardware", json!({"handle": 400}));
+    assert_eq!((qty(&mut s, "A-RCP"), qty(&mut s, "A-TTR")), (0.0, 1.0));
+    assert!(warned(&mut s, "kit K-HWR has nothing for a handle at 400 mm"));
+    ex(&mut s, "position.setHardware", json!({"id": id, "handle": 500}));
+    assert_eq!(qty(&mut s, "A-RCP"), 3.0);
+    ex(&mut s, "position.setHardware", json!({"handle": 0}));
+    // Taller than the kit's table: no handle height to measure it at.
+    ex(&mut s, "style.resize", json!({"id": id, "height": 3000}));
+    assert_eq!(qty(&mut s, "A-RCP"), 0.0);
+    assert!(warned(&mut s, "kit K-HWR has no handle height for a"));
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(qty(&mut s, "A-RCP"), 3.0);
+    ex(&mut s, "position.setHardware", json!({"handle": 500}));
+
+    // Refused: a set the catalog doesn't have, a handle out of range, junk.
+    for (params, says) in [
+        (json!({"hardware": "HW-NONE"}), "catalog.info"),
+        (json!({"handle": -1}), "handle must be 0 to"),
+        (json!({"handle": 1e9}), "handle must be 0 to"),
+        (json!({"hardware": 3}), "hardware"),
+        (json!({"handle": "high"}), "handle"),
+    ] {
+        let state = state(&s);
+        let e = s.execute("position.setHardware", &params).unwrap_err();
+        assert!(e.to_string().contains(says), "{params}: {e}");
+        assert!(state == self::state(&s));
+    }
+
+    // The set and the height go with the job to its file and back; "" takes the set off.
+    let text = serde_json::to_string(s.job().unwrap()).unwrap();
+    let back = serde_json::from_str::<framecraft_doc::Job>(&text).unwrap();
+    assert_eq!((back.position(id).unwrap().hardware.as_str(), back.position(id).unwrap().handle), ("HW-TT", 500.0));
+    ex(&mut s, "position.setHardware", json!({"hardware": ""}));
+    assert_eq!((qty(&mut s, "A-TTR"), qty(&mut s, "A-RCP")), (0.0, 0.0));
+    assert_eq!(s.undo_depth().0, before + 9);
 }
 
 #[test]

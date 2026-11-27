@@ -27,6 +27,10 @@ pub struct Settings {
     /// The company's CE-marking details (CE setup).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ce: Option<CeSetup>,
+    /// Where Check for updates looks (`owner/repo` or an `https://` address); unset is
+    /// FrameCraft's own repository. Only edited in the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_source: Option<String>,
 }
 
 /// The folder FrameCraft keeps its settings in, if the environment names one.

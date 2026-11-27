@@ -18,8 +18,9 @@ wasm, and lets the egui frontend be replaced without touching the engine.
 | L3 | `format` | `.framecraft` job files (a zip of `job.json` and a catalog snapshot, written atomically), catalog TOML, and the `.fpz` profile archive import with its small DXF reader |
 | L4 | `pdf` | A4 printouts written with krilla: style sheets, materials, cutting list, bar plan and estimate |
 | L5 | `engine` | Sessions of open jobs and catalogs, the undo journal, the command registry and the menu mirror of the incumbent (the parity metric), the automation file-access roots |
-| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, theme tokens, icons drawn in code, and the control channel's UI side |
-| apps | `framecraft` | The desktop shell: arguments, the saved settings (language, theme), the window, and the localhost control server |
+| L5 | `update` | Self-update: the latest release of an update source (a GitHub repository, by default FrameCraft's own), semantic-version comparison, the download through the system's `curl` (no networking crate is linked), its SHA-256 and size checks, and the swap that puts it in the place of the running executable ([updates](updates.md)) |
+| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, the update window, theme tokens, icons drawn in code, and the control channel's UI side |
+| apps | `framecraft` | The desktop shell: arguments, the saved settings (language, theme, update source), the window, the updater behind Check for updates, and the localhost control server |
 | apps | `framecraft-cli` | The command line: `info`, `export`, `run`, `commands` |
 | tools | `xtask` | `ci`, `layers`, `assets`, `docs`, `locales`, `parity`, `wasm`, `version` |
 
@@ -89,9 +90,27 @@ does the same for every label the window builds from the engine's tables.
   accessories, glass, colours, colour groups, profile uses, rebates, glazing beads and kits). From the use and glazing
   tables `format::fpz_setup` picks each series' roles, defaults (door leaf, bottom rail and
   threshold included) and bead rules; `format::fpz_kits`
-  keeps the kits' piece rows and gaskets by the metre (measured on the window by a code or a
-  formula of its width and height) and attaches kits to series by name (one-sash windows and
-  one-leaf doors); `format::fpz_colours` prices
+  keeps the kits' piece rows, gaskets by the metre and profiles cut to length (measured on the
+  window by a code or a formula of its width, height (also named `LBOX`, `HBOX`, the outer box),
+  the sash's outer size (`H+AE+AE`, `O1+AE+AE`: the opening or the first sash's width with the
+  profiles' overlap on both sides) and handle height, plus the row's length
+  offset; a piece on the handle's height takes the item's or the kit's own, else it is left out
+  with a warning; a kit's
+  profile missing from the series is copied from its range's common series), with their size
+  conditions, counts by distance and choice
+  groups (`.kgo`), and attaches kits to series by name (the series' code, or the longer name an
+  older archive cut a code of eight characters from) or by the archive's kit–series links
+  (`.KPS`), checked against the kit's description (one-sash windows and one-leaf doors), each
+  rule with the other kits of its kit group (`.KNF`) for the same window as alternatives, and the
+  groups that take one or none, or any, as the series' optional kits; `format::fpz_hardware`
+  makes the hardware makers' selection tables (`.roto`, `.gu`) into hardware sets
+  (`catalog::HardwareSet`), one per one-sash window type with a kit for each hand, whose rows are
+  sized on the sash's height and width and the handle height (`KitDim::SASH_HEIGHT`, `HANDLE`)
+  and whose options are choice groups keyed by the option's name; an item takes a set by hand
+  (`Position::hardware`, `handle`) and `calc::bom` gives each sash it fits its hand's kit;
+  a kit's profiles cut to length go on the cutting list as square-cut pieces (`Role::Other`)
+  and on the bar plan, weighed and priced from the series' profile;
+  `format::fpz_colours` prices
   each finish and colour group per kg over the mill finish from the profiles priced both ways. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer

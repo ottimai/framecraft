@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.p: colour prices from `.fpz` finish and colour-group tables) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ai: kit rows on the sash's size) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -12,9 +12,9 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 |---|---|---|
 | Menu/command breadth | **41.2%** (54 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-16) |
 | Feature breadth (does each feature exist, weighted) | **~36%** | estimated from the area table below |
-| Ready for real work | **~32%** | estimated (dimension table below) |
-| Remaining to alpha | **~13–28 h** one agent | estimated |
-| Remaining to full parity | **~286–566 h** one agent | estimated |
+| Ready for real work | **~34%** | estimated (dimension table below) |
+| Remaining to alpha | **~6–13 h** one agent | estimated |
+| Remaining to full parity | **~276–551 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -47,10 +47,10 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 
 | # | Area | Weight | Score | FrameCraft has | Missing |
 |---|---|---|---|---|---|
-| 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo, sorts by any column and draws a profile's section; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data, kept in a per-user catalog library with a bulk CLI import (89 public supplier archives import with their profile prices, accessories, glass and colours, profile roles, and picked default profiles and glazing beads for 2,280 of 2,787 series, which calculate as imported, and kits by name, with their gaskets by the metre, for 637; door leaves for 586, bottom rails for 1,420, thresholds for 1,200 and door kits for 343). List, inspect, import, use and export catalogs | Sized kit rows from `.fpz`; the picked defaults and kits checked against the supplier's |
+| 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo, sorts by any column and draws a profile's section; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data, kept in a per-user catalog library with a bulk CLI import (89 public supplier archives import with their profile prices, accessories, glass and colours, profile roles, and picked default profiles and glazing beads for 2,280 of 2,787 series, which calculate as imported, and kits by name (codes cut to eight characters included), description and the archive's kit–series links, with their gaskets by the metre, for 848; door leaves for 586, bottom rails for 1,420, thresholds for 1,200 and door kits for 585, and optional kits in 892 groups for 390, and 395 hardware sets from the hardware makers' selection tables of 24 archives). List, inspect, import, use and export catalogs | Sized kit rows from `.fpz`; the picked defaults and kits checked against the supplier's |
 | 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Glass per light, part sizes, resize, merge, undo | Polygonal and template openings; sliding and folding sashes; two-leaf doors and side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; per-piece profiles, corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
-| 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size), weights, per item and per job | Optional groups, fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
+| 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice; the optional kits an item ticks; the hardware set it takes, by each sash's size, hand and handle height), weights, per item and per job | The store-in-job wizard's optional kits and fittings pages (an item picks them in Properties instead), fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
 | 5 | Bar optimisation | 8 | 55% | Best-fit decreasing across the job, kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre | Bar search, offcut stock kept between jobs, the optimiser's finer settings |
 | 6 | Estimate | 10 | 35% | The cost cascade from material through overheads and margins to the selling price, with labour and expenses from the catalog's tables, estimate presets, and its printout. Price lists: a window priced across a grid of sizes, kept in the catalog, for every customer or one with a discount | Pricing a job from a price list, the offer to the customer, revisions, alternatives, zero-cost items |
 | 7 | Printouts | 8 | 25% | Style sheets, materials, cutting list, bar plan and estimate as A4 PDF | About 15 more (item list, sections, assembly, glass, panel and fitting lists, bar summary, machining, offer, thermal); preview; printer setup; the company header; page numbers across a whole print run |
@@ -66,14 +66,14 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 3 + 2 + 1.4 + 0.4 + 0.2 + 0 = **35.9 of 10
 | Dimension | Weight | Score | Why |
 |---|---|---|---|
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
-| Supplier data | 20% | 45% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, door kits and colour prices per kg import, and an imported series calculates as it is; sized kit rows do not |
+| Supplier data | 20% | 53% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, the profiles they cut to length (drive rods, tracks, copied in from a range's common series), their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in) and its optional add-on kits (an item ticks them), door kits, colour prices per kg and the hardware makers' one-sash selection tables (`.roto`, `.gu`, as hardware sets an item takes by hand) import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks); kit pieces on the handle's height are cut on the item's handle height (the archives store none; the incumbent asks for it, FrameCraft takes it in Properties and warns without one), rows on the outer box (`LBOX`, `HBOX`) on the window's outer size, and rows on the sash's size (`H+AE+AE`, `O1+AE+AE`) on the outer size of the sash the kit is fitted to; the makers' two-sash tables, gaskets measured on the sash, rows on other conditions and formulas of other variables (`AE` once, `O2`…, `SX`) do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
 | File exchange | 10% | 15% | FrameCraft's own job files and `.fpz` profile drawings. The incumbent's style, block and job files are not read |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 10.15 + 9 + 3 + 1.5 + 5 + 1.75 + 2.5 = **32.9, ~32%** after rounding down.
+Weighted: 10.15 + 10.6 + 3 + 1.5 + 5 + 1.75 + 2.5 = **34.5, ~34%** after rounding down.
 
 ## Alpha gate
 
@@ -85,7 +85,7 @@ run, and the manuals give no worked cutting list for a casement window).
 
 | Needed | State |
 |---|---|
-| Supplier series with prices, accessories, glass and defaults | **fails**: prices, glass, picked defaults and kits with their gaskets import; sized kit rows and hardware makers' kits do not (gap 1) |
+| Supplier series with prices, accessories, glass and defaults | **fails**: prices, glass, picked defaults and kits with their gaskets, sized rows and default choices import, and an item picks a kit's optional fittings, a series' optional kits and a hardware maker's set; no imported series checked by hand end to end yet (gap 1) |
 | Editing a series in the UI | passes: the Database window, on a duplicated or imported catalog |
 | Rectangular windows | passes on the Demo 70 series |
 | Doors with a threshold and bottom rail | passes for one-leaf hinged doors: checked by hand on Demo 70; a supplier series' door calculates, not yet checked by hand (gap 2) |
@@ -121,6 +121,69 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.ai, kit rows on the sash's size: kit formulas with `AE` twice for each side
+  (`H+AE+AE`, `O1+AE+AE`, halved, with an offset or the handle's height) are read on the outer
+  size of the sash the kit is fitted to; 5,135 more profile pieces and 24,307 pieces over the 90
+  archives, 3 more profiles copied, 365 more kits and 2 more optional kits, no item lost. A kit of
+  a sash's rods alone is no window's kit. Supplier data stays 53%, ready ~34%; gap 1 2–5 h, alpha
+  6–13 h, total 276–551 h.
+- 2026-11-27: M1.ah, kit rows on the outer box: kit formulas with `LBOX` or `HBOX` are read on
+  the window's outer size, as `L` and `H` are; 8,496 more profile pieces, 1,103 gaskets and
+  1,465 pieces over the 90 archives, 41 more profiles copied, 710 more kits and 44 more
+  optional kits, no rule lost. Supplier data stays 53%, ready ~34%; gap 1 2–5 h, alpha 6–13 h,
+  total 276–551 h.
+- 2026-11-27: M1.ag, kit pieces on the handle's height: kit formulas with `HMAN` or `HND` are
+  read, and the pieces are cut on the item's handle height or the kit's own, else left out
+  with a warning; 1,718 more kit items over the 90 archives, 37 more profiles copied, no rule or
+  item lost. Supplier data stays 53%, ready ~34%; gap 1 2–5 h, alpha 6–13 h, total 276–551 h.
+- 2026-11-27: M1.af, kit profiles cut to length: a kit's kind-10 rows (drive rods, tracks) cut
+  pieces to the window's height, width or a formula of them plus the row's offset, on the
+  cutting list and bar plan, weighed and priced; 41,830 such items and 2,942 gaskets with an
+  offset over the 90 archives, 450 profiles copied in from a range's common series. A count of
+  tracks in a kit's name marks a sliding window's. Supplier data 52 → 53%, ready ~34%; gap 1
+  2–6 h, alpha 6–14 h, total 277–552 h.
+- 2026-11-27: M1.ae, the hardware makers' selection tables: `.roto` and `.gu` import as hardware
+  sets (395 sets, 709 kits from 24 archives), one per one-sash casement, tilt-turn and hopper
+  type with a kit for each hand, sized on the sash and the handle height; an item takes one by
+  hand (`position.setHardware`). Supplier data 51 → 52%, ready ~34%; gap 1 2–7 h, alpha 6–15 h,
+  total 278–553 h.
+- 2026-11-27: M1.ad, kits of series codes cut to eight characters: the older `.fpz` archives
+  cut a series' code short (`PNT75TTH`, `AL_CONCE`) while its kits keep the whole name
+  (`PNT75TTHI 1AR`, `AL-CONCEPT 1AR`); such a series now takes them. 848 series get kit rules
+  (818 before), 585 a door's (564). The hardware makers' kits in gap 1 turn out to be their
+  selection tables (`.roto`, `.gu`, 24 archives), not read yet. Grades unchanged.
+- 2026-11-27: M1.ac, optional kits from the `.fpz` `.KNF` table: a group that takes one or none,
+  or any, gives the series its kits are named after or linked to by `.KPS` a set of add-ons
+  (locks, burglar-resistance kits, handles, three- or four-sided gaskets), less its kit rules'
+  kits and their alternatives, and an item ticks them (`position.pickOptionalKit`, Properties ▸
+  Optional fittings); their items join the bill of materials. 390 series get 892 groups with
+  4896 kits over the 90 public archives. Supplier data 50 → 51%, ready ~33 → ~34%; gap 1 3–9 h,
+  alpha 7–17 h, total 279–555 h.
+- 2026-11-27: M1.ab, kit groups from the `.fpz` `.KNF` table: a series' window kit in a group of
+  exactly one takes the group's other kits for the same window as alternatives, and an item swaps
+  one in (`position.swapKit`, Properties ▸ Optional fittings). 366 kit rules of 200 series get 812
+  alternatives over the 90 public archives; groups of optional add-on kits are not read.
+  Supplier data 49 → 50%, ready ~33%; gap 1 4–10 h, alpha 8–18 h, total 280–556 h.
+- 2026-11-26: M1.aa, Check for updates (FrameCraft's own, `app.checkForUpdates`): the latest
+  GitHub release of FrameCraft's repository (or another source), downloaded with the system's
+  curl, checked against its SHA-256 and size and swapped in for the running executable; Restart
+  now runs it. No grade changes.
+- 2026-11-26: M1.z, kits linked to series by the archive's `.KPS` table: a series no kit is named
+  after takes the one-sash window and door kits the table links to it (818 series with kit rules,
+  596 before, 240 of them by link; door kits for 564). Lock and French-window kits are left out.
+  No grade changes.
+- 2026-11-26: M1.y, kit rules checked against the kits' descriptions: sliding, sizing-error,
+  handle and other series' kits are no longer taken, and a door's kit named like a casement's goes
+  to the door (596 series with kit rules, 707 before; 111 wrong rule sets gone). No grade changes.
+- 2026-11-26: M1.x, optional fittings per item: `position.pickKit` and `position.kitChoices`, and
+  an Optional fittings section in Properties; the Demo 70 tilt-turn kit has a handle group and
+  extras. Supplier data 48 → 49%, ready ~33%; gap 1 4–11 h, alpha 8–19 h, total 281–557 h.
+- 2026-11-26: M1.w, kit choice groups from the `.fpz` kit and `.kgo` tables: a window takes the
+  alternatives picked by default instead of all of them. Supplier data 47 → 48%, ready ~33%; gap 1
+  5–13 h, alpha 9–21 h, total 282–559 h.
+- 2026-11-26: M1.v, kit rows by the window's size (up to eight range conditions) and by distance
+  from the `.fpz` kit table. Supplier data 45 → 47%, ready ~33%; gap 1 7–16 h, alpha 11–24 h,
+  total 284–562 h.
 - 2026-11-16: M1.u, one-leaf doors with a bottom rail and threshold, and each `.fpz` series' door
   leaf, rail, threshold and door kit. Style designer 25 → 30%, supplier data 43 → 45%, features
   depth 28 → 29%, ready ~32%; gap 4 20–42 h, alpha 13–28 h, total 286–566 h.

@@ -40,6 +40,8 @@ pub enum Glyph {
     Check,
     /// A small filled triangle pointing down, after a dropdown's label.
     DropDown,
+    /// An arrow down into a tray: a download (the update check).
+    Download,
     Dot,
 }
 
@@ -75,6 +77,7 @@ pub fn glyph(id: &str) -> Glyph {
         "export.pdf" => Glyph::Printer,
         "catalog.list" => Glyph::Database,
         "app.quit" => Glyph::Exit,
+        "app.checkForUpdates" => Glyph::Download,
         "app.setLanguage" | "app.options" | "ce.setup" => Glyph::Form,
         "database.glasses" | "database.glassThermal" => Glyph::Glass,
         "database.profiles" | "database.series" | "database.profileThermal" => Glyph::Bars,
@@ -260,6 +263,10 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
         }
         Glyph::DropDown => {
             painter.add(Shape::convex_polygon(vec![at(0.1, 0.3), at(0.9, 0.3), at(0.5, 0.75)], color, Stroke::NONE));
+        }
+        Glyph::Download => {
+            painter.line(vec![at(0.05, 0.62), at(0.05, 0.95), at(0.95, 0.95), at(0.95, 0.62)], s);
+            painter.arrow(at(0.5, 0.0), vec2(0.0, 0.75 * r.height()), s);
         }
         Glyph::Dot => {
             painter.circle_filled(r.center(), side * 0.12, color);

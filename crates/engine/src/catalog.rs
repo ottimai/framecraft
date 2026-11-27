@@ -42,6 +42,8 @@ pub static MENU: &[MenuItem] = &[
     m!("Application/Options", "Language", "app.setLanguage"),
     m!("Application", SEP, ""),
     m!("Application", "Print", "export.pdf"),
+    // FrameCraft's own (in `OWN`): a newer release, downloaded and swapped in.
+    m!("Application", "Check for updates…", "app.checkForUpdates"),
     m!("Application", "Exit", "app.quit"),
     // FrameCraft's own (in `OWN`): undo and redo, kept with the application commands.
     m!("Application", SEP, ""),
@@ -137,13 +139,20 @@ pub static MENU: &[MenuItem] = &[
     m!("Job", "Insert in schedule", "job.schedule"),
     m!("Job", "Attachments", "job.attachments"),
     m!("Job", "Close", "file.close"),
-    // FrameCraft's own (in `OWN`): the open jobs, and an item's production times on their own.
+    // FrameCraft's own (in `OWN`): the open jobs, an item's production times, and its kit groups,
+    // optional kits, kits' optional fittings and hardware set on their own (the incumbent asks for
+    // them in the Store in Job wizard).
     m!("Job", SEP, ""),
     m!("Job", "Open jobs", "file.list"),
     m!("Job", "Switch to job", "file.activate"),
     m!("Job", "Items", "position.list"),
     m!("Job", "Item details", "position.info"),
     m!("Job", "Production times…", "position.setTimes"),
+    m!("Job", "Kit groups…", "position.swapKit"),
+    m!("Job", "Optional kits…", "position.pickOptionalKit"),
+    m!("Job", "Optional fittings…", "position.pickKit"),
+    m!("Job", "Hardware set…", "position.setHardware"),
+    m!("Job", "Item fittings", "position.kitChoices"),
     m!("Job", "Style details", "style.info"),
     m!("Job", "Calculate item", "calc.position"),
     m!("Job", "Apply estimate configuration", "job.applyEstimateConfig"),
@@ -234,9 +243,10 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 29] = [
+const OWN: [&str; 35] = [
     "file.saveAs",
     "app.setLanguage",
+    "app.checkForUpdates",
     "edit.undo",
     "edit.redo",
     "edit.repeat",
@@ -248,6 +258,11 @@ const OWN: [&str; 29] = [
     "position.list",
     "position.info",
     "position.setTimes",
+    "position.swapKit",
+    "position.pickOptionalKit",
+    "position.pickKit",
+    "position.setHardware",
+    "position.kitChoices",
     "style.info",
     "calc.position",
     "export.png",

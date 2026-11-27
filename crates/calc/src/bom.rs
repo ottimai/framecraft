@@ -1,10 +1,12 @@
 //! From one position's style to the members, cuts, glass, accessories and Uw of that position.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{Applies, Catalog, Measure, Profile, Role, Series, Unit};
-use framecraft_doc::{CellPath, Edge, Opening, Position};
+use framecraft_catalog::{
+    Applies, Catalog, Chosen, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, Pick, Profile, Role, Series, Unit,
+};
+use framecraft_doc::{CellPath, Edge, Hand, Opening, Position};
 use framecraft_geom::{Joint, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
 use serde::Serialize;
 
@@ -126,6 +128,347 @@ pub fn uw(ag: f64, ug: f64, af: f64, uf: f64, lg: f64, psi: f64) -> f64 {
     if area > 0.0 && u.is_finite() { u } else { 0.0 }
 }
 
+/// One of a kit choice group's alternatives, as the window takes it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChoiceItem {
+    pub accessory: String,
+    pub description: String,
+    /// The kit picks it by default.
+    pub default: bool,
+    /// The window takes it.
+    pub taken: bool,
+}
+
+/// A choice group of a kit the window uses.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChoiceGroup {
+    pub group: String,
+    pub pick: Pick,
+    /// The position picks in this group itself; otherwise the kit's defaults are taken.
+    pub picked: bool,
+    pub items: Vec<ChoiceItem>,
+}
+
+/// The choice groups of a kit the window uses (the incumbent's optional kits and fittings).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KitChoices {
+    pub kit: String,
+    pub description: String,
+    pub groups: Vec<ChoiceGroup>,
+}
+
+/// A kit group of a rule the window uses: the series' kit and the kits it may take instead,
+/// exactly one (the incumbent's kit groups).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KitGroupChoice {
+    /// The kit the series' rule names.
+    pub kit: String,
+    pub group: String,
+    /// The position picks the kit itself; otherwise the series' is taken.
+    pub picked: bool,
+    /// The series' kit (`default`) and then its alternatives, by code; `taken` marks the one the
+    /// window takes.
+    pub items: Vec<ChoiceItem>,
+}
+
+/// The kit (or accessory) a rule's item takes, and whether the position picked it: the one the
+/// position swaps in from the rule's group, else the rule's own. A swap the rule no longer allows
+/// (the catalog changed) is warned about and left out.
+fn swapped<'a>(position: &Position, rule: &'a KitRule, warnings: &mut Vec<String>) -> (&'a str, bool) {
+    let Some(swap) = position.swaps.iter().find(|s| s.kit == rule.accessory) else { return (&rule.accessory, false) };
+    let alternatives = rule.alternatives.as_ref().map_or(&[][..], |a| a.kits.as_slice());
+    match alternatives.iter().find(|k| **k == swap.with) {
+        Some(k) => (k, true),
+        None => {
+            let w = format!("kit {} cannot be swapped for {}: the series' kit is taken", rule.accessory, swap.with);
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+            (&rule.accessory, false)
+        }
+    }
+}
+
+/// A rule's kit group, with the kit `taken` of it.
+fn kit_group(rule: &KitRule, group: &KitAlternatives, taken: &str, picked: bool, catalog: &Catalog) -> KitGroupChoice {
+    let items = std::iter::once(rule.accessory.as_str())
+        .chain(group.kits.iter().map(String::as_str))
+        .map(|code| ChoiceItem {
+            accessory: code.to_string(),
+            description: describe(catalog, code),
+            default: code == rule.accessory,
+            taken: code == taken,
+        })
+        .collect();
+    KitGroupChoice { kit: rule.accessory.clone(), group: group.group.clone(), picked, items }
+}
+
+/// A group of optional kits the window's series offers, with what the window adds of it (the
+/// incumbent's optional kits).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OptionalGroup {
+    pub group: String,
+    pub pick: Pick,
+    /// The group's kits, by code; `taken` marks those the window adds (none is a default).
+    pub items: Vec<ChoiceItem>,
+}
+
+/// The series' optional kit groups with what the position adds of each: of a group that takes one
+/// or none, the first it picks. A pick of a kit no group offers (the catalog or the series
+/// changed), or a second of a group that takes one, is warned about and left out.
+fn optional_groups(position: &Position, series: &Series, catalog: &Catalog, warnings: &mut Vec<String>) -> Vec<OptionalGroup> {
+    let mut warn = |w: String| {
+        if !warnings.contains(&w) {
+            warnings.push(w);
+        }
+    };
+    for k in &position.optional_kits {
+        if !series.optional_kits.iter().any(|g| g.kits.contains(k)) {
+            warn(format!("optional kit {k} is not one series {} offers: it is left out", series.code));
+        }
+    }
+    series
+        .optional_kits
+        .iter()
+        .map(|g| {
+            let mut took = 0;
+            let items = g
+                .kits
+                .iter()
+                .map(|code| {
+                    let mut taken = position.optional_kits.contains(code);
+                    if taken && g.pick != Pick::Any {
+                        took += 1;
+                        if took > 1 {
+                            warn(format!("optional kit group {} takes one kit or none: {code} is left out", g.group));
+                            taken = false;
+                        }
+                    }
+                    ChoiceItem { accessory: code.clone(), description: describe(catalog, code), default: false, taken }
+                })
+                .collect();
+            OptionalGroup { group: g.group.clone(), pick: g.pick, items }
+        })
+        .collect()
+}
+
+/// A kit's description, or an accessory's when `code` names no kit.
+fn describe(catalog: &Catalog, code: &str) -> String {
+    match catalog.kit(code) {
+        Ok(k) => k.description.clone(),
+        Err(_) => catalog.accessory(code).map(|a| a.description.clone()).unwrap_or_default(),
+    }
+}
+
+/// What one kit item (or a rule naming an accessory) adds to a window: `n` of an accessory
+/// (pieces, or metres of a length), or with `cut`, `n` pieces of a profile that long (mm).
+struct Take<'a> {
+    code: &'a str,
+    n: f64,
+    cut: Option<f64>,
+}
+
+/// A kit's profile pieces: the profile, the length of a piece (mm) and how many, over all the
+/// item's windows.
+type Pieces = Vec<(String, f64, f64)>;
+
+/// Adds what a kit rule (or an optional kit, or a hardware set) takes to the window's lines: its
+/// accessories, and its profiles' pieces. A profile the window's series lacks and a piece longer
+/// than any bar can be are warned about and left out.
+fn add_lines(out: &mut Lines<'_>, items: Vec<Take<'_>>, catalog: &Catalog, series: &Series) -> Result<(), CalcError> {
+    for t in items.into_iter().filter(|t| t.n > 0.0 && t.n.is_finite()) {
+        let Some(mm) = t.cut else {
+            let a = catalog.accessory(t.code)?;
+            if let Some(line) = out.accessories.iter_mut().find(|l| l.code == a.code) {
+                line.qty += t.n;
+            } else {
+                out.accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: t.n, price: 0.0 });
+            }
+            continue;
+        };
+        let w = if series.profile(t.code).is_err() {
+            format!("kit profile {} is not in series {}: its pieces are left out", t.code, series.code)
+        } else if !(mm > 0.0 && mm <= framecraft_geom::limits::MAX_LENGTH_MM) {
+            format!("a {mm:.1} mm piece of kit profile {} is left out", t.code)
+        } else {
+            out.pieces.push((t.code.to_string(), mm, t.n));
+            continue;
+        };
+        if !out.warnings.contains(&w) {
+            out.warnings.push(w);
+        }
+    }
+    Ok(())
+}
+
+/// One kit rule on one part of a window: `n` of what it names, at these sizes.
+struct Used<'a> {
+    position: &'a Position,
+    catalog: &'a Catalog,
+    sizes: KitSizes,
+    n: f64,
+}
+
+impl<'a> Used<'a> {
+    /// The accessories and amounts, and the profile pieces, a rule naming `code` adds. A rule
+    /// names an accessory, or a kit of them: of a choice group, the items the position picks,
+    /// else the kit's defaults. A kit with choice groups is listed in `choices` once. Without a
+    /// handle height of the position's own, a kit is measured on the highest one it has items
+    /// for ([`Kit::handle_height`]); with neither, the items measured on the handle's height
+    /// are left out, with a warning (the incumbent asks for the height when a window goes into a
+    /// job, and an archive gives none).
+    fn items(&self, code: &'a str, choices: &mut Vec<KitChoices>, warnings: &mut Vec<String>) -> Vec<Take<'a>> {
+        let Ok(kit) = self.catalog.kit(code) else { return vec![Take { code, n: self.n, cut: None }] };
+        let mut sizes = self.sizes;
+        let mut handle = sizes.handle > 0.0;
+        if !handle && let Some(h) = kit.handle_height(sizes) {
+            sizes.handle = h;
+            handle = true;
+        }
+        let chosen = chosen(self.position, kit, warnings);
+        let mut taken = kit.taken(sizes, &chosen);
+        if !handle {
+            let mut left: Vec<&str> = Vec::new();
+            for (i, t) in kit.items.iter().zip(taken.iter_mut()) {
+                if !i.on_handle() {
+                    continue;
+                }
+                // Named only when the window's other sizes would take it.
+                if *t && i.when.iter().filter(|r| r.of.handle == 0.0).all(|r| r.holds(sizes)) && !left.contains(&i.accessory.as_str()) {
+                    left.push(&i.accessory);
+                }
+                *t = false;
+            }
+            if !left.is_empty() {
+                let w = format!("kit {} measures {} on the handle's height, and the position gives none: left out", kit.code, left.join(", "));
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
+        }
+        if kit.items.iter().any(|i| i.choice.is_some()) && !choices.iter().any(|c| c.kit == kit.code) {
+            choices.push(kit_choices(kit, &chosen, &taken, self.catalog));
+        }
+        let handled = |i: &framecraft_catalog::KitItem| i.when.iter().any(|r| r.of == KitDim::HANDLE);
+        if kit.items.iter().any(handled) && !kit.items.iter().zip(&taken).any(|(i, t)| *t && handled(i) && i.amount(sizes) > 0.0) {
+            let w = if self.position.handle > 0.0 {
+                format!(
+                    "kit {} has nothing for a handle at {} mm on a {} × {} mm sash",
+                    kit.code, self.position.handle, sizes.sash, sizes.sash_height
+                )
+            } else {
+                format!("kit {} has no handle height for a {} × {} mm sash", kit.code, sizes.sash, sizes.sash_height)
+            };
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        }
+        kit.items
+            .iter()
+            .zip(taken)
+            .map(|(i, t)| Take {
+                code: &i.accessory,
+                n: if t { self.n * i.amount(sizes) } else { 0.0 },
+                cut: if i.profile { i.piece(sizes) } else { None },
+            })
+            .collect()
+    }
+}
+
+/// Whether a hardware set fits a sash that opens like this: the makers' tables are for sashes
+/// that open inwards (a hopper tilts in; an awning swings out).
+fn hardware_fits(set: &HardwareSet, opening: Opening) -> bool {
+    match (set.applies, opening) {
+        (Applies::Casement, Opening::Casement { outward, .. }) | (Applies::Door, Opening::Door { outward, .. }) => !outward,
+        (Applies::TiltTurn, Opening::TiltTurn { .. }) | (Applies::Hung, Opening::Hopper) => true,
+        _ => false,
+    }
+}
+
+/// The hardware set's kit for a sash that opens like this: the right-hand kit for a sash hinged
+/// on the right, the left-hand one otherwise.
+fn hardware_kit(set: &HardwareSet, opening: Opening) -> &str {
+    match opening {
+        Opening::Casement { hinge: Hand::Right, .. } | Opening::TiltTurn { hinge: Hand::Right } | Opening::Door { hinge: Hand::Right, .. } => {
+            &set.right
+        }
+        _ => &set.left,
+    }
+}
+
+/// The position's picks for `kit`'s groups that the kit allows. One it no longer allows (the
+/// catalog changed) is warned about and left out, so its group takes the defaults.
+fn chosen<'a>(position: &'a Position, kit: &Kit, warnings: &mut Vec<String>) -> Chosen<'a> {
+    let mut chosen = Chosen::new();
+    for p in position.picks.iter().filter(|p| p.kit == kit.code) {
+        match kit.check_pick(&p.group, &p.items) {
+            Ok(()) => {
+                chosen.insert(p.group.as_str(), p.items.as_slice());
+            }
+            Err(e) => {
+                let w = format!("{e}: the item's pick is left out and the kit's defaults are taken");
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
+        }
+    }
+    chosen
+}
+
+/// What an alternative of a choice group is: its accessory's description, or for a named option,
+/// the descriptions of the accessories it takes (the first few).
+fn describe_key(kit: &Kit, group: &str, key: &str, catalog: &Catalog) -> String {
+    const SHOWN: usize = 3;
+    let mut names: Vec<&str> = Vec::new();
+    let mut more = false;
+    for i in kit.items.iter().filter(|i| i.key() == key && i.choice.as_ref().is_some_and(|c| c.group == group)) {
+        if i.accessory == key {
+            return catalog.accessory(key).map(|a| a.description.clone()).unwrap_or_default();
+        }
+        let Ok(a) = catalog.accessory(&i.accessory) else { continue };
+        if names.contains(&a.description.as_str()) || a.description.trim().is_empty() {
+            continue;
+        }
+        if names.len() == SHOWN {
+            more = true;
+            break;
+        }
+        names.push(&a.description);
+    }
+    let mut text = names.join("; ");
+    if more {
+        text.push_str("; …");
+    }
+    text
+}
+
+/// `kit`'s choice groups with what a window takes of them (`taken`, per item).
+fn kit_choices(kit: &Kit, chosen: &Chosen<'_>, taken: &[bool], catalog: &Catalog) -> KitChoices {
+    let took: BTreeSet<(&str, &str)> =
+        kit.items.iter().zip(taken).filter(|(_, t)| **t).filter_map(|(i, _)| i.choice.as_ref().map(|c| (c.group.as_str(), i.key()))).collect();
+    let groups = kit
+        .groups()
+        .into_iter()
+        .map(|g| ChoiceGroup {
+            group: g.name.to_string(),
+            pick: g.pick,
+            picked: chosen.contains_key(g.name),
+            items: g
+                .keys
+                .iter()
+                .map(|a| ChoiceItem {
+                    accessory: (*a).to_string(),
+                    description: describe_key(kit, g.name, a, catalog),
+                    default: g.defaults.contains(a),
+                    taken: took.contains(&(g.name, *a)),
+                })
+                .collect(),
+        })
+        .collect();
+    KitChoices { kit: kit.code.clone(), description: kit.description.clone(), groups }
+}
+
 /// What a position is made of.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Bom {
@@ -142,6 +485,12 @@ pub struct Bom {
     pub cuts: Vec<CutLine>,
     pub glass: Vec<GlassLine>,
     pub accessories: Vec<AccessoryLine>,
+    /// The choice groups of the kits the window uses, each kit once.
+    pub choices: Vec<KitChoices>,
+    /// The kit groups of the series' rules the window uses, each rule's kit once.
+    pub kit_groups: Vec<KitGroupChoice>,
+    /// The optional kit groups the window's series offers, with what the window adds.
+    pub optional_kits: Vec<OptionalGroup>,
     pub profiles: Vec<ProfileUse>,
     /// One window.
     pub thermal: Thermal,
@@ -267,6 +616,51 @@ fn ring_on(members: &mut Vec<Member>, outer: Rect, main: &Profile, role: Role, b
     }
 }
 
+/// Where a position's accessory lines, kit choices and warnings go.
+struct Lines<'l> {
+    accessories: &'l mut Vec<AccessoryLine>,
+    choices: &'l mut Vec<KitChoices>,
+    pieces: &'l mut Pieces,
+    warnings: &'l mut Vec<String>,
+}
+
+/// The accessories the position's hardware set adds, `n` windows: each sash in `sashes` it fits
+/// takes the set's kit for its hand, sized by `on` on that sash. A set the catalog doesn't have,
+/// one that fits none of the sashes and one with nothing for a sash's size are warned about.
+fn hardware_lines(
+    position: &Position,
+    catalog: &Catalog,
+    series: &Series,
+    sashes: &[(Opening, Measures)],
+    n: f64,
+    on: impl Fn(Option<&Measures>) -> KitSizes,
+    out: &mut Lines<'_>,
+) -> Result<(), CalcError> {
+    if position.hardware.is_empty() {
+        return Ok(());
+    }
+    let Ok(set) = catalog.hardware_set(&position.hardware) else {
+        out.warnings.push(format!("hardware set {} is not in the catalog: the item takes none", position.hardware));
+        return Ok(());
+    };
+    let mut fitted = false;
+    for (opening, m) in sashes.iter().filter(|(o, _)| hardware_fits(set, *o)) {
+        let used = Used { position, catalog, sizes: on(Some(m)), n };
+        let lines = used.items(hardware_kit(set, *opening), out.choices, out.warnings);
+        // The makers' tables are made for a range of sizes: outside it, nothing.
+        let w = format!("hardware set {} has nothing for a {} × {} mm sash", set.code, m.width, m.height);
+        if lines.iter().all(|t| t.n <= 0.0) && !out.warnings.contains(&w) {
+            out.warnings.push(w);
+        }
+        add_lines(out, lines, catalog, series)?;
+        fitted = true;
+    }
+    if !fitted {
+        out.warnings.push(format!("hardware set {} fits none of the item's sashes", set.code));
+    }
+    Ok(())
+}
+
 /// Warnings for a sash `so` outside the sizes the series' hardware allows.
 fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<String>) {
     let [wmin, hmin] = series.sash_min;
@@ -327,6 +721,51 @@ fn kit_kind(opening: Opening) -> Applies {
 /// The faces (mm) round a ring of `main` with `bottom` along its bottom.
 fn ring_faces(main: &Profile, bottom: &Profile) -> Sides {
     Sides { top: main.face, right: main.face, bottom: bottom.face, left: main.face }
+}
+
+/// The cutting list: identical pieces together, frame first, longest first. Each member is cut
+/// once per window (`qty`); the kits' profile pieces are square cuts after the members.
+fn cut_list(members: &[Member], pieces: &Pieces, qty: u64) -> Vec<CutLine> {
+    let mut cut_map: BTreeMap<CutKey, (Role, u64)> = BTreeMap::new();
+    for m in members {
+        let key = (role_rank(m.role), m.profile.clone(), Reverse(tenths(m.length)), tenths(m.angles[0]), tenths(m.angles[1]));
+        let line = cut_map.entry(key).or_insert((m.role, 0));
+        line.1 = line.1.saturating_add(qty);
+    }
+    for (profile, mm, n) in pieces {
+        // Whole pieces: part of one is still a piece cut.
+        let n = (n - 1e-9).ceil().clamp(0.0, f64::from(framecraft_geom::limits::MAX_QTY)) as u64;
+        let line = cut_map.entry((role_rank(Role::Other), profile.clone(), Reverse(tenths(*mm)), 900, 900)).or_insert((Role::Other, 0));
+        line.1 = line.1.saturating_add(n);
+    }
+    cut_map
+        .into_iter()
+        .map(|((_, profile, Reverse(len), a0, a1), (role, n))| CutLine {
+            role,
+            profile,
+            length: len as f64 / 10.0,
+            angles: [a0 as f64 / 10.0, a1 as f64 / 10.0],
+            qty: n,
+        })
+        .collect()
+}
+
+/// Net profile use, from the cutting list so every figure agrees with it.
+fn profile_use(cuts: &[CutLine], series: &Series) -> Result<Vec<ProfileUse>, CalcError> {
+    let mut profiles: Vec<ProfileUse> = Vec::new();
+    for c in cuts {
+        let metres = c.length * c.qty as f64 / 1000.0;
+        if let Some(u) = profiles.iter_mut().find(|u| u.profile == c.profile) {
+            u.metres += metres;
+        } else {
+            let p = series.profile(&c.profile)?;
+            profiles.push(ProfileUse { profile: p.code.clone(), description: p.description.clone(), role: c.role, metres, kg: 0.0 });
+        }
+    }
+    for u in &mut profiles {
+        u.kg = u.metres * series.profile(&u.profile).map_or(0.0, |p| p.kg_m);
+    }
+    Ok(profiles)
 }
 
 /// Members, cuts, glass, accessories and Uw of `position` built from `catalog`.
@@ -424,6 +863,8 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     let mut thermal = Thermal { area: style.width * style.height / 1e6, uf: series.uf, ..Thermal::default() };
     let (mut ag_ug, mut lg_psi) = (0.0, 0.0);
     let mut glass_perimeter = 0.0;
+    // Each sash, as it opens, for the position's hardware set.
+    let mut sashes: Vec<(Opening, Measures)> = Vec::new();
     for r in &layout.regions {
         let name = light_name(&r.path);
         let by = Sides {
@@ -479,6 +920,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
                 let m = Measures::of(so, pane_perimeter);
                 kit_items.push((Applies::Sash, m));
                 kit_items.push((kit_kind(opening), m));
+                sashes.push((opening, m));
             }
         }
         lights.push(LightCalc { path: r.path.clone(), opening, rect, sash: sash_rect, visible, glass: glass.code.clone(), pane, bead });
@@ -489,38 +931,6 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     thermal.ug = if thermal.ag > 0.0 { ag_ug / thermal.ag } else { 0.0 };
     thermal.psi = if thermal.lg > 0.0 { lg_psi / thermal.lg } else { 0.0 };
     thermal.uw = if thermal.area > 0.0 { (ag_ug + thermal.af * thermal.uf + lg_psi) / thermal.area } else { 0.0 };
-
-    // The cutting list: identical pieces together, frame first, longest first.
-    let mut cut_map: BTreeMap<CutKey, (Role, u64)> = BTreeMap::new();
-    for m in &members {
-        let key = (role_rank(m.role), m.profile.clone(), Reverse(tenths(m.length)), tenths(m.angles[0]), tenths(m.angles[1]));
-        cut_map.entry(key).or_insert((m.role, 0)).1 += 1;
-    }
-    let cuts: Vec<CutLine> = cut_map
-        .into_iter()
-        .map(|((_, profile, Reverse(len), a0, a1), (role, n))| CutLine {
-            role,
-            profile,
-            length: len as f64 / 10.0,
-            angles: [a0 as f64 / 10.0, a1 as f64 / 10.0],
-            qty: n.saturating_mul(qty),
-        })
-        .collect();
-
-    // Net profile use, from the cutting list so every figure agrees with it.
-    let mut profiles: Vec<ProfileUse> = Vec::new();
-    for c in &cuts {
-        let metres = c.length * c.qty as f64 / 1000.0;
-        if let Some(u) = profiles.iter_mut().find(|u| u.profile == c.profile) {
-            u.metres += metres;
-        } else {
-            let p = series.profile(&c.profile)?;
-            profiles.push(ProfileUse { profile: p.code.clone(), description: p.description.clone(), role: c.role, metres, kg: 0.0 });
-        }
-    }
-    for u in &mut profiles {
-        u.kg = u.metres * series.profile(&u.profile).map_or(0.0, |p| p.kg_m);
-    }
 
     let mut glass_lines = Vec::with_capacity(panes.len());
     for ((code, w, h), n) in panes {
@@ -543,30 +953,49 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     }
 
     let mut accessories: Vec<AccessoryLine> = Vec::new();
+    let mut choices: Vec<KitChoices> = Vec::new();
+    let mut kit_groups: Vec<KitGroupChoice> = Vec::new();
+    let mut pieces = Pieces::new();
+    let mut out = Lines { accessories: &mut accessories, choices: &mut choices, pieces: &mut pieces, warnings: &mut warnings };
+    // A kit's size conditions read the window's width and height, the size of the sash it is
+    // fitted to and the position's handle height; a kit on the frame or a fixed light reads the
+    // first sash's size.
+    let is_sash = |a: Applies| matches!(a, Applies::Sash | Applies::Casement | Applies::TiltTurn | Applies::Hung | Applies::Door);
+    let first_sash = kit_items.iter().find(|(a, _)| is_sash(*a)).map_or((0.0, 0.0), |(_, m)| (m.width, m.height));
+    let on = |m: Option<&Measures>| {
+        let (sash, sash_height) = m.map_or(first_sash, |m| (m.width, m.height));
+        KitSizes { width: style.width, height: style.height, sash, sash_height, handle: position.handle }
+    };
     for (applies, m) in &kit_items {
+        let sizes = on(is_sash(*applies).then_some(m));
         for rule in series.kits.iter().filter(|k| k.applies == *applies) {
             let n = rule.qty.eval(|what| m.get(what)) * qty as f64;
             if n <= 0.0 {
                 continue;
             }
-            // A rule names an accessory, or a kit of them.
-            let items: Vec<(&str, f64)> = match catalog.kit(&rule.accessory) {
-                Ok(kit) => kit.items.iter().map(|i| (i.accessory.as_str(), n * i.amount(style.width, style.height))).collect(),
-                Err(_) => vec![(rule.accessory.as_str(), n)],
-            };
-            for (code, n) in items.into_iter().filter(|(_, n)| *n > 0.0 && n.is_finite()) {
-                let a = catalog.accessory(code)?;
-                if let Some(line) = accessories.iter_mut().find(|l| l.code == a.code) {
-                    line.qty += n;
-                } else {
-                    accessories.push(AccessoryLine { code: a.code.clone(), description: a.description.clone(), unit: a.unit, qty: n, price: 0.0 });
-                }
+            let (taken, picked) = swapped(position, rule, out.warnings);
+            if let Some(group) = rule.alternatives.as_ref().filter(|_| !kit_groups.iter().any(|g| g.kit == rule.accessory)) {
+                kit_groups.push(kit_group(rule, group, taken, picked, catalog));
             }
+            let used = Used { position, catalog, sizes, n };
+            let items = used.items(taken, out.choices, out.warnings);
+            add_lines(&mut out, items, catalog, series)?;
         }
+    }
+    // The hardware set the position takes: each sash it fits takes the set's kit for its hand.
+    hardware_lines(position, catalog, series, &sashes, qty as f64, on, &mut out)?;
+    // The optional kits the position adds on: once per window, on the frame's sizes.
+    let optional_kits = optional_groups(position, series, catalog, out.warnings);
+    let used = Used { position, catalog, sizes: on(None), n: qty as f64 };
+    for code in optional_kits.iter().flat_map(|g| &g.items).filter(|i| i.taken).map(|i| i.accessory.as_str()) {
+        let items = used.items(code, out.choices, out.warnings);
+        add_lines(&mut out, items, catalog, series)?;
     }
     for line in &mut accessories {
         line.price = line.qty * catalog.accessory(&line.code).map_or(0.0, |a| a.price);
     }
+    let cuts = cut_list(&members, &pieces, qty);
+    let profiles = profile_use(&cuts, series)?;
 
     let weight = profiles.iter().map(|u| u.kg).sum::<f64>() + glass_lines.iter().map(|g| g.kg).sum::<f64>();
     Ok(Bom {
@@ -581,6 +1010,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         cuts,
         glass: glass_lines,
         accessories,
+        choices,
+        kit_groups,
+        optional_kits,
         profiles,
         thermal,
         weight,

@@ -84,7 +84,8 @@ fn the_other_tables_check_their_references() {
     let base = demo70().unwrap();
     assert_eq!(base.panel("P24").unwrap().thickness, 24.0);
     assert_eq!(base.infill("P24").unwrap().ug, 0.9);
-    assert_eq!(base.kit("K-TT").unwrap().items.len(), 2);
+    assert_eq!(base.kit("K-TT").unwrap().items.len(), 6);
+    assert_eq!(base.kit("K-TT").unwrap().groups().len(), 2);
     assert_eq!(base.estimate_config("C-INS").unwrap().expenses, ["E-TRN", "E-DSP"]);
     assert!(base.infill("NOPE").is_err());
 
@@ -164,4 +165,370 @@ fn a_price_list_has_one_price_per_size_in_order() {
     c.price_lists.push(good.clone());
     c.price_lists.push(good);
     assert!(c.validate().is_err(), "codes are unique");
+}
+
+#[test]
+fn a_kit_item_can_hang_on_the_window_size() {
+    use super::{Kit, KitDim, KitEvery, KitItem, KitRange, KitSizes};
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0, ..KitSizes::default() };
+    let tall = KitRange { of: KitDim::HEIGHT, min: 1200.1, max: 2400.0 };
+    let low = KitRange { of: KitDim::HEIGHT, min: 0.0, max: 1200.0 };
+    let narrow = KitRange { of: KitDim::SASH, min: 400.0, max: 560.0 };
+    let item = |when: Vec<KitRange>, every: Option<KitEvery>| KitItem { when, every, ..KitItem::each("A-HDL", 2.0) };
+    assert_eq!(item(vec![tall], None).amount(at), 2.0);
+    assert_eq!(item(vec![low], None).amount(at), 0.0);
+    // Every condition must hold; both ends are in the range.
+    assert_eq!(item(vec![tall, narrow], None).amount(at), 2.0);
+    assert_eq!(item(vec![tall, narrow], None).amount(KitSizes { sash: 560.1, ..at }), 0.0);
+    // By distance: whole distances along three sides (4000 mm), kept between the quantity and
+    // the most.
+    let three = KitDim { width: 1.0, height: 2.0, ..KitDim::default() };
+    let every = |mm: f64, max: f64| Some(KitEvery { of: three, mm, max });
+    assert_eq!(item(vec![], every(500.0, 0.0)).amount(at), 8.0);
+    assert_eq!(item(vec![], every(450.0, 0.0)).amount(at), 8.0);
+    assert_eq!(item(vec![], every(500.0, 6.0)).amount(at), 6.0);
+    assert_eq!(item(vec![], every(3000.0, 0.0)).amount(at), 2.0);
+    assert_eq!(item(vec![], every(500.0, 1.0)).amount(at), 2.0);
+    let less = KitDim { height: 1.0, mm: -2000.0, ..KitDim::default() };
+    assert_eq!(item(vec![], Some(KitEvery { of: less, mm: 100.0, max: 0.0 })).amount(at), 2.0);
+    // A length by distance: so many runs of it.
+    let gasket = KitItem { every: every(1000.0, 0.0), ..KitItem::length("A-GSW", 1.0, 1.0, 0.0) };
+    assert_eq!(gasket.amount(at), 4.0 * 1.2);
+    // Junk sizes count nothing rather than something.
+    assert_eq!(item(vec![tall], None).amount(KitSizes { height: f64::NAN, ..at }), 0.0);
+
+    let mut c = demo70().unwrap();
+    let sized = Kit {
+        code: "K-SIZED".into(),
+        description: String::new(),
+        items: vec![item(vec![tall, narrow], None), item(vec![], every(500.0, 6.0)), KitItem::each("A-HDL", 1.0)],
+    };
+    c.kits.push(sized.clone());
+    c.validate().unwrap();
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.kits.last(), Some(&sized));
+    // A plain item is written as before.
+    assert!(!c.to_toml().unwrap().contains("when = []"));
+
+    let broken: [fn(&mut KitItem); 8] = [
+        |i| i.when[0].max = f64::NAN,
+        |i| i.when[0].min = 3000.0,
+        |i| i.when[0].of.width = 101.0,
+        |i| i.when[0].of.mm = 2e6,
+        |i| i.when = vec![i.when[0]; 9],
+        |i| i.every = Some(KitEvery { of: KitDim::WIDTH, mm: 0.5, max: 0.0 }),
+        |i| i.every = Some(KitEvery { of: KitDim::WIDTH, mm: 500.0, max: -1.0 }),
+        |i| i.every = Some(KitEvery { of: KitDim { sash: f64::INFINITY, ..KitDim::default() }, mm: 500.0, max: 0.0 }),
+    ];
+    for (n, f) in broken.iter().enumerate() {
+        let mut bad = c.clone();
+        let Some(i) = bad.kits.last_mut().and_then(|k| k.items.first_mut()) else { panic!("no item") };
+        f(i);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+}
+
+/// A job picks a group's alternatives by accessory: they replace the defaults, a size variant of
+/// one keeps its condition, and a pick must fit how many the group takes.
+#[test]
+fn a_job_picks_the_alternatives_of_a_kit_choice_group() {
+    use super::{Chosen, Kit, KitChoice, KitDim, KitGroup, KitItem, KitRange, KitSizes, Pick};
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0, ..KitSizes::default() };
+    let alt = |code: &str, group: &str, pick: Pick, default: bool| KitItem {
+        choice: Some(KitChoice { group: group.into(), pick, default, option: String::new() }),
+        ..KitItem::each(code, 1.0)
+    };
+    let tall = KitRange { of: KitDim::HEIGHT, min: 1500.0, max: 3000.0 };
+    let kit = Kit {
+        code: "K-PICK".into(),
+        description: String::new(),
+        items: vec![
+            KitItem::each("A-TTG", 1.0),
+            alt("H-SILVER", "Handle", Pick::One, true),
+            alt("H-BRONZE", "Handle", Pick::One, false),
+            KitItem { when: vec![tall], ..alt("H-BRONZE", "Handle", Pick::One, false) },
+            alt("C-CLEAT", "Corner", Pick::Any, true),
+            alt("C-WELD", "Corner", Pick::Any, false),
+            alt("L-LOCK", "Lock", Pick::UpToOne, false),
+        ],
+    };
+    assert_eq!(
+        kit.groups(),
+        [
+            KitGroup { name: "Handle", pick: Pick::One, keys: vec!["H-SILVER", "H-BRONZE"], defaults: vec!["H-SILVER"] },
+            KitGroup { name: "Corner", pick: Pick::Any, keys: vec!["C-CLEAT", "C-WELD"], defaults: vec!["C-CLEAT"] },
+            KitGroup { name: "Lock", pick: Pick::UpToOne, keys: vec!["L-LOCK"], defaults: vec![] },
+        ]
+    );
+    let v = |items: &[&str]| items.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+    for (group, items) in
+        [("Handle", v(&["H-BRONZE"])), ("Corner", v(&["C-WELD", "C-CLEAT"])), ("Corner", v(&[])), ("Lock", v(&[])), ("Lock", v(&["L-LOCK"]))]
+    {
+        assert_eq!(kit.check_pick(group, &items), Ok(()), "{group} {items:?}");
+    }
+    for (group, items, says) in [
+        ("Handle", v(&[]), "exactly one"),
+        ("Handle", v(&["H-SILVER", "H-BRONZE"]), "exactly one"),
+        ("Handle", v(&["C-CLEAT"]), "no alternative `C-CLEAT`"),
+        ("Corner", v(&["C-WELD", "C-WELD"]), "named twice"),
+        ("Lock", v(&["L-LOCK", "L-LOCK"]), "named twice"),
+        ("Nope", v(&[]), "no choice group `Nope`"),
+    ] {
+        let e = kit.check_pick(group, &items).unwrap_err();
+        assert!(e.contains(says), "{group} {items:?}: {e}");
+    }
+    assert_eq!(kit.amounts(at, &Chosen::new()), [1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let (bronze, none, lock) = (v(&["H-BRONZE"]), v(&[]), v(&["L-LOCK"]));
+    let chosen: Chosen<'_> = [("Handle", bronze.as_slice()), ("Corner", none.as_slice()), ("Lock", lock.as_slice())].into_iter().collect();
+    assert_eq!(kit.amounts(at, &chosen), [1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(kit.amounts(KitSizes { height: 2000.0, ..at }, &chosen), [1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0]);
+    // A group the job leaves alone keeps its defaults.
+    let chosen: Chosen<'_> = [("Lock", lock.as_slice())].into_iter().collect();
+    assert_eq!(kit.taken(at, &chosen), [true, true, false, false, true, false, true]);
+}
+
+#[test]
+fn a_kit_counts_the_picked_items_of_a_choice_group() {
+    use super::{Chosen, Kit, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
+    let at = KitSizes { width: 1200.0, height: 1400.0, sash: 560.0, ..KitSizes::default() };
+    let pick = |group: &str, pick: Pick, default: bool| Some(KitChoice { group: group.into(), pick, default, option: String::new() });
+    let alt = |code: &str, choice: Option<KitChoice>| KitItem { choice, ..KitItem::each(code, 1.0) };
+    let tall = KitRange { of: KitDim::HEIGHT, min: 1500.0, max: 3000.0 };
+    let kit = Kit {
+        code: "K-CHOICE".into(),
+        description: String::new(),
+        items: vec![
+            KitItem::each("A-HDL", 2.0),
+            // A handle in one of two finishes: the default counts, the other doesn't.
+            alt("A-HDL", pick("Handle", Pick::One, false)),
+            alt("A-HDL", pick("Handle", Pick::One, true)),
+            // None picked of exactly one: the first that fits the window counts.
+            KitItem { when: vec![tall], ..alt("A-HDL", pick("Cleat", Pick::One, false)) },
+            alt("A-HDL", pick("Cleat", Pick::One, false)),
+            alt("A-HDL", pick("Cleat", Pick::One, false)),
+            // None picked of one or none, or of any: nothing counts.
+            alt("A-HDL", pick("Lock", Pick::UpToOne, false)),
+            alt("A-HDL", pick("Extra", Pick::Any, false)),
+            // Several picked: all count (size variants keep their own conditions).
+            alt("A-HDL", pick("Stay", Pick::Any, true)),
+            KitItem { when: vec![tall], ..alt("A-HDL", pick("Stay", Pick::Any, true)) },
+        ],
+    };
+    let defaults = Chosen::new();
+    assert_eq!(kit.amounts(at, &defaults), [2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(kit.amounts(KitSizes { height: 2000.0, ..at }, &defaults), [2.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
+
+    let mut c = demo70().unwrap();
+    c.kits.push(kit.clone());
+    c.validate().unwrap();
+    let text = c.to_toml().unwrap();
+    assert_eq!(Catalog::from_toml(&text).unwrap().kits.last(), Some(&kit));
+    // An item outside any group, and a group's item not picked, write no more than they need.
+    assert!(!text.contains("default = false") && !text.contains("choice = {}"));
+
+    let broken: [fn(&mut KitItem); 3] = [
+        |i| i.choice = Some(KitChoice { group: " ".into(), pick: Pick::One, default: false, option: String::new() }),
+        |i| i.choice = Some(KitChoice { group: "Handle".into(), pick: Pick::Any, default: false, option: String::new() }),
+        |i| i.choice = Some(KitChoice { group: "x".repeat(70_000), pick: Pick::One, default: false, option: String::new() }),
+    ];
+    for (n, f) in broken.iter().enumerate() {
+        let mut bad = c.clone();
+        let Some(i) = bad.kits.last_mut().and_then(|k| k.items.first_mut()) else { panic!("no item") };
+        f(i);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+}
+
+/// A kit rule's group names its alternatives once each, kits or accessories of the catalog, never
+/// the rule's own; a rule without one is written as before.
+#[test]
+fn kit_groups_are_validated() {
+    use crate::{KitAlternatives, MAX_KIT_ALTERNATIVES};
+    let c = demo70().unwrap();
+    let rule = |c: &Catalog| c.series[0].kits.iter().find(|k| k.accessory == "K-TT").cloned().unwrap();
+    assert_eq!(rule(&c).alternatives, Some(KitAlternatives { group: "Hinges".into(), kits: vec!["K-TTC".into()] }));
+    assert!(rule(&c).allows("K-TT") && rule(&c).allows("K-TTC") && !rule(&c).allows("A-TTC"));
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(rule(&back), rule(&c));
+    assert_eq!(c.to_toml().unwrap().matches("alternatives").count(), 1);
+
+    let broken: [fn(&mut KitAlternatives); 7] = [
+        |a| a.group = " ".into(),
+        |a| a.group = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |a| a.kits.clear(),
+        |a| a.kits.push("K-NONE".into()),
+        |a| a.kits.push("K-TTC".into()),
+        |a| a.kits.push("K-TT".into()),
+        |a| a.kits = (0..=MAX_KIT_ALTERNATIVES).map(|_| "A-HDL".into()).collect(),
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        let r = bad.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap();
+        f(r.alternatives.as_mut().unwrap());
+        assert!(bad.validate().is_err(), "{n}");
+    }
+    // An accessory may be an alternative, as a rule may name one.
+    let mut fine = c.clone();
+    fine.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap().alternatives.as_mut().unwrap().kits.push("A-TTC".into());
+    fine.validate().unwrap();
+}
+
+/// A series' optional kit groups take one or none, or any, of kits or accessories of the catalog,
+/// each once, and are named once each; a series without them is written as before.
+#[test]
+fn optional_kit_groups_are_validated() {
+    use crate::{MAX_KIT_ALTERNATIVES, MAX_OPTIONAL_GROUPS, OptionalKits, Pick};
+    let c = demo70().unwrap();
+    let shape = |c: &Catalog| c.series[0].optional_kits.iter().map(|g| (g.group.clone(), g.pick, g.kits.clone())).collect::<Vec<_>>();
+    let kits = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(shape(&c), [("Security".into(), Pick::UpToOne, kits(&["K-RC1", "K-RC2"])), ("Add-ons".into(), Pick::Any, kits(&["K-DRP", "A-VNT"]))]);
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(shape(&back), shape(&c));
+    let mut bare = c.clone();
+    bare.series[0].optional_kits.clear();
+    assert!(!bare.to_toml().unwrap().contains("optional_kits"));
+    bare.validate().unwrap();
+
+    let broken: [fn(&mut Vec<OptionalKits>); 9] = [
+        |g| g[0].group = " ".into(),
+        |g| g[0].group = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |g| g[0].pick = Pick::One,
+        |g| g[0].kits.clear(),
+        |g| g[0].kits.push("K-NONE".into()),
+        |g| g[0].kits.push("K-RC1".into()),
+        |g| g[0].kits = (0..=MAX_KIT_ALTERNATIVES).map(|_| "A-HDL".into()).collect(),
+        |g| g[1].group = "Security".into(),
+        |g| *g = (0..=MAX_OPTIONAL_GROUPS).map(|n| OptionalKits { group: format!("G{n}"), pick: Pick::Any, kits: vec!["A-VNT".into()] }).collect(),
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        f(&mut bad.series[0].optional_kits);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+}
+
+/// A hardware set names a kit per hand from the catalog's kits, for one kind of sash; its kits'
+/// items hang on the sash's height and the handle's, and a named option picks all its items.
+#[test]
+fn hardware_sets_size_on_the_sash_and_the_handle_and_are_validated() {
+    use super::{Chosen, HardwareSet, KitChoice, KitDim, KitItem, KitRange, KitSizes, Pick};
+    use crate::{Applies, CatalogError};
+    let c = demo70().unwrap();
+    let set = c.hardware_set("HW-TT").unwrap();
+    assert_eq!((set.applies, set.left.as_str(), set.right.as_str()), (Applies::TiltTurn, "K-HWL", "K-HWR"));
+    assert!(matches!(c.hardware_set("HW-NONE"), Err(CatalogError::Missing { kind: "hardware set", .. })));
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.hardware, c.hardware);
+    let mut bare = c.clone();
+    bare.hardware.clear();
+    assert!(!bare.to_toml().unwrap().contains("[[hardware]]"), "a catalog without sets is written as before");
+    bare.validate().unwrap();
+
+    // The demo's left-hand kit: so many stays by the sash's height, for a handle at one height.
+    let kit = c.kit("K-HWL").unwrap();
+    let on = |sash_height: f64, handle: f64| KitSizes { width: 1000.0, height: 1500.0, sash: 870.0, sash_height, handle };
+    let stays =
+        |at: KitSizes| kit.amounts(at, &Chosen::new()).iter().zip(&kit.items).filter(|(_, i)| i.accessory == "A-RCP").map(|(n, _)| *n).sum::<f64>();
+    assert_eq!((stays(on(1000.0, 400.0)), stays(on(1000.0, 500.0)), stays(on(1270.0, 500.0)), stays(on(2500.0, 500.0))), (2.0, 0.0, 3.0, 0.0));
+    assert_eq!(kit.handle_height(on(1000.0, 0.0)), Some(400.0), "the highest its fittings outside an option are made for");
+    assert_eq!(kit.handle_height(on(1270.0, 0.0)), Some(500.0));
+    assert_eq!(kit.handle_height(on(2500.0, 0.0)), None);
+    // No handle height of its own: the handle side's highest of the option's items.
+    let opt = |option: &str, handle: f64| KitItem {
+        when: vec![KitRange { of: KitDim::HANDLE, min: handle, max: handle }],
+        choice: Some(KitChoice { group: "Lock".into(), pick: Pick::UpToOne, default: option == "Standard", option: option.into() }),
+        ..KitItem::each("A-HDL", 1.0)
+    };
+    let mut locks = kit.clone();
+    locks.items = vec![KitItem::each("A-TTL", 1.0), opt("Standard", 600.0), opt("Standard", 0.0), opt("Secure", 700.0), KitItem::each("A-VNT", 1.0)];
+    assert_eq!(locks.handle_height(on(1000.0, 0.0)), Some(700.0));
+    // A named option is one alternative: its items are picked together.
+    let groups = locks.groups();
+    assert_eq!((groups[0].keys.clone(), groups[0].defaults.clone()), (vec!["Standard", "Secure"], vec!["Standard"]));
+    assert_eq!(locks.items[1].key(), "Standard");
+    assert_eq!(locks.items[0].key(), "A-TTL");
+    let secure = ["Secure".to_string()];
+    let chosen: Chosen = [("Lock", &secure[..])].into_iter().collect();
+    assert_eq!(locks.taken(on(1000.0, 700.0), &chosen), [true, false, false, true, true]);
+    assert_eq!(locks.taken(on(1000.0, 600.0), &Chosen::new()), [true, true, true, false, true]);
+    assert!(locks.check_pick("Lock", &["A-HDL".to_string()]).is_err(), "an option is picked by its name");
+    locks.check_pick("Lock", &secure).unwrap();
+
+    let broken: [fn(&mut HardwareSet); 8] = [
+        |h| h.code = " ".into(),
+        |h| h.code = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |h| h.description = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |h| h.maker = "x".repeat(framecraft_geom::limits::MAX_TEXT + 1),
+        |h| h.applies = Applies::Frame,
+        |h| h.applies = Applies::Sash,
+        |h| h.left = "K-NONE".into(),
+        |h| h.right = String::new(),
+    ];
+    for (n, f) in broken.into_iter().enumerate() {
+        let mut bad = c.clone();
+        let Some(h) = bad.hardware.first_mut() else { panic!("no set") };
+        f(h);
+        assert!(bad.validate().is_err(), "{n}");
+    }
+    let mut twice = c.clone();
+    twice.hardware.push(set.clone());
+    assert!(twice.validate().is_err(), "a code once");
+    let mut sized = c.clone();
+    let Some(i) = sized.kits.iter_mut().find(|k| k.code == "K-HWL").and_then(|k| k.items.get_mut(1)) else { panic!("no item") };
+    i.when[1].min = 900.0;
+    assert!(sized.validate().is_err(), "a handle range in order");
+}
+
+/// A kit item may be a profile of some series cut to length, so many pieces each as long as a
+/// size of the window, and an accessory by the metre may be cut to runs of a size less an offset.
+/// Both are written only when set and validated.
+#[test]
+fn kit_profiles_are_cut_to_length_and_validated() {
+    use super::{KitDim, KitItem, KitSizes};
+    let rod = KitDim { height: 1.0, mm: -57.0, ..KitDim::default() };
+    let run = KitDim { width: 2.0, height: 2.0, mm: -40.0, ..KitDim::default() };
+    let at = KitSizes { width: 1000.0, height: 1400.0, ..KitSizes::default() };
+    let piece = KitItem::pieces("D70-350", 2.0, rod);
+    assert_eq!((piece.piece(at), piece.amount(at)), (Some(1343.0), 2.0), "two pieces, each H - 57");
+    assert_eq!(piece.amount(KitSizes { height: 50.0, ..at }), 0.0, "a piece of no length is none");
+    let gasket = KitItem { cut: Some(run), ..KitItem::each("A-GSW", 2.0) };
+    assert!((gasket.amount(at) - 2.0 * 4.76).abs() < 1e-9, "two runs of 2L + 2H - 40: {}", gasket.amount(at));
+    assert_eq!(KitItem::each("A-GSW", 2.0).piece(at), None);
+
+    let mut c = demo70().unwrap();
+    let plain = c.to_toml().unwrap();
+    assert!(!plain.contains("profile = true") && !plain.contains("cut ="), "a catalog without cut items is written as before");
+    let Some(k) = c.kits.iter_mut().find(|k| k.code == "K-TT") else { panic!("no K-TT") };
+    k.items.extend([piece.clone(), gasket.clone()]);
+    c.validate().unwrap();
+    let back = Catalog::from_toml(&c.to_toml().unwrap()).unwrap();
+    assert_eq!(back.kits, c.kits);
+
+    type Break = (fn(&mut KitItem), &'static str);
+    let broken: [Break; 7] = [
+        (|i| i.cut = None, "a profile with no length"),
+        (|i| i.accessory = "X-ROD".into(), "a profile no series has"),
+        (|i| i.accessory = "A-GSW".into(), "an accessory is not a profile"),
+        (|i| i.height = 1.0, "a length and factors"),
+        (|i| i.cut = Some(KitDim { mm: 2e6, ..KitDim::default() }), "a length out of bounds"),
+        (|i| i.cut = Some(KitDim { height: 1000.0, ..KitDim::default() }), "a factor out of bounds"),
+        (|i| i.cut = Some(KitDim { mm: f64::NAN, ..KitDim::default() }), "a length not a number"),
+    ];
+    for (f, why) in broken {
+        let mut bad = c.clone();
+        let Some(i) = bad.kits.iter_mut().find(|k| k.code == "K-TT").and_then(|k| k.items.iter_mut().find(|i| i.profile)) else { panic!("no item") };
+        f(i);
+        assert!(bad.validate().is_err(), "{why}");
+    }
+    let mut cut = c.clone();
+    let Some(i) = cut.kits.iter_mut().find(|k| k.code == "K-TT").and_then(|k| k.items.iter_mut().find(|i| !i.profile && i.cut.is_some())) else {
+        panic!("no gasket")
+    };
+    i.width = 2.0;
+    assert!(cut.validate().is_err(), "a gasket's run and factors");
+    let mut gone = c.clone();
+    let Some(s) = gone.series.first_mut() else { panic!("no series") };
+    s.profiles.retain(|p| p.code != "D70-350");
+    let err = gone.validate().map_err(|e| e.to_string());
+    assert!(matches!(&err, Err(m) if m.contains("no series has profile D70-350")), "the series no longer has it: {err:?}");
 }

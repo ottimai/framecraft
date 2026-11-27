@@ -1,0 +1,14 @@
+[package]
+name = "framecraft-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft's self-update: the latest release of its GitHub repository, its executable downloaded with the system curl, checked against its SHA-256 and swapped in"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+sha2 = { version = "0.11", default-features = false }

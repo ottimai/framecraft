@@ -137,6 +137,34 @@ pub const MAX_EXPENSES: usize = 100;
 /// The highest sales commission a job takes (%).
 pub const MAX_COMMISSION_PCT: f64 = 90.0;
 
+/// The most kit choice groups one position picks for, and the most accessories one pick names.
+pub const MAX_KIT_PICKS: usize = 1_000;
+
+/// A kit choice group's alternatives a position takes instead of the ones the kit picks by default
+/// (the incumbent's optional kits and fittings, asked when a style goes into a job).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitPick {
+    /// The kit's code.
+    pub kit: String,
+    /// The group's name in the kit.
+    pub group: String,
+    /// The accessories taken, by code; none takes none of the group.
+    #[serde(default)]
+    pub items: Vec<String>,
+}
+
+/// A kit a position takes instead of the one its series' rule names, from the rule's kit group
+/// (the incumbent's kit groups, asked when a style goes into a job).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitSwap {
+    /// The kit the series' rule names.
+    pub kit: String,
+    /// The alternative taken instead.
+    pub with: String,
+}
+
 /// Percentages and rates that turn material and labour into a price.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -228,6 +256,23 @@ pub struct Position {
     #[serde(default)]
     pub notes: String,
     pub style: Style,
+    /// The kit choice groups this position picks for itself; the others take their defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<KitPick>,
+    /// The kits this position takes instead of its series' ones; the others take the series'.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swaps: Vec<KitSwap>,
+    /// The optional kits this position adds on, by code, from its series' optional kit groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional_kits: Vec<String>,
+    /// The catalog's hardware set (code) the position's sashes take, each the set's kit for its
+    /// hand; empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hardware: String,
+    /// The height of the sashes' handles (mm; the incumbent's HND). 0: each kit's own, the
+    /// highest its items are made for at the sash's size.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub handle: f64,
 }
 
 /// A quote or an order: who it is for and what they get.
@@ -335,6 +380,11 @@ impl Job {
             times: Times::default(),
             notes: String::new(),
             style: Style::new(new.width, new.height),
+            picks: Vec::new(),
+            swaps: Vec::new(),
+            optional_kits: Vec::new(),
+            hardware: String::new(),
+            handle: 0.0,
         };
         validate_position(&p)?;
         // Only a position that is kept takes an id.
@@ -441,6 +491,10 @@ impl Job {
 }
 
 /// Checks one position's fields and style.
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 pub fn validate_position(p: &Position) -> Result<()> {
     text("position code", &p.code, true)?;
     text("position description", &p.description, false)?;
@@ -456,6 +510,46 @@ pub fn validate_position(p: &Position) -> Result<()> {
         [("cutting", p.times.cutting), ("machining", p.times.machining), ("assembly", p.times.assembly), ("installation", p.times.installation)]
     {
         check_range(&format!("{what} minutes"), v, 0.0, 100_000.0)?;
+    }
+    if p.picks.len() > MAX_KIT_PICKS {
+        return Err(DocError::Invalid(format!("a position picks for at most {MAX_KIT_PICKS} kit choice groups")));
+    }
+    let mut groups = std::collections::HashSet::new();
+    for k in &p.picks {
+        text("picked kit", &k.kit, true)?;
+        text("picked kit group", &k.group, true)?;
+        if !groups.insert((k.kit.as_str(), k.group.as_str())) {
+            return Err(DocError::Invalid(format!("kit {}'s group {} is picked twice", k.kit, k.group)));
+        }
+        if k.items.len() > MAX_KIT_PICKS {
+            return Err(DocError::Invalid(format!("a pick names at most {MAX_KIT_PICKS} accessories")));
+        }
+        for i in &k.items {
+            text("picked accessory", i, true)?;
+        }
+    }
+    if p.swaps.len() > MAX_KIT_PICKS {
+        return Err(DocError::Invalid(format!("a position swaps at most {MAX_KIT_PICKS} kits")));
+    }
+    let mut swapped = std::collections::HashSet::new();
+    for k in &p.swaps {
+        text("swapped kit", &k.kit, true)?;
+        text("kit taken instead", &k.with, true)?;
+        if !swapped.insert(k.kit.as_str()) {
+            return Err(DocError::Invalid(format!("kit {} is swapped twice", k.kit)));
+        }
+    }
+    text("hardware set", &p.hardware, false)?;
+    check_range("handle height", p.handle, 0.0, limits::MAX_LENGTH_MM)?;
+    if p.optional_kits.len() > MAX_KIT_PICKS {
+        return Err(DocError::Invalid(format!("a position adds at most {MAX_KIT_PICKS} optional kits")));
+    }
+    let mut added = std::collections::HashSet::new();
+    for k in &p.optional_kits {
+        text("optional kit", k, true)?;
+        if !added.insert(k.as_str()) {
+            return Err(DocError::Invalid(format!("optional kit {k} is added twice")));
+        }
     }
     p.style.validate()
 }

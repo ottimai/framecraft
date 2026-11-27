@@ -28,6 +28,8 @@ use crate::{FormatError, dxf};
 
 #[path = "fpz_colours.rs"]
 mod colours;
+#[path = "fpz_hardware.rs"]
+mod hardware;
 #[path = "fpz_kits.rs"]
 mod kits;
 #[path = "fpz_setup.rs"]
@@ -40,7 +42,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 10;
+pub const IMPORT_VERSION: u32 = 20;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +122,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     // series folder -> system folder -> drawings
     let mut found: BTreeMap<String, BTreeMap<String, Vec<Entry>>> = BTreeMap::new();
     let mut tables = Tables::default();
+    let mut hardware = hardware::Hardware::default();
     let entries: Vec<(usize, String, bool)> =
         (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
     for (index, path, is_dir) in entries {
@@ -143,6 +146,15 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
             [_] if upper == "ARCHIVE_REQUEST.XML" || upper == "SETUP_MANIFEST.XML" => {
                 let text = read_text(&mut z, index, &path, caps, &mut left)?;
                 read_names(&text, upper == "ARCHIVE_REQUEST.XML", &mut names, &mut brand);
+            }
+            [a, _, f] if a.eq_ignore_ascii_case("accessori") && hardware::maker(&extension(f)).is_some() => {
+                let stem = f.rsplit_once('.').map_or(*f, |(s, _)| s);
+                let maker = hardware::maker(&extension(f)).unwrap_or_default();
+                match read_member(&mut z, index, &path, caps.table, &mut left) {
+                    Ok(b) => hardware.read(stem, maker, &decode(b)),
+                    Err(Budget::Member(why)) => report.skip(why),
+                    Err(Budget::Total(e)) => return Err(e),
+                }
             }
             [a, _, f] if a.eq_ignore_ascii_case("accessori") && Tables::takes(&extension(f)) => {
                 match read_member(&mut z, index, &path, caps.table, &mut left) {
@@ -168,7 +180,19 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     }
     report.series = series.len();
     report.profiles = series.iter().map(|s| s.profiles.len()).sum();
-    let tables::Added { accessories, glass, colours, kits, treatments, counts } = tables.apply(&mut series, &mut report);
+    let tables::Added { accessories, glass, colours, mut kits, treatments, mut counts } = tables.apply(&mut series, &mut report);
+    let taken: BTreeSet<String> = accessories.iter().map(|a| a.code.clone()).chain(kits.iter().map(|k| k.code.clone())).collect();
+    let mut skipped = Vec::new();
+    let added = hardware.build(&accessories, &taken, &mut skipped);
+    for why in skipped {
+        report.skip(why);
+    }
+    let hw = added.counts;
+    (counts.hardware_tables, counts.hardware_sets, counts.hardware_kits, counts.hardware_items) = (hw.tables, hw.sets, hw.kits, hw.items);
+    (counts.hardware_rows_left_out, counts.hardware_multi_sash) = (hw.rows_left_out, hw.multi_sash);
+    kits.extend(added.kits);
+    kits.sort_by(|a, b| a.code.cmp(&b.code));
+    let hardware_sets = added.sets;
     report.tables = counts;
     report.notes.push(format!(
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
@@ -179,13 +203,31 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         counts.roles, counts.defaults, counts.beads
     ));
     report.notes.push(format!(
-        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} rows with other gaskets, profiles, formulas or size conditions left out. Kits named for a series' one-sash casement, tilt-turn or hopper window were attached to it in {} series, once per sash of that kind: matched by name, check them.",
-        counts.kits, counts.kit_rows_left_out, counts.kit_series
+        "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} of their items only on some sizes or counted by distance (on the window's width, height, perimeter, three sides, first sash's width or a formula of its width and height); {} rows with other gaskets, profiles, formulas or conditions left out. Kits for a series' one-sash casement, tilt-turn or hopper window or one-leaf door were attached to it in {} series, once per sash of that kind: matched by name, or in {} of them by the archive's kit–series links, check them.",
+        counts.kits, counts.kit_items_sized, counts.kit_rows_left_out, counts.kit_series, counts.kit_series_linked
+    ));
+    report.notes.push(format!(
+        "From the archive's kit table: {} kit items are profiles cut to length (a drive rod, a track), each piece the window's height, width or a formula of them plus the row's length offset, in the cutting list with square cuts; {} gaskets are cut to the window's size and an offset; {} of those profiles were copied into the series whose kits cut them from the series that has them (most are a range's common profiles). {} kit items are measured on the handle's height (`HND`, `HMAN`), which the archive doesn't give: set it on each window, or they are left out.",
+        counts.kit_profile_items, counts.kit_offset_items, counts.kit_profiles_copied, counts.kit_handle_items
+    ));
+    report.notes.push(format!(
+        "From the archive's kit choice groups: {} groups in the kits with {} alternatives between them, {} picked by default. A window takes the picked ones (of a group of exactly one with none picked, the first that fits its size) unless its item picks others.",
+        counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked
+    ));
+    report.notes.push(format!(
+        "From the archive's kit groups (`.KNF`): {} kit rules given {} alternatives between them, the group's other kits for the same window, which an item can take instead; {} series given {} groups of optional kits that take one or none, or any ({} kits between them, those named after the series or linked to it), which an item can add on; {} groups left out (with no kit a series' rule takes or no other kit for the same window, and no kit of a series).",
+        counts.kit_group_rules, counts.kit_alternatives, counts.optional_series, counts.optional_groups, counts.optional_kits, counts.kit_groups_left_out
     ));
     report.notes.push(format!(
         "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them.",
         counts.priced_finishes, counts.unpriced_finishes, counts.treatments, counts.grouped_colours
     ));
+    if counts.hardware_tables > 0 {
+        report.notes.push(format!(
+            "From the hardware makers' selection tables (`.gu`, `.roto`): {} tables gave {} hardware sets for one-sash casement, tilt-turn and hopper windows, with {} kits (one per hand where the table tells them apart) of {} fittings, each on the sash's height, width and handle height its row gives; {} rows left out (not an accessory of the archive by the piece, or sizes that don't parse) and {} types for two sashes or more. An item takes a set by hand: the tables name no series.",
+            counts.hardware_tables, counts.hardware_sets, counts.hardware_kits, counts.hardware_items, counts.hardware_rows_left_out, counts.hardware_multi_sash
+        ));
+    }
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
     );
@@ -196,7 +238,19 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     if id.is_empty() {
         id = "imported".into();
     }
-    let catalog = Catalog { id, name: title, maker: brand, series, glass, colours, accessories, kits, treatments, ..Catalog::default() };
+    let catalog = Catalog {
+        id,
+        name: title,
+        maker: brand,
+        series,
+        glass,
+        colours,
+        accessories,
+        kits,
+        treatments,
+        hardware: hardware_sets,
+        ..Catalog::default()
+    };
     catalog.validate()?;
     Ok(Import { catalog, report })
 }
@@ -261,6 +315,7 @@ fn read_series(
         profiles,
         beads: Vec::new(),
         kits: Vec::new(),
+        optional_kits: Vec::new(),
         sash_min: [0.0, 0.0],
         sash_max: [limits::MAX_LENGTH_MM, limits::MAX_LENGTH_MM],
     }))

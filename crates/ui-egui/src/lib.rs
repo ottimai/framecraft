@@ -18,6 +18,7 @@ pub mod shortcuts;
 pub mod tables;
 pub mod theme;
 pub mod tree;
+pub mod updates;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -148,6 +149,10 @@ pub struct FrameApp {
     pub form: Option<forms::Form>,
     /// The Database window (catalog tables).
     pub database: database::DatabaseWindow,
+    /// How this build updates itself (the desktop app's, or [`updates::NoUpdater`]).
+    pub updater: Arc<dyn updates::Updater>,
+    /// The update window.
+    pub updates: updates::UpdateWindow,
     canvas: canvas::Cache,
     tables: tables::Cache,
     /// Control-channel requests waiting for the next frame.
@@ -180,6 +185,8 @@ impl FrameApp {
             ui: UiState::default(),
             form: None,
             database: database::DatabaseWindow::default(),
+            updater: Arc::new(updates::NoUpdater),
+            updates: updates::UpdateWindow::default(),
             canvas: canvas::Cache::default(),
             tables: tables::Cache::default(),
             control_queue: VecDeque::new(),
@@ -239,6 +246,11 @@ impl FrameApp {
         }
         if find_command(id).is_none() {
             return Err(format!("{id}: not implemented yet"));
+        }
+        if id == "app.checkForUpdates" {
+            let updater = Arc::clone(&self.updater);
+            self.updates.check(&updater);
+            return Ok(json!({"window": "updates", "phase": self.updates.phase.name()}));
         }
         if self.database.open_on(id) {
             return Ok(json!({"window": "database", "table": self.database.table}));
@@ -326,6 +338,7 @@ impl FrameApp {
         egui::CentralPanel::default().show(ui, |ui| canvas::show(self, ui));
         database::show(self, &ctx);
         forms::show(self, &ctx);
+        updates::show(self, &ctx);
         self.quit_dialog(&ctx);
         control::drain(self, &ctx);
         if self.quit {
@@ -384,6 +397,10 @@ impl FrameApp {
             });
         if !open {
             self.ui.confirm_quit = false;
+        }
+        if !self.ui.confirm_quit && !self.quit {
+            // A Restart now that met unsaved changes and was cancelled: no restart later.
+            self.updater.relaunch(false);
         }
     }
 

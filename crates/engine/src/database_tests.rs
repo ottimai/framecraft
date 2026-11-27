@@ -41,7 +41,7 @@ fn every_menu_table_opens_with_its_columns() {
     let rgb = c["columns"].as_array().unwrap().iter().position(|k| k == "rgb").unwrap();
     assert!(c["rows"].as_array().unwrap().iter().any(|r| r[rgb] == "244, 244, 236"), "a colour's red, green and blue, not a size range");
     let k = ex(&mut s, "database.kits", json!({}));
-    assert_eq!(k["rows"][0][2], 2, "a kit's items: how many");
+    assert_eq!(k["rows"][0][2], 6, "a kit's items: how many");
 }
 
 #[test]

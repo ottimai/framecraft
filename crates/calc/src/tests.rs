@@ -455,7 +455,7 @@ fn a_kit_length_item_follows_the_window() {
     rule.accessory = "K-TT".into();
     rule.qty = framecraft_catalog::Qty::Each { n: 1.0 };
     let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
-    kit.items.push(framecraft_catalog::KitItem { accessory: "A-GSW".into(), qty: 2.0, width: 1.0, height: 1.5 });
+    kit.items.push(framecraft_catalog::KitItem::length("A-GSW", 2.0, 1.0, 1.5));
     c.validate().unwrap();
     let base = bom(two_light_job(1).positions.front().unwrap(), &cat()).unwrap();
     let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
@@ -474,6 +474,186 @@ fn a_kit_length_item_follows_the_window() {
         bad.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.last_mut().unwrap().height = v;
         assert!(bad.validate().is_err(), "{v}");
     }
+}
+
+#[test]
+fn a_kit_item_on_the_window_size_counts_only_on_its_sizes() {
+    use framecraft_catalog::{Accessory, KitDim, KitEvery, KitItem, KitRange, Qty, Unit};
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = Qty::Each { n: 1.0 };
+    for code in ["X-TALL", "X-LOW", "X-NARROW", "X-WIDE", "X-EVERY"] {
+        c.accessories.push(Accessory { code: code.into(), description: String::new(), unit: Unit::Piece, price: 1.0 });
+    }
+    let on = |code: &str, of: KitDim, min: f64, max: f64| KitItem { when: vec![KitRange { of, min, max }], ..KitItem::each(code, 1.0) };
+    let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
+    kit.items.extend([
+        on("X-TALL", KitDim::HEIGHT, 1200.1, 2400.0),
+        on("X-LOW", KitDim::HEIGHT, 0.0, 1200.0),
+        // The 1200 mm window has two lights: the sash is about half as wide.
+        on("X-NARROW", KitDim::SASH, 400.0, 700.0),
+        on("X-WIDE", KitDim::SASH, 700.0, 1200.0),
+        KitItem { every: Some(KitEvery { of: KitDim::HEIGHT, mm: 500.0, max: 0.0 }), ..KitItem::each("X-EVERY", 1.0) },
+    ]);
+    c.validate().unwrap();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(
+        ["X-TALL", "X-LOW", "X-NARROW", "X-WIDE", "X-EVERY"].map(|x| acc(&b, x)),
+        // Two whole 500 mm distances along the 1400 mm height.
+        [1.0, 0.0, 1.0, 0.0, 2.0]
+    );
+    // A lower window takes the other item, and the count by distance falls to the quantity.
+    let mut low = two_light_job(1);
+    let id = low.positions.front().unwrap().id;
+    low.update_position(id, |pos| pos.style.resize(1200.0, 900.0)).unwrap();
+    let b = bom(low.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-TALL", "X-LOW", "X-EVERY"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0]);
+}
+
+/// A kit's pieces cut on the sash's size (the incumbent's `O1+AE+AE`, `H+AE+AE`: the opening, or
+/// the first sash's share of it, with the profiles' overlap on both sides): the outer size of the
+/// sash the kit is fitted to.
+#[test]
+fn kit_pieces_on_the_sash_are_cut_to_its_outer_size() {
+    use framecraft_catalog::{KitDim, KitItem, Qty};
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = Qty::Each { n: 1.0 };
+    let on = |sash: f64, sash_height: f64, handle: f64, mm: f64| KitDim { sash, sash_height, handle, mm, ..KitDim::default() };
+    c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.extend([
+        KitItem::pieces("D70-350", 1.0, on(1.0, 0.0, 0.0, -307.0)),
+        KitItem::pieces("D70-350", 2.0, on(0.0, 0.5, 0.0, -58.0)),
+        KitItem::pieces("D70-350", 1.0, on(0.0, 1.0, -1.0, -170.5)),
+    ]);
+    c.validate().unwrap();
+    let mut job = two_light_job(1);
+    job.positions[0].handle = 1000.0;
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut got: Vec<(f64, u64)> = b.cuts.iter().filter(|l| l.profile == "D70-350").map(|l| (l.length, l.qty)).collect();
+    got.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The casement is 526 × 1316 mm (hand_checked_members_and_lights): 526 - 307, 1316 - 1000 -
+    // 170.5 and two of 1316 / 2 - 58, not the window's 1200 × 1400.
+    assert_eq!(got, [(145.5, 1), (219.0, 1), (600.0, 2)]);
+}
+
+#[test]
+fn a_kit_takes_the_picked_items_of_its_choice_groups() {
+    use framecraft_catalog::{Accessory, KitChoice, KitItem, Pick, Qty, Unit};
+    use framecraft_doc::KitPick;
+    let mut c = cat();
+    let rule = c.series[0].kits.iter_mut().find(|k| k.accessory == "A-HNG").unwrap();
+    rule.accessory = "K-TT".into();
+    rule.qty = Qty::Each { n: 1.0 };
+    for code in ["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"] {
+        c.accessories.push(Accessory { code: code.into(), description: String::new(), unit: Unit::Piece, price: 1.0 });
+    }
+    let alt = |code: &str, group: &str, pick: Pick, default: bool| KitItem {
+        choice: Some(KitChoice { group: group.into(), pick, default, option: String::new() }),
+        ..KitItem::each(code, 1.0)
+    };
+    // The demo kit's own groups are left out, so these are the kit's only ones.
+    let kit = c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap();
+    kit.items.retain(|i| i.choice.is_none());
+    kit.items.extend([
+        alt("X-SILVER", "Handle", Pick::One, false),
+        alt("X-BRONZE", "Handle", Pick::One, true),
+        alt("X-CLEAT", "Corner", Pick::One, false),
+        alt("X-WELD", "Corner", Pick::One, false),
+        alt("X-STOP", "Stop", Pick::UpToOne, false),
+    ]);
+    c.validate().unwrap();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let b = bom(two_light_job(1).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0, 0.0, 0.0]);
+    // An alternative left out is not a line at all.
+    assert!(!b.accessories.iter().any(|a| a.code == "X-SILVER"));
+    // The window lists the kit's groups once, with what it takes.
+    assert_eq!(b.choices.len(), 1);
+    let groups = &b.choices[0].groups;
+    let names: Vec<(&str, Pick, bool)> = groups.iter().map(|g| (g.group.as_str(), g.pick, g.picked)).collect();
+    assert_eq!(names, [("Handle", Pick::One, false), ("Corner", Pick::One, false), ("Stop", Pick::UpToOne, false)]);
+    let items = |g: usize| groups[g].items.iter().map(|i| (i.accessory.as_str(), i.default, i.taken)).collect::<Vec<_>>();
+    assert_eq!(items(0), [("X-SILVER", false, false), ("X-BRONZE", true, true)]);
+    assert_eq!(items(1), [("X-CLEAT", false, true), ("X-WELD", false, false)]);
+
+    // The position picks the silver handle, the welded corner and the stop.
+    let mut job = two_light_job(1);
+    let pick =
+        |group: &str, items: &[&str]| KitPick { kit: "K-TT".into(), group: group.into(), items: items.iter().map(|i| i.to_string()).collect() };
+    job.positions[0].picks = vec![pick("Handle", &["X-SILVER"]), pick("Corner", &["X-WELD"]), pick("Stop", &["X-STOP"])];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [1.0, 0.0, 0.0, 1.0, 1.0]);
+    assert!(b.choices[0].groups.iter().all(|g| g.picked));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    // A pick the kit no longer allows is left out, said once, and its group takes the defaults.
+    job.positions[0].picks = vec![pick("Handle", &["X-GOLD"]), pick("Stop", &[])];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(["X-SILVER", "X-BRONZE", "X-CLEAT", "X-WELD", "X-STOP"].map(|x| acc(&b, x)), [0.0, 1.0, 1.0, 0.0, 0.0]);
+    assert_eq!(b.warnings.len(), 1, "{:?}", b.warnings);
+    assert!(b.warnings[0].contains("no alternative `X-GOLD`"), "{:?}", b.warnings);
+    // A pick for a kit the window doesn't use changes nothing.
+    job.positions[0].picks = vec![KitPick { kit: "K-NONE".into(), ..pick("Handle", &["X-SILVER"]) }];
+    assert_eq!(
+        bom(job.positions.front().unwrap(), &c).unwrap().accessories,
+        bom(two_light_job(1).positions.front().unwrap(), &c).unwrap().accessories
+    );
+}
+
+/// A tilt-turn window in Demo 70: the rule's kit K-TT, with K-TTC in its kit group.
+fn tilt_turn_job() -> Job {
+    let mut job = Job::new("J", "demo");
+    let id = job.add_position(window(900.0, 1300.0, 2)).unwrap();
+    job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })).unwrap();
+    job
+}
+
+#[test]
+fn a_kit_group_swaps_the_rules_kit_for_the_picked_one() {
+    use framecraft_doc::{KitPick, KitSwap};
+    let c = cat();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let groups = |b: &crate::Bom| {
+        b.kit_groups
+            .iter()
+            .map(|g| {
+                (g.kit.clone(), g.group.clone(), g.picked, g.items.iter().map(|i| (i.accessory.clone(), i.default, i.taken)).collect::<Vec<_>>())
+            })
+            .collect::<Vec<_>>()
+    };
+    let item = |code: &str, default: bool, taken: bool| (code.to_string(), default, taken);
+    // By default the window takes the rule's kit, and lists the group with it taken.
+    let b = bom(tilt_turn_job().positions.front().unwrap(), &c).unwrap();
+    assert_eq!([acc(&b, "A-TTG"), acc(&b, "A-TTC"), acc(&b, "A-HDL")], [2.0, 0.0, 2.0]);
+    assert_eq!(groups(&b), [("K-TT".into(), "Hinges".into(), false, vec![item("K-TT", true, true), item("K-TTC", false, false)])]);
+    assert_eq!(b.kit_groups[0].items[1].description, "Tilt-turn hardware set, concealed hinges");
+    assert_eq!(b.choices.iter().map(|k| k.kit.as_str()).collect::<Vec<_>>(), ["K-TT"]);
+
+    // Swapped: the other kit's items, its choice groups, and the item's picks for them.
+    let mut job = tilt_turn_job();
+    job.positions[0].swaps = vec![KitSwap { kit: "K-TT".into(), with: "K-TTC".into() }];
+    job.positions[0].picks = vec![KitPick { kit: "K-TTC".into(), group: "Handle".into(), items: vec!["A-HDB".into()] }];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!([acc(&b, "A-TTG"), acc(&b, "A-TTC"), acc(&b, "A-HDL"), acc(&b, "A-HDB")], [0.0, 2.0, 0.0, 2.0]);
+    assert_eq!(groups(&b), [("K-TT".into(), "Hinges".into(), true, vec![item("K-TT", true, false), item("K-TTC", false, true)])]);
+    assert_eq!(b.choices.iter().map(|k| k.kit.as_str()).collect::<Vec<_>>(), ["K-TTC"]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+
+    // A swap the rule no longer allows is left out, said once, and the rule's kit is taken.
+    let mut stale = c.clone();
+    stale.series[0].kits.iter_mut().find(|k| k.accessory == "K-TT").unwrap().alternatives = None;
+    let b = bom(job.positions.front().unwrap(), &stale).unwrap();
+    assert_eq!([acc(&b, "A-TTG"), acc(&b, "A-TTC")], [2.0, 0.0]);
+    assert!(b.kit_groups.is_empty());
+    assert_eq!(b.warnings, ["kit K-TT cannot be swapped for K-TTC: the series' kit is taken"]);
+    // A swap for a kit the window doesn't use changes nothing, and a casement has no kit group.
+    job.positions[0].swaps = vec![KitSwap { kit: "K-NONE".into(), with: "K-TTC".into() }];
+    job.positions[0].picks.clear();
+    assert_eq!(bom(job.positions.front().unwrap(), &c).unwrap(), bom(tilt_turn_job().positions.front().unwrap(), &c).unwrap());
+    assert!(bom(two_light_job(1).positions.front().unwrap(), &c).unwrap().kit_groups.is_empty());
 }
 
 #[test]
@@ -580,4 +760,269 @@ fn a_door_threshold_follows_the_style() {
     let mut job = door_job();
     job.positions.front_mut().unwrap().style.height = 70.0;
     assert!(bom(job.positions.front().unwrap(), &cat()).is_err());
+}
+
+/// The series' optional kits: none unless the item adds them, each once per window and measured
+/// on the frame; a group that takes one or none keeps the first, and a kit the series doesn't
+/// offer is left out, each said once.
+#[test]
+fn an_item_adds_the_optional_kits_it_picks() {
+    use framecraft_catalog::Pick;
+    let c = cat();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let groups = |b: &crate::Bom| {
+        b.optional_kits
+            .iter()
+            .map(|g| (g.group.clone(), g.pick, g.items.iter().map(|i| (i.accessory.clone(), i.taken)).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+    };
+    let item = |code: &str, taken: bool| (code.to_string(), taken);
+    let added = ["A-RCP", "A-RCG", "A-DRP", "A-DRE", "A-VNT"];
+    // By default none is taken, and the window lists the series' groups.
+    let base = calc_job(&two_light_job(2), &c).unwrap();
+    let b = &base.positions[0].bom;
+    assert_eq!(added.map(|a| acc(b, a)), [0.0; 5]);
+    assert_eq!(
+        groups(b),
+        [
+            ("Security".into(), Pick::UpToOne, vec![item("K-RC1", false), item("K-RC2", false)]),
+            ("Add-ons".into(), Pick::Any, vec![item("K-DRP", false), item("A-VNT", false)])
+        ]
+    );
+    assert_eq!(b.optional_kits[0].items[1].description, "Anti-burglary set RC2");
+    assert_eq!(b.optional_kits[1].items[1].description, "Ventilation stay");
+
+    // Two windows with RC2, the drip rail (along the frame's 1200 mm) and a bare accessory.
+    let mut job = two_light_job(2);
+    job.positions[0].optional_kits = vec!["K-RC2".into(), "K-DRP".into(), "A-VNT".into()];
+    let calc = calc_job(&job, &c).unwrap();
+    let b = &calc.positions[0].bom;
+    assert_eq!(added.map(|a| acc(b, a)), [8.0, 2.0, 2.4, 4.0, 2.0]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_eq!(groups(b)[0].2, [item("K-RC1", false), item("K-RC2", true)]);
+    let price = |code: &str| c.accessory(code).unwrap().price;
+    let (was, now) = (&base.positions[0].costs, &calc.positions[0].costs);
+    assert_close(now.fittings - was.fittings, 8.0 * price("A-RCP") + 2.0 * price("A-RCG") + 4.0 * price("A-DRE") + 2.0 * price("A-VNT"));
+    assert!(close(now.gaskets - was.gaskets, 2.4 * price("A-DRP"), 1e-9), "{} {}", now.gaskets, was.gaskets);
+    assert!(calc.positions[0].unit_price > base.positions[0].unit_price);
+
+    // Both security sets: the group keeps the first. A kit the series doesn't offer: left out.
+    job.positions[0].optional_kits = vec!["K-RC2".into(), "K-RC1".into(), "K-TT".into()];
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added.map(|a| acc(&b, a)), [4.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(groups(&b)[0].2, [item("K-RC1", true), item("K-RC2", false)]);
+    assert_eq!(
+        b.warnings,
+        ["optional kit K-TT is not one series D70 offers: it is left out", "optional kit group Security takes one kit or none: K-RC2 is left out"]
+    );
+    // A series without optional kits lists none, and takes none of the item's.
+    let mut bare = c.clone();
+    bare.series[0].optional_kits.clear();
+    let b = bom(job.positions.front().unwrap(), &bare).unwrap();
+    assert!(b.optional_kits.is_empty());
+    assert_eq!(added.map(|a| acc(&b, a)), [0.0; 5]);
+}
+
+/// A hardware set taken by hand: each sash it fits takes its kit for the sash's hand, sized on the
+/// sash and on the handle's height (the kit's own when the item gives none); a named option is
+/// one alternative of its items; a set that fits nothing, or has nothing for the sizes, says so.
+#[test]
+fn an_item_takes_a_hardware_set_for_each_sash_it_fits() {
+    use framecraft_catalog::{KitChoice, KitItem, Pick};
+    use framecraft_doc::KitPick;
+    let c = cat();
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let job_of = |opening: Opening, hardware: &str, handle: f64| {
+        let mut job = Job::new("J", "demo");
+        let id = job.add_position(window(1000.0, 1400.0, 2)).unwrap();
+        job.update_position(id, |pos| {
+            pos.hardware = hardware.into();
+            pos.handle = handle;
+            pos.style.set_opening(&CellPath::root(), opening)
+        })
+        .unwrap();
+        job
+    };
+    let left = Opening::TiltTurn { hinge: Hand::Left };
+    let codes = ["A-TTL", "A-TTR", "A-RCP", "A-VNT"];
+    let base = bom(job_of(left, "", 0.0).positions.front().unwrap(), &c).unwrap();
+    let added = |b: &crate::Bom| codes.map(|a| acc(b, a) - acc(&base, a));
+    assert!(base.choices.iter().all(|k| k.kit != "K-HWL"));
+
+    // The left hand's kit, two windows: the stays for the sash's height at the handle height the
+    // kit is made for (500 mm on a sash over 1100 mm).
+    let job = job_of(left, "HW-TT", 0.0);
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added(&b), [2.0, 0.0, 6.0, 0.0]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let kit = b.choices.iter().find(|k| k.kit == "K-HWL").unwrap();
+    assert_eq!(kit.groups[0].group, "Ventilation");
+    assert_eq!(kit.groups[0].items.iter().map(|i| (i.accessory.as_str(), i.taken)).collect::<Vec<_>>(), [("A-VNT", false)]);
+    let calc = calc_job(&job, &c).unwrap();
+    let was = calc_job(&job_of(left, "", 0.0), &c).unwrap();
+    let price = |code: &str| c.accessory(code).unwrap().price;
+    assert_close(calc.positions[0].costs.fittings - was.positions[0].costs.fittings, 2.0 * price("A-TTL") + 6.0 * price("A-RCP"));
+
+    // Its option, picked; the right hand; a handle height given.
+    let mut picked = job.clone();
+    picked.positions[0].picks = vec![KitPick { kit: "K-HWL".into(), group: "Ventilation".into(), items: vec!["A-VNT".into()] }];
+    assert_eq!(added(&bom(picked.positions.front().unwrap(), &c).unwrap()), [2.0, 0.0, 6.0, 2.0]);
+    let b = bom(job_of(Opening::TiltTurn { hinge: Hand::Right }, "HW-TT", 500.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added(&b), [0.0, 2.0, 6.0, 0.0]);
+    let b = bom(job_of(left, "HW-TT", 400.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(added(&b), [2.0, 0.0, 0.0, 0.0], "the stays for a 400 mm handle are for a lower sash");
+    assert_eq!(b.warnings.len(), 1, "{:?}", b.warnings);
+    assert!(b.warnings[0].starts_with("kit K-HWL has nothing for a handle at 400 mm on a "), "{:?}", b.warnings);
+
+    // A sash it doesn't fit, a set the catalog doesn't have.
+    let b = bom(job_of(Opening::Casement { hinge: Hand::Left, outward: false }, "HW-TT", 0.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(b.warnings, ["hardware set HW-TT fits none of the item's sashes"]);
+    let b = bom(job_of(left, "HW-NONE", 0.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(b.warnings, ["hardware set HW-NONE is not in the catalog: the item takes none"]);
+    assert_eq!(added(&b), [0.0; 4]);
+
+    // A kit made only for some sizes: outside them, nothing, said once for the set.
+    let mut sized = c.clone();
+    let k = sized.kits.iter_mut().find(|k| k.code == "K-HWL").unwrap();
+    k.items.retain(|i| i.accessory == "A-RCP");
+    let b = bom(job_of(left, "HW-TT", 450.0).positions.front().unwrap(), &sized).unwrap();
+    assert_eq!(added(&b), [0.0; 4]);
+    assert!(b.warnings.iter().any(|w| w.starts_with("hardware set HW-TT has nothing for a ") && w.ends_with(" mm sash")), "{:?}", b.warnings);
+
+    // Named options: the standard one by default, all its items; the other picked by its name.
+    let mut options = c.clone();
+    let k = options.kits.iter_mut().find(|k| k.code == "K-HWL").unwrap();
+    let opt = |code: &str, option: &str, default: bool| KitItem {
+        choice: Some(KitChoice { group: "Strikers".into(), pick: Pick::UpToOne, default, option: option.into() }),
+        ..KitItem::each(code, 1.0)
+    };
+    k.items.extend([opt("A-DRE", "Strikers standard", true), opt("A-RCG", "Strikers RC2", false), opt("A-RCG", "Strikers RC2", false)]);
+    options.validate().unwrap();
+    let strikers = |b: &crate::Bom| ["A-DRE", "A-RCG"].map(|a| acc(b, a) - acc(&base, a));
+    let job = job_of(left, "HW-TT", 0.0);
+    let b = bom(job.positions.front().unwrap(), &options).unwrap();
+    assert_eq!(strikers(&b), [2.0, 0.0]);
+    let group = b.choices.iter().find(|k| k.kit == "K-HWL").unwrap().groups.iter().find(|g| g.group == "Strikers").unwrap();
+    let items: Vec<(&str, bool, bool)> = group.items.iter().map(|i| (i.accessory.as_str(), i.default, i.taken)).collect();
+    assert_eq!(items, [("Strikers standard", true, true), ("Strikers RC2", false, false)]);
+    assert_eq!(group.items[1].description, options.accessory("A-RCG").unwrap().description, "an option reads as its fittings");
+    let mut picked = job.clone();
+    picked.positions[0].picks = vec![KitPick { kit: "K-HWL".into(), group: "Strikers".into(), items: vec!["Strikers RC2".into()] }];
+    assert_eq!(strikers(&bom(picked.positions.front().unwrap(), &options).unwrap()), [0.0, 4.0]);
+}
+
+/// A kit's profile cut to length: so many pieces a window, each as long as its size, square cut
+/// in the cutting list after the members and in the profile use, weight and price; a gasket cut
+/// to runs of the window's perimeter less an offset; a profile the series lacks and a piece no bar
+/// can be are warned about once and left out.
+#[test]
+fn a_kits_profile_pieces_are_cut_weighed_and_priced() {
+    use framecraft_catalog::{KitDim, KitItem};
+    let acc = |b: &crate::Bom, code: &str| b.accessories.iter().find(|a| a.code == code).map_or(0.0, |a| a.qty);
+    let job = {
+        let mut job = Job::new("J", "demo");
+        let id = job.add_position(window(1000.0, 1400.0, 3)).unwrap();
+        job.update_position(id, |pos| pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })).unwrap();
+        job.pricing.profile_basis = ProfileBasis::Pieces;
+        job
+    };
+    let with = |items: Vec<KitItem>| {
+        let mut c = cat();
+        c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.extend(items);
+        c
+    };
+    let rod = |profile: &str, mm: f64| KitItem::pieces(profile, 2.0, KitDim { height: 1.0, mm, ..KitDim::default() });
+    let run = KitItem { cut: Some(KitDim { width: 2.0, height: 2.0, mm: -40.0, ..KitDim::default() }), ..KitItem::each("A-GSW", 1.0) };
+    let c = with(vec![rod("D70-350", -57.0), run]);
+    c.validate().unwrap();
+    let base = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    let b = bom(job.positions.front().unwrap(), &c).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+
+    // Two pieces of H - 57 a window, three windows; square cut, after the members.
+    let line = b.cuts.last().unwrap();
+    assert_eq!((line.role, line.profile.as_str(), line.length, line.angles, line.qty), (Role::Other, "D70-350", 1343.0, [90.0, 90.0], 6));
+    assert_eq!(b.cuts.len(), base.cuts.len() + 1);
+    let used = b.profiles.iter().find(|u| u.profile == "D70-350").unwrap();
+    assert_close(used.metres, 6.0 * 1.343);
+    assert_close(used.kg, 6.0 * 1.343 * 1.70);
+    assert_close(b.weight - base.weight, used.kg);
+    // The gasket: a run of 2L + 2H - 40 a window.
+    assert_close(acc(&b, "A-GSW") - acc(&base, "A-GSW"), 3.0 * 4.76);
+
+    let calc = calc_job(&job, &c).unwrap();
+    let cost = calc.positions[0].profile_costs.iter().find(|p| p.profile == "D70-350").unwrap();
+    let p = c.series[0].profile("D70-350").unwrap();
+    assert_close(cost.metres, 6.0 * 1.343);
+    assert_close(cost.raw, used.kg * c.series[0].price_kg + used.metres * p.price_m);
+    assert!(cost.raw > 0.0);
+
+    // A profile the series lacks, twice; a piece longer than any bar.
+    let b = bom(job.positions.front().unwrap(), &with(vec![rod("X-ROD", -57.0), rod("X-ROD", 0.0), rod("D70-350", 60_000.0)])).unwrap();
+    assert_eq!(
+        b.warnings,
+        ["kit profile X-ROD is not in series D70: its pieces are left out", "a 61400.0 mm piece of kit profile D70-350 is left out"]
+    );
+    assert_eq!(b.cuts, base.cuts);
+    // A piece of no length is no piece, and says nothing.
+    let b = bom(job.positions.front().unwrap(), &with(vec![rod("D70-350", -1400.0)])).unwrap();
+    assert!(b.warnings.is_empty() && b.cuts == base.cuts, "{:?}", b.warnings);
+}
+
+/// A kit's pieces cut on the handle's height (the incumbent's HND or HMAN, asked for when a
+/// window goes into a job): measured on the position's handle height, else on the kit's own,
+/// else left out with one warning that names those the window's other sizes would take.
+#[test]
+fn kit_pieces_on_the_handle_height_take_the_positions_or_the_kits_or_are_left_out() {
+    use framecraft_catalog::{KitDim, KitItem, KitRange};
+    let job_at = |handle: f64| {
+        let mut job = Job::new("J", "demo");
+        let id = job.add_position(window(1000.0, 1400.0, 3)).unwrap();
+        job.update_position(id, |pos| {
+            pos.handle = handle;
+            pos.style.set_opening(&CellPath::root(), Opening::TiltTurn { hinge: Hand::Left })
+        })
+        .unwrap();
+        job
+    };
+    let with = |items: Vec<KitItem>| {
+        let mut c = cat();
+        c.kits.iter_mut().find(|k| k.code == "K-TT").unwrap().items.extend(items);
+        c.validate().unwrap();
+        c
+    };
+    // The rod above the handle (H - HMAN - 215) and the one below it (HMAN - 123); one only on
+    // windows 2 to 3 m wide.
+    let above = KitItem::pieces("D70-350", 1.0, KitDim { height: 1.0, handle: -1.0, mm: -215.0, ..KitDim::default() });
+    let below = KitItem::pieces("D70-350", 1.0, KitDim { handle: 1.0, mm: -123.0, ..KitDim::default() });
+    let wide = KitItem {
+        when: vec![KitRange { of: KitDim::WIDTH, min: 2000.0, max: 3000.0 }],
+        ..KitItem::pieces("D70-300", 1.0, KitDim { handle: 1.0, ..KitDim::default() })
+    };
+    let c = with(vec![above.clone(), below.clone(), wide]);
+    let pieces = |b: &crate::Bom| -> Vec<(String, f64, u64)> {
+        b.cuts.iter().filter(|l| l.role == Role::Other).map(|l| (l.profile.clone(), l.length, l.qty)).collect()
+    };
+    let base = bom(job_at(0.0).positions.front().unwrap(), &cat()).unwrap();
+
+    // The position's handle at 1000 mm: 1400 - 1000 - 215 and 1000 - 123, three windows.
+    let b = bom(job_at(1000.0).positions.front().unwrap(), &c).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut got = pieces(&b);
+    got.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(got, [("D70-350".to_string(), 185.0, 3), ("D70-350".to_string(), 877.0, 3)]);
+
+    // None given: left out, said once, naming only what the window's width would take.
+    let b = bom(job_at(0.0).positions.front().unwrap(), &c).unwrap();
+    assert_eq!(b.warnings, ["kit K-TT measures D70-350 on the handle's height, and the position gives none: left out"]);
+    assert_eq!(b.cuts, base.cuts);
+    assert!(pieces(&b).is_empty());
+
+    // The kit's own: an item made for handles from 600 mm.
+    let own = KitItem { when: vec![KitRange { of: KitDim::HANDLE, min: 600.0, max: 1000.0 }], ..KitItem::each("A-RCP", 1.0) };
+    let b = bom(job_at(0.0).positions.front().unwrap(), &with(vec![above, below, own])).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut got = pieces(&b);
+    got.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(got, [("D70-350".to_string(), 477.0, 3), ("D70-350".to_string(), 585.0, 3)]);
 }

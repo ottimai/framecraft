@@ -14,8 +14,8 @@ mod demo;
 mod tables;
 pub use demo::{DEMO70_TOML, demo70};
 pub use tables::{
-    CeCertificate, EstimateConfig, Expense, ExpenseBasis, GlassThermal, Kit, KitItem, LabourRate, MAX_PRICE_LIST_SIZES, Panel, Phase, PriceList,
-    ProfileThermal, Treatment,
+    CeCertificate, Chosen, EstimateConfig, Expense, ExpenseBasis, GlassThermal, HardwareSet, Kit, KitChoice, KitDim, KitEvery, KitGroup, KitItem,
+    KitRange, KitSizes, LabourRate, MAX_KIT_CONDITIONS, MAX_KIT_SIZE, MAX_PRICE_LIST_SIZES, Panel, Phase, Pick, PriceList, ProfileThermal, Treatment,
 };
 
 /// Why a catalog cannot be used.
@@ -335,6 +335,47 @@ pub struct KitRule {
     /// An accessory's code, or a [`Kit`]'s: then every item of the kit, `qty` times.
     pub accessory: String,
     pub qty: Qty,
+    /// What a window may take instead of `accessory` (the incumbent's kit groups).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternatives: Option<KitAlternatives>,
+}
+
+/// The most alternatives one kit rule lists.
+pub const MAX_KIT_ALTERNATIVES: usize = 100;
+
+/// A kit group of a [`KitRule`]: other kits (or accessories) a window may take instead of the
+/// rule's own, exactly one of them. The rule's own is taken unless the item picks another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitAlternatives {
+    /// The group's name, as the choice is offered.
+    pub group: String,
+    /// The alternatives' codes, in the order they are offered; the rule's own is not one of them.
+    pub kits: Vec<String>,
+}
+
+/// The most optional kit groups one series offers.
+pub const MAX_OPTIONAL_GROUPS: usize = 100;
+
+/// A group of optional kits a series offers (the incumbent's optional kits, asked when a style
+/// goes into a job): kits (or accessories) a window may add on, one or none of them or any. None
+/// is taken unless the item picks it; a picked one counts once per window, measured on the frame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalKits {
+    /// The group's name, as the choice is offered.
+    pub group: String,
+    /// How many a window may take: [`Pick::UpToOne`] or [`Pick::Any`].
+    pub pick: Pick,
+    /// The kits' codes, in the order they are offered.
+    pub kits: Vec<String>,
+}
+
+impl KitRule {
+    /// Whether an item of this rule may take `code`: the rule's own, or one of its alternatives.
+    pub fn allows(&self, code: &str) -> bool {
+        code == self.accessory || self.alternatives.as_ref().is_some_and(|a| a.kits.iter().any(|k| k == code))
+    }
 }
 
 /// The profiles, colour and glass a series uses by default. Any may be empty (a series imported
@@ -392,6 +433,9 @@ pub struct Series {
     pub beads: Vec<BeadRule>,
     #[serde(default)]
     pub kits: Vec<KitRule>,
+    /// The groups of optional kits a window of the series may add on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional_kits: Vec<OptionalKits>,
     /// The smallest and largest sash (outer width × height, mm) the hardware allows.
     #[serde(default)]
     pub sash_min: [f64; 2],
@@ -428,6 +472,9 @@ pub struct Catalog {
     pub treatments: Vec<Treatment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kits: Vec<Kit>,
+    /// The hardware makers' sets a job item can take, each a kit per hand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hardware: Vec<HardwareSet>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labour: Vec<LabourRate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -458,6 +505,7 @@ impl Default for Catalog {
             panels: Vec::new(),
             treatments: Vec::new(),
             kits: Vec::new(),
+            hardware: Vec::new(),
             labour: Vec::new(),
             expenses: Vec::new(),
             estimate_configs: Vec::new(),
@@ -569,6 +617,10 @@ impl Catalog {
         self.kits.iter().find(|k| k.code == code).ok_or_else(|| CatalogError::Missing { kind: "kit", code: code.to_string() })
     }
 
+    pub fn hardware_set(&self, code: &str) -> Result<&HardwareSet, CatalogError> {
+        self.hardware.iter().find(|h| h.code == code).ok_or_else(|| CatalogError::Missing { kind: "hardware set", code: code.to_string() })
+    }
+
     pub fn labour_rate(&self, code: &str) -> Result<&LabourRate, CatalogError> {
         self.labour.iter().find(|l| l.code == code).ok_or_else(|| CatalogError::Missing { kind: "labour cost", code: code.to_string() })
     }
@@ -676,6 +728,7 @@ impl Catalog {
         count("panels", self.panels.len())?;
         count("surface treatments", self.treatments.len())?;
         count("kits", self.kits.len())?;
+        count("hardware sets", self.hardware.len())?;
         count("labour costs", self.labour.len())?;
         count("expenses", self.expenses.len())?;
         count("estimate configurations", self.estimate_configs.len())?;
@@ -688,6 +741,7 @@ impl Catalog {
         unique("surface treatment", self.treatments.iter().map(|t| t.code.as_str()))?;
         // A kit rule names accessories and kits alike.
         unique("accessory or kit", self.accessories.iter().map(|a| a.code.as_str()).chain(self.kits.iter().map(|k| k.code.as_str())))?;
+        unique("hardware set", self.hardware.iter().map(|h| h.code.as_str()))?;
         unique("labour cost", self.labour.iter().map(|l| l.code.as_str()))?;
         unique("expense", self.expenses.iter().map(|e| e.code.as_str()))?;
         unique("estimate configuration", self.estimate_configs.iter().map(|e| e.code.as_str()))?;
@@ -708,16 +762,69 @@ impl Catalog {
             text("surface treatment name", &t.name, false)?;
             price(&format!("surface treatment {} price", t.code), t.price_kg)?;
         }
+        // A kit is the catalog's, not one series': its profiles must be some series'.
+        let kit_profiles: std::collections::BTreeSet<&str> = if self.kits.iter().any(|k| k.items.iter().any(|i| i.profile)) {
+            self.series.iter().flat_map(|s| s.profiles.iter().map(|p| p.code.as_str())).collect()
+        } else {
+            Default::default()
+        };
         for k in &self.kits {
             text("kit code", &k.code, true)?;
             text("kit description", &k.description, false)?;
             count("kit items", k.items.len())?;
+            let mut picks: std::collections::BTreeMap<&str, Pick> = std::collections::BTreeMap::new();
             for i in &k.items {
-                self.accessory(&i.accessory)?;
+                if let Some(c) = &i.choice {
+                    text(&format!("kit {} choice group", k.code), &c.group, true)?;
+                    text(&format!("kit {} choice", k.code), &c.option, false)?;
+                    if *picks.entry(&c.group).or_insert(c.pick) != c.pick {
+                        return Err(CatalogError::Invalid(format!("kit {}: choice group {} mixes how many to pick", k.code, c.group)));
+                    }
+                }
+                if i.profile {
+                    if i.cut.is_none() {
+                        return Err(CatalogError::Invalid(format!("kit {}: profile {} has no length to cut", k.code, i.accessory)));
+                    }
+                    if !kit_profiles.contains(i.accessory.as_str()) {
+                        return Err(CatalogError::Invalid(format!("kit {}: no series has profile {}", k.code, i.accessory)));
+                    }
+                } else {
+                    self.accessory(&i.accessory)?;
+                }
+                if let Some(cut) = &i.cut {
+                    if i.width != 0.0 || i.height != 0.0 {
+                        return Err(CatalogError::Invalid(format!("kit {}: {} has a length and width and height factors", k.code, i.accessory)));
+                    }
+                    check_kit_dim(&format!("kit {} length of {}", k.code, i.accessory), cut)?;
+                }
                 check_range(&format!("kit {} quantity", k.code), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
                 check_range(&format!("kit {} width factor", k.code), i.width, 0.0, MAX_KIT_FACTOR)?;
                 check_range(&format!("kit {} height factor", k.code), i.height, 0.0, MAX_KIT_FACTOR)?;
+                if i.when.len() > MAX_KIT_CONDITIONS {
+                    return Err(CatalogError::Invalid(format!("kit {}: {} has more than {MAX_KIT_CONDITIONS} size conditions", k.code, i.accessory)));
+                }
+                let what = |s: &str| format!("kit {} {s} of {}", k.code, i.accessory);
+                for r in &i.when {
+                    check_kit_dim(&what("condition"), &r.of)?;
+                    check_range(&what("condition minimum"), r.min, -MAX_KIT_SIZE, MAX_KIT_SIZE)?;
+                    check_range(&what("condition maximum"), r.max, r.min, MAX_KIT_SIZE)?;
+                }
+                if let Some(e) = &i.every {
+                    check_kit_dim(&what("distance"), &e.of)?;
+                    check_range(&what("distance"), e.mm, 1.0, limits::MAX_LENGTH_MM)?;
+                    check_range(&what("most by distance"), e.max, 0.0, f64::from(limits::MAX_QTY))?;
+                }
             }
+        }
+        for h in &self.hardware {
+            text("hardware set code", &h.code, true)?;
+            text("hardware set description", &h.description, false)?;
+            text("hardware set maker", &h.maker, false)?;
+            if !matches!(h.applies, Applies::Casement | Applies::TiltTurn | Applies::Hung | Applies::Door) {
+                return Err(CatalogError::Invalid(format!("hardware set {} must fit a kind of sash", h.code)));
+            }
+            self.kit(&h.left)?;
+            self.kit(&h.right)?;
         }
         for l in &self.labour {
             text("labour cost code", &l.code, true)?;
@@ -889,6 +996,19 @@ impl Catalog {
             if self.kit(&k.accessory).is_err() {
                 self.accessory(&k.accessory)?;
             }
+            if let Some(a) = &k.alternatives {
+                let what = format!("series {}: kit {}'s group", s.code, k.accessory);
+                text(&what, &a.group, true)?;
+                if a.kits.is_empty() || a.kits.len() > MAX_KIT_ALTERNATIVES {
+                    return Err(CatalogError::Invalid(format!("{what} {} needs 1 to {MAX_KIT_ALTERNATIVES} alternatives", a.group)));
+                }
+                unique(&what, a.kits.iter().map(String::as_str).chain([k.accessory.as_str()]))?;
+                for code in &a.kits {
+                    if self.kit(code).is_err() {
+                        self.accessory(code)?;
+                    }
+                }
+            }
             match &k.qty {
                 Qty::Each { n } => {
                     check_range("kit quantity", *n, 0.0, f64::from(limits::MAX_QTY))?;
@@ -907,6 +1027,26 @@ impl Catalog {
                 }
             }
         }
+        if s.optional_kits.len() > MAX_OPTIONAL_GROUPS {
+            return Err(CatalogError::Invalid(format!("series {} offers at most {MAX_OPTIONAL_GROUPS} optional kit groups", s.code)));
+        }
+        unique(&format!("series {}'s optional kit groups", s.code), s.optional_kits.iter().map(|g| g.group.as_str()))?;
+        for g in &s.optional_kits {
+            let what = format!("series {}: optional kit group", s.code);
+            text(&what, &g.group, true)?;
+            if g.pick == Pick::One {
+                return Err(CatalogError::Invalid(format!("{what} {} picks one or none, or any", g.group)));
+            }
+            if g.kits.is_empty() || g.kits.len() > MAX_KIT_ALTERNATIVES {
+                return Err(CatalogError::Invalid(format!("{what} {} needs 1 to {MAX_KIT_ALTERNATIVES} kits", g.group)));
+            }
+            unique(&what, g.kits.iter().map(String::as_str))?;
+            for code in &g.kits {
+                if self.kit(code).is_err() {
+                    self.accessory(code)?;
+                }
+            }
+        }
         for v in s.sash_min.iter().chain(s.sash_max.iter()) {
             check_mm(&format!("series {} sash size limit", s.code), *v)?;
         }
@@ -921,6 +1061,15 @@ fn text(what: &str, s: &str, required: bool) -> Result<(), CatalogError> {
     if s.len() > limits::MAX_TEXT {
         return Err(CatalogError::Invalid(format!("{what} is longer than {} bytes", limits::MAX_TEXT)));
     }
+    Ok(())
+}
+
+/// A kit size's factors stay small and its constant inside a size.
+fn check_kit_dim(what: &str, d: &KitDim) -> Result<(), CatalogError> {
+    for v in [d.width, d.height, d.sash, d.sash_height, d.handle] {
+        check_range(what, v, -MAX_KIT_FACTOR, MAX_KIT_FACTOR)?;
+    }
+    check_range(what, d.mm, -MAX_KIT_SIZE, MAX_KIT_SIZE)?;
     Ok(())
 }
 

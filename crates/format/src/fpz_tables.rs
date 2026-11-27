@@ -13,7 +13,8 @@
 //!   the same uses on one row: series; code; ; ; use; use; ….
 //! - `.PRT`: the profile list: series; code; description; …; the glazing rebate (mm) in the sixth
 //!   field, which keys the glazing table.
-//! - `.kit`: accessory kits, read by the `kits` module.
+//! - `.kit`, `.kgo` and `.KPS`: accessory kits, their choice groups and the series each kit is
+//!   for, read by the `kits` module.
 //! - `.cls` and `.CCP`: colour groups and profile prices per group, read by the `colours` module
 //!   with the `.pro` rows in other finishes.
 //! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
@@ -92,10 +93,41 @@ pub struct TableCounts {
     /// Series given glazing-bead rules.
     pub beads: usize,
     pub kits: usize,
-    /// Kit rows left out: not accessories by the piece, or with a formula or size condition.
+    /// Kit rows left out: not accessories by the piece, gaskets by the metre or profiles cut to
+    /// length, or on a formula, condition or distance that is not read.
     pub kit_rows_left_out: usize,
-    /// Series given kit rules by their kits' names.
+    /// Kit items that hang on the window's size (a condition or a count by distance).
+    pub kit_items_sized: usize,
+    /// Kit items that are profiles cut to length.
+    pub kit_profile_items: usize,
+    /// Kit items that are gaskets cut to the window's size and a length offset.
+    pub kit_offset_items: usize,
+    /// Kit items cut, counted or taken on the handle's height (`HND`, `HMAN`).
+    pub kit_handle_items: usize,
+    /// Profiles copied into a series from another for the kits it takes.
+    pub kit_profiles_copied: usize,
+    /// Choice groups in the kits, counted once per kit.
+    pub kit_groups: usize,
+    /// Kit items that are one of a choice group's alternatives.
+    pub kit_choice_items: usize,
+    /// Of those, the ones picked by default.
+    pub kit_choice_picked: usize,
+    /// Series given kit rules by their kits' names or the archive's kit–series links.
     pub kit_series: usize,
+    /// Of those, the series given one by a link (`.KPS`) alone.
+    pub kit_series_linked: usize,
+    /// Kit rules given alternatives by the archive's kit groups (`.KNF`).
+    pub kit_group_rules: usize,
+    /// The alternatives, counted once per rule.
+    pub kit_alternatives: usize,
+    /// Series given optional kit groups by the archive's kit groups that pick one or none, or any.
+    pub optional_series: usize,
+    /// Those groups, counted once per series.
+    pub optional_groups: usize,
+    /// Their kits, counted once per series.
+    pub optional_kits: usize,
+    /// Kit groups that gave no rule an alternative and no series optional kits.
+    pub kit_groups_left_out: usize,
     /// Finishes given a price per kg from the profiles priced in them and in the mill finish.
     pub priced_finishes: usize,
     /// Finishes listed with no usable price: no profile priced both ways, or a median below the
@@ -105,6 +137,18 @@ pub struct TableCounts {
     pub treatments: usize,
     /// Colours made with one of them.
     pub grouped_colours: usize,
+    /// Hardware makers' selection tables read (`.gu`, `.roto`).
+    pub hardware_tables: usize,
+    /// Hardware sets made from them, one per one-sash window type.
+    pub hardware_sets: usize,
+    /// Their kits, one per hand where a table tells the hands apart.
+    pub hardware_kits: usize,
+    /// The fittings in those kits.
+    pub hardware_items: usize,
+    /// Selection-table rows left out: not a piece accessory of the archive, or sizes that don't parse.
+    pub hardware_rows_left_out: usize,
+    /// Window types for two sashes or more, left out.
+    pub hardware_multi_sash: usize,
 }
 
 /// What the tables add to a catalog.
@@ -151,7 +195,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "cls" | "ccp")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "kps" | "knf" | "cls" | "ccp")
     }
 
     /// Reads one table file.
@@ -173,6 +217,9 @@ impl Tables {
                 "prt" => self.rebate(field(0), field(1), field(5)),
                 "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
                 "kit" => self.kits.row(&f),
+                "kgo" => self.kits.group(&f),
+                "kps" => self.kits.link(&f),
+                "knf" => self.kits.member(&f),
                 "cls" => self.finishes.class(&f),
                 "ccp" => self.finishes.group_price(&f),
                 _ => true,
@@ -187,6 +234,9 @@ impl Tables {
                     "prt" => "profile list",
                     "pns" => "glazing",
                     "kit" => "kits",
+                    "kgo" => "kit choice groups",
+                    "kps" => "kit series links",
+                    "knf" => "kit groups",
                     "cls" => "colour groups",
                     "ccp" => "colour-group prices",
                     _ => "colours",
@@ -324,7 +374,7 @@ impl Tables {
 
     /// Prices the profiles in `series`, sets the series up, and returns the accessories, glass,
     /// colours and kits, each sorted by code and capped at the catalog's limit.
-    pub(super) fn apply(self, series: &mut [Series], report: &mut ImportReport) -> Added {
+    pub(super) fn apply(mut self, series: &mut [Series], report: &mut ImportReport) -> Added {
         let mut counts = TableCounts::default();
         for s in series.iter_mut() {
             for p in &mut s.profiles {
@@ -371,9 +421,25 @@ impl Tables {
             report.skip(format!("{table}: {n} {} without a usable code, price or thickness", if n == 1 { "row" } else { "rows" }));
         }
         counts.kit_rows_left_out = self.kits.left_out;
-        let kits = self.kits.build(&accessories);
-        counts.kit_series = kits::attach(series, &kits);
+        let links = self.kits.take_links();
+        let kit_groups = self.kits.take_kit_groups();
+        let sources = self.kits.take_sources();
+        let profiles: BTreeSet<&str> = series.iter().flat_map(|s| s.profiles.iter().map(|p| p.code.as_str())).collect();
+        let (kits, choices) = self.kits.build(&accessories, &profiles);
+        (counts.kit_groups, counts.kit_choice_items, counts.kit_choice_picked) = (choices.groups, choices.items, choices.picked);
+        let attached = kits::attach(series, &kits, &links);
+        (counts.kit_series, counts.kit_series_linked) = (attached.series, attached.linked);
+        let grouped = kits::group_alternatives(series, &kits, &kit_groups);
+        (counts.kit_group_rules, counts.kit_alternatives) = (grouped.rules, grouped.alternatives);
+        let optional = kits::optional_kits(series, &kits, &kit_groups, &links);
+        (counts.optional_series, counts.optional_groups, counts.optional_kits) = (optional.series, optional.groups, optional.kits);
+        counts.kit_groups_left_out = kit_groups.left_out(|id| grouped.used.contains(id) || optional.used.contains(id));
+        counts.kit_profiles_copied = kits::copy_profiles(series, &kits, &sources);
+        counts.kit_profile_items = kits.iter().flat_map(|k| &k.items).filter(|i| i.profile).count();
+        counts.kit_offset_items = kits.iter().flat_map(|k| &k.items).filter(|i| !i.profile && i.cut.is_some()).count();
+        counts.kit_handle_items = kits.iter().flat_map(|k| &k.items).filter(|i| i.on_handle()).count();
         counts.kits = kits.len();
+        counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
         let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);
         counts.accessories = accessories.len();
         counts.glass = glass.len();

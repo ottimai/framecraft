@@ -22,6 +22,7 @@ pub const FORM_FIRST: &[&str] = &[
     "job.setCutting",
     "position.set",
     "position.setTimes",
+    "position.setHardware",
     "style.resize",
     "style.split",
     "job.setExpenses",
@@ -47,6 +48,7 @@ pub const NUMBERS: &[&str] = &[
     "machining",
     "assembly",
     "installation",
+    "handle",
     "waste",
     "general",
     "profit",
@@ -251,6 +253,9 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
         "catalog" => Kind::Choice(catalogs(s)),
         "id" if cmd != "catalog.import" => Kind::Choice(catalogs(s)),
         "commands" | "record" | "fields" => Kind::Json,
+        "hardware" => Kind::Choice(
+            catalog.map(|c| c.hardware.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.description))).collect()).unwrap_or_default(),
+        ),
         "code" if cmd == "job.applyEstimateConfig" => Kind::Choice(
             catalog
                 .map(|c| c.estimate_configs.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.description))).collect())
@@ -407,6 +412,13 @@ pub fn label(name: &str) -> &str {
         "fields" => tr("Fields to change"),
         "new_id" => tr("New catalog id"),
         "codes" => tr("Expenses"),
+        "kit" => tr("Kit"),
+        "hardware" => tr("Hardware set"),
+        "handle" => tr("Handle height"),
+        "group" => tr("Choice group"),
+        "items" => tr("Accessories"),
+        "with" => tr("Take instead"),
+        "picked" => tr("Picked"),
         "manufacturer" => tr("Manufacturer"),
         "notified_body" => tr("Notified body"),
         "dop_prefix" => tr("DoP number prefix"),
@@ -531,6 +543,14 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
                 "installation" => t.installation,
                 _ => return None,
             }))
+        }
+        "position.setHardware" => {
+            let p = pos?;
+            match name {
+                "hardware" => Some(p.hardware.clone()),
+                "handle" => Some(shown(p.handle)),
+                _ => None,
+            }
         }
         "position.move" if name == "to" => {
             let p = pos?;

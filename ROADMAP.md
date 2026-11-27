@@ -1,8 +1,8 @@
 # FrameCraft Roadmap
 
-**Stage: pre-alpha** · next: alpha, ~13–28 h away (one agent)
+**Stage: pre-alpha** · next: alpha, ~6–13 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-16 · **Change:** minor (M1.u: doors) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ai: kit rows on the sash's size) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -16,9 +16,9 @@ channel. This page is the one-page summary; agents choosing work start with
 |---|---|---|
 | Menu/command breadth | **41.2%** (54 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~36%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~32%** | estimated, same doc (dimension weights and scores) |
-| Remaining to alpha | **~13–28 h** one agent | estimated |
-| Remaining to full parity | **~286–566 h** one agent | estimated |
+| Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
+| Remaining to alpha | **~6–13 h** one agent | estimated |
+| Remaining to full parity | **~276–551 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -32,20 +32,20 @@ series, design rectangular windows and doors from fixed lights, hinged sashes an
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan and an estimate. It works on the invented Demo 70
 series. A catalog's tables are edited in the Database window. A real supplier's series imports with
-its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
+its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits (sized rows, choice groups and the profiles they cut to length included), the hardware makers' fittings tables, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
 **Alpha gate:** a fabricator can price, cut and print a real supplier's casement window and door
 job end to end, and the cutting list and estimate agree with values worked out by hand from the
 series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: supplier catalogs (gap
-1, 9–20 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
+1, 2–5 h) and the comparison with the manuals and a supplier series checked by hand (gap 2, 4–8 h).
 
 ## By dimension
 
 | Dimension | Ready | Hours | Doc |
 |---|---|---|---|
 | Features (depth) | 29% | 235–457 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
-| Supplier data | 45% | 9–20 | [gaps](docs/gaps.md#1-supplier-catalogs) |
+| Supplier data | 53% | 2–5 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
 | File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
@@ -56,7 +56,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 
 | Area | Ready | Hours | Gaps |
 |---|---|---|---|
-| Catalogs and the database | 45% | 31–62 | 1 |
+| Catalogs and the database | 45% | 30–60 | 1 |
 | Style designer | 30% | 65–122 | 3, 4, 5 |
 | Jobs | 50% | 10–20 | 6 |
 | Calculation | 45% | 15–30 | 9 |
@@ -75,12 +75,144 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: sized kit rows and hardware makers' kits, and one real series checked by hand end to end: 9–20 h.
+1. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ai: kit rows on the sash's size. A kit formula on the sash's size
+  (`H+AE+AE`, `O1+AE+AE`, `(O1+AE+AE)/2`, `H+AE+AE-HND`: the opening or the first sash's width
+  with the profiles' overlap `AE` on both sides) was left out, which dropped most of Metra's and
+  Ponzio's size conditions. The rows are now read on the outer size of the sash the kit is fitted
+  to. Over the 90 public archives 5,135 more profile pieces and 24,307 more pieces import, 365
+  more kits are kept and 2 more optional kits are offered; no kit item is lost. A kit of the
+  transmission rods alone (`PSCUDO 1A - ASTE`), kept now, is no window's kit, so no rule changes.
+  Metra's NC65STH sliding rods cut to 650, 199.5, 593 and 1012.5 mm on a 1220 × 1420 mm sash, read
+  by hand against the kit's rows, and its track set and stay are picked by the sash's width. Gap 1
+  2–5 h, alpha 6–13 h, total 276–551 h.
+- **2026-11-27** · M1.ah: kit rows on the outer box. A kit formula on the outer box's width and
+  height (`LBOX`, `HBOX`: Domal's tracks and drips `LBOX-98`, Alumil's frame gaskets
+  `2*LBOX+4*HBOX`) was left out. The manual defines the box as the window's outer size, which
+  FrameCraft's `L` and `H` already are, so the rows are read as `L` and `H`. Over the 90 public
+  archives 8,496 more profile pieces, 1,103 gaskets and 1,465 pieces import, 41 more profiles
+  are copied in, 710 more kits are kept and 44 more optional kits are offered; no kit rule is
+  lost, and 14 Alumil gaskets add their box rows to their plain ones. Domal's TOP65 casement at
+  1200 mm cuts its drip to 1058 mm, read by hand against the kit's row. Gap 1 2–5 h, alpha
+  6–13 h, total 276–551 h.
+- **2026-11-27** · M1.ag: kit pieces on the handle's height. A kit's rows measured on the
+  handle's height (`HMAN`, `HND` in a formula: Aluk's drive rods `H-HMAN-215` and `HMAN-123`,
+  Metra's `HND-67`) were left out. The incumbent asks for the height when a window goes into a
+  job, and the archives store none. Now the pieces are cut on the item's handle height
+  (Properties ▸ Item, `position.setHardware`), else on the highest the kit's own items are made
+  for.
+  With neither they are left out, with a warning that names them; FrameCraft invents no height.
+  Over the 90 public archives 1,718 more kit items import, all profile pieces (Aluk 123–125 per
+  archive, Metra 109–110, Ponzio 20), and 37 more profiles are copied in. No kit rule or item is
+  lost. Aluk's 45N 1300 × 1500 mm tilt-turn with the handle at 1000 mm cuts its drive rod to 328
+  and 857 mm as well as the three pieces before, read by hand against the kit's rows. Gap 1
+  2–5 h, alpha 6–13 h, total 276–551 h.
+
+- **2026-11-27** · M1.af: kit profiles cut to length. A kit's rows of kind 10 are profiles cut
+  to length: drive rods, tracks, a sliding sash's interlock. Each piece is the window's height,
+  width or a formula of them (`(H-312)/2`) plus the row's length offset, which also cuts a
+  gasket's runs. They were left out, so a tilt-turn took none of its drive rods. Now the pieces
+  are on the cutting list (square cuts) and the bar plan, weighed and priced like the series'
+  profiles, which are copied from the range's common series when the series lacks them. Over the
+  90 public archives 41,830 kit items are profiles and 2,942 gaskets take an offset; 450 profiles
+  are copied, kits 50,567 → 51,709 and optional kits 4,896 → 5,031 (kits that were empty before),
+  and Gastaldello's EL60 gains its casement kit. A count of tracks in a kit's name (`1B`) now marks
+  a sliding window's, so Domal's SLTB65 drainage cover is not taken as a casement's. Aluk's 45N
+  1300 × 1500 mm tilt-turn cuts its drive rod to 615.5, 551.5 and 551 mm, read by hand against
+  the kit's rows. Supplier data 52 → 53%; gap 1 2–6 h, alpha 6–14 h, total 277–552 h.
+
+- **2026-11-27** · M1.ae: hardware makers' selection tables. The `.roto` and `.gu` tables some
+  archives carry (Roto's and GU's fittings for each window type, by the sash's height and width,
+  the hand, the handle height and options such as a strike plate) import as hardware sets: one for
+  each one-sash casement, tilt-turn and hopper type, with a kit for each hand. The tables name no
+  series, so an item takes one by hand (`position.setHardware`, the Hardware set row of
+  Properties, with a handle height or the kit's own); each sash it fits takes the kit for its
+  hand, sized on the sash, and a set that fits no sash, or has nothing for its size, says so. Over
+  the 90 public archives 395 sets with 709 kits import from 24 archives (Domal's Designo,
+  Poolfile and TOP65 GU tables, Askey's Poolfile); 52 rows are left out. A Domal TOP65
+  1000 × 1400 mm tilt-turn with `DOMAL_POOLFILE F1-dk` takes its ten GU fittings (40.47 before
+  mark-up, read by hand against the table's rows), unit price 434.58 → 508.40. Supplier data
+  51 → 52%; gap 1 2–7 h, alpha 6–15 h, total 278–553 h.
+- **2026-11-27** · M1.ad: kits of series codes cut short. The older `.fpz` archives cut a series'
+  code to eight characters (`PNT75TTH`, `AL_CONCE`) while its kits keep the whole name
+  (`PNT75TTHI 1AR`, `AL-CONCEPT 1AR`), so those series got no kit rule. Now a kit whose first word
+  starts with such a code and goes on is the series', when no other series' code as long fits it
+  (`AL-CONCEPT` is not series `AL`'s), a kit named by the code itself first. Over the 90 public
+  archives 848 series get kit rules (818 before) and 585 a door kit (564); no rule changed.
+  Ponzio's `PNT75TTH` (21 archives) now calculates with its casement, tilt-turn, hopper and door
+  kits: a 1000 × 1400 mm tilt-turn's gaskets and fittings come to 37.98, checked by hand against
+  the kit's rows. The hardware makers' kits of gap 1 turn out to be their selection tables
+  (`.roto`, `.gu`, 24 archives), next. Grades unchanged.
+- **2026-11-27** · M1.ac: optional kits. The `.fpz` import reads the kit groups that take one
+  or none, or any (`.KNF`, the 7.0 manual's optional kits pages of the wizard that adds a style
+  to a job): each is a series' optional add-ons (locks, burglar-resistance kits, handles,
+  gaskets on three or four sides, base fixings), offered to the series the kits are named after
+  or linked to by `.KPS`, less its own kit rules' kits and their alternatives. An item ticks
+  them, or picks one or none, in Properties ▸ Optional fittings (`position.pickOptionalKit`),
+  and their items join the bill of materials sized by the window. Over the 90 public archives
+  390 series in 61 archives (Domal, Ponzio, Metra, Aluk and three more) get 892 groups with
+  4896 kits; the 818 series with kit rules and the 812 alternatives are unchanged. Looked at on
+  Windows with Domal's `TOP65` (a pivot lock and a facade gasket kit: 294.10 → 421.19), and
+  Properties now puts every choice group's name above its choices, so long suppliers' names no
+  longer widen the panel. Supplier data 50 → 51%, ready ~34%; gap 1 3–9 h, alpha
+  7–17 h, total 279–555 h.
+- **2026-11-27** · M1.ab: kit groups. The `.fpz` import reads the archive's kit groups (`.KNF`,
+  the 6.0 manual's groups of kits): a series' window kit in a group that takes exactly one gets
+  the group's other kits for the same window as alternatives, read from their names as the
+  rule's own kit was (a mounting variant stays with its window; two-sash, sliding and other
+  series' kits are left out), and an item swaps one in for the series' kit (`position.swapKit`, a
+  list in Properties ▸ Optional fittings with a way back to the series' kit). Over the 90 public
+  archives 366 kit rules of 200 series get 812 alternatives, 15 distinct sets each checked by
+  hand; the 818 series with kit rules and 564 with a door kit are unchanged. Looked at on Windows
+  with Domal's `TOP55`: the casement swaps `TOP55 1ANTA FIN` for `MINIMALE 1ANTA FIN` and its
+  price follows. Groups of optional add-on kits (one or none, any) are not read yet. Supplier
+  data 49 → 50%; gap 1 4–10 h, alpha 8–18 h, total 280–556 h.
+- **2026-11-26** · M1.aa: Check for updates (FrameCraft's own, `app.checkForUpdates`). It looks
+  up the latest GitHub release of FrameCraft's repository (or another source), downloads the
+  Windows executable with the system's curl, checks its SHA-256, size and header, and swaps it in
+  for the running one; Restart now starts it. Verified end to end on Windows 11 against a local
+  HTTPS mirror serving a newer release. No grade changes.
+- **2026-11-26** · M1.z: kits linked to series by the archive's `.KPS` table. Some makers name
+  their kits after a hardware line (Alsistem's `PLANET 1ANTA FIN`, Aluk's `67IW 1AR` for `77IW`)
+  and list the series each is for in a kit–series table; a series none of whose kits is named for
+  a window now takes one that table links to it, a described one first. Lock kits (`SERRATURA 1
+  ANTA`) and French-window kits (`PORTA/FINESTRA`) are left out. Over the 89 archives 818 series
+  get kit rules (596), 240 of them by link, and 564 a door kit (389); no rule was lost, and the
+  30 distinct kits added were each checked against their descriptions.
+- **2026-11-26** · M1.y: kit rules checked against the kits' descriptions. The `.fpz` import no
+  longer takes a sliding window's kit by its description (`scorrevole`, `alzante`, `1 binario`), a
+  kit for a sash's sizing errors, a handle's kit or one named after a longer series code
+  (`DSLIDE_PA80 1 ANTA` for `DSLIDE`), and a kit named like a casement's but described as a door's
+  is the door's. Over the 90 public archives 596 series get kit rules (707): the 111 that lost them
+  are five sliding series across the archives' versions (`DASTB65`, `DSLIDE`, `SL1300TT`,
+  `SL1600TT`, `SLTB65`), each kit checked by hand, and door rules went from 343 to 389.
+- **2026-11-26** · M1.x: optional fittings per item. An item picks the alternatives of its kits'
+  choice groups (`position.pickKit`, read with `position.kitChoices`) in the Optional fittings
+  section of Properties; a stale pick is warned about and its group takes the defaults. The Demo 70
+  tilt-turn kit has a handle group and extras. Gap 1 4–11 h, alpha 8–19 h, total 281–557 h. Not
+  looked at in a screenshot yet (no display on the dev host).
+- **2026-11-26** · M1.w: kit choice groups. A kit item can be one of a choice group's
+  alternatives (the manual's optional kits and fittings), a group taking exactly one, one or none,
+  or any of them; a window takes the ones picked by default, and of a group of exactly one with
+  none picked the first that fits its size. The `.fpz` import reads the groups from the `.kgo`
+  table and each row's group and default from the kit table: 12,028 of the 49,858 kits from 90
+  public archives have choice groups, 20,964 groups with 72,171 alternatives, 15,878 picked by
+  default. Until now every alternative was counted. Picking others per position is next.
+- **2026-11-26** · M1.v: sized kit rows. A kit item can hang on the window's size, as the
+  manual's range and distance systems do: up to eight conditions, each a size in a range (the
+  window's width, height, perimeter, three sides, the first sash's width, or a formula of the width
+  and height such as `L/2+45`), and a count of one per whole distance along such a size, between
+  the item's quantity and an optional most. The `.fpz` import reads them from the kit table's
+  condition and distance fields (laid out from the archives): 49,858 kits from 90 public archives
+  (47,272 before), 149,916 sized items, 707 series with kit rules (684). Domal's TOP55 casement kit
+  gives two, three or four hinges by the window's width, checked with the CLI. The count rounds
+  down (an assumption: supplier formulas add one distance to round up); a sash is measured at its
+  outer width.
 - **2026-11-16** · M1.u: doors. A light can open as a one-leaf door, hinged left or right, inward
   or outward: it takes the series' door leaf and door kit, a bottom rail across the leaf and a
   threshold in place of the frame's bottom member (`style.threshold`: under a door, always or

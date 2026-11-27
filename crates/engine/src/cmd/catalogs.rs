@@ -107,6 +107,11 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         .collect::<Result<_>>()?;
     let glass: Vec<Value> = c.glass.iter().map(|g| json!({"code": g.code, "description": g.description})).collect();
     let colours: Vec<Value> = c.colours.iter().map(|k| json!({"code": k.code, "name": k.name})).collect();
+    let hardware: Vec<Value> = c
+        .hardware
+        .iter()
+        .map(|h| Ok(json!({"code": h.code, "description": h.description, "maker": h.maker, "applies": to_json(h.applies)?})))
+        .collect::<Result<_>>()?;
     Ok(json!({
         "id": c.id,
         "name": c.name,
@@ -116,6 +121,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         "glass": glass,
         "colours": colours,
         "accessories": c.accessories.len(),
+        "hardware": hardware,
     }))
 }
 
@@ -181,6 +187,19 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "series_with_beads": report.tables.beads,
         "kits": catalog.kits.len(),
         "series_with_kits": report.tables.kit_series,
+        "series_with_linked_kits": report.tables.kit_series_linked,
+        "kit_rules_with_alternatives": report.tables.kit_group_rules,
+        "kit_alternatives": report.tables.kit_alternatives,
+        "series_with_optional_kits": report.tables.optional_series,
+        "optional_kit_groups": report.tables.optional_groups,
+        "optional_kits": report.tables.optional_kits,
+        "kit_profile_items": report.tables.kit_profile_items,
+        "kit_offset_items": report.tables.kit_offset_items,
+        "kit_handle_items": report.tables.kit_handle_items,
+        "kit_profiles_copied": report.tables.kit_profiles_copied,
+        "hardware_sets": catalog.hardware.len(),
+        "hardware_kits": report.tables.hardware_kits,
+        "hardware_rows_left_out": report.tables.hardware_rows_left_out,
         "treatments": catalog.treatments.len(),
         "priced_finishes": report.tables.priced_finishes,
         "skipped": report.skipped,

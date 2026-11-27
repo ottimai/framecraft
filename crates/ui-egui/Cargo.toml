@@ -16,6 +16,7 @@ framecraft-calc = { workspace = true }
 framecraft-render = { workspace = true }
 framecraft-engine = { workspace = true }
 framecraft-i18n = { workspace = true }
+framecraft-update = { workspace = true }
 craft-ui = { workspace = true }
 # The bundled faces, so text draws without system fonts (tests, the browser).
 egui = { workspace = true, features = ["default_fonts"] }

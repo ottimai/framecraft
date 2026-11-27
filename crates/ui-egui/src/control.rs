@@ -16,9 +16,10 @@
 //! - `ui.input {events: [{move|down|up: [x, y], button?} | {key, shift?, alt?, cmd?} | {text}
 //!   | {scroll: [dx, dy]} | {leave: true}]}` — raw events for the next frame, as if from the window
 //! - `ui.menu.invoke {id}` — a ribbon or menu item exactly like clicking it (a form may open)
-//! - `ui.set {tab?, bottom?, tree?, properties?, tables?, theme?, language?, form?, formAction?}` —
+//! - `ui.set {tab?, bottom?, tree?, properties?, tables?, theme?, language?, form?, formAction?, updateAction?}` —
 //!   window state (`language`: `en` or `it`, as `app.setLanguage`); `form` sets fields of the open form (`{"width": 900}`), `formAction` is `submit` or
-//!   `cancel`
+//!   `cancel`; `updateAction` presses a button of the update window (`check`, `install`, `cancel`,
+//!   `restart`, `close`; open it with `ui.menu.invoke {"id": "app.checkForUpdates"}`)
 //! - `ui.screenshot {path?}` — a PNG of the window, written to `path` or returned as base64 `data`
 //! - `app.quit {discard?}` — quit (asks first about unsaved changes unless `discard`)
 //!
@@ -432,6 +433,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "panelRects": rects,
         "form": form,
         "database": crate::database::inspect(app),
+        "updates": app.updates.inspect(app.updater.as_ref()),
         "confirmQuit": app.ui.confirm_quit,
         "quit": app.quit,
         "screenshots": app.pending.shots.len(),
@@ -498,7 +500,15 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
                 Some("cancel") => app.form = None,
                 _ => return Err("`formAction` is submit or cancel".into()),
             },
-            _ => return Err(format!("unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, language, form, formAction, database)")),
+            "updateAction" => {
+                let a = v.as_str().and_then(crate::updates::Action::parse).ok_or("`updateAction` is check, install, cancel, restart or close")?;
+                crate::updates::act(app, a)?;
+            }
+            _ => {
+                return Err(format!(
+                    "unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, language, form, formAction, updateAction, database)"
+                ));
+            }
         }
     }
     Ok(())

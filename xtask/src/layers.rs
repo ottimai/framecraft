@@ -16,6 +16,7 @@ const TABLE: &[(&str, u8)] = &[
     ("format", 3),
     ("pdf", 4),
     ("engine", 5),
+    ("update", 5),
     ("ui-egui", 6),
 ];
 
