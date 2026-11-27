@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ao: section drawings read from their local frame) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ap: outward-opening sashes take their overlap) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,11 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.ap, outward-opening sashes take their overlap from the node files' records with
+  the frame moved through the depth, for a sash without one as drawn: 1,785 sashes and bottom
+  rails take an overlap over 20 archives, 1,309 before. Of 56 one-light styles with FP Pro's
+  saved glass sizes, 6 match exactly and 8 within 1 mm (4 and 6 before); ECO68's outward
+  casement at 1200 × 1500 mm cuts its glass 1010 × 1310 mm, as FP Pro does. Numbers unchanged.
 - 2026-11-27: M1.ao, the section drawings' local frame (`FP_LCS_ORIG`, `FP_LCS_INTERN`,
   `FP_LCS_HOT`): a face and section are measured from the side the profile's outer edge is on,
   the extent's maximum in 2,047 of 29,098 drawings over 20 archives. 36 series' defaults change

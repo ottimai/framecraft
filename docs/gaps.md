@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ao: section drawings read from their local frame) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ap: outward-opening sashes take their overlap) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -378,6 +378,23 @@ line at the outer edge, as a frame's does: Ponzio's U-shaped counter-frame 36570
 sliding heads. Gastaldello's ECO68 sash 560511 takes 53 mm, not 22, so its casement at 1200 ×
 1400 mm cuts its glass 1034 × 1234 mm (the sash's 1156 × 1356 mm less 2 × 53 and 2 × 8), not
 1096 × 1296, and its beads, cut long, 1050 and 1196.6 mm, worked out by hand.
+
+Outward-opening sashes (M1.ap). The node files draw an outward-opening sash with the frame moved
+through the depth (by about its own depth), and some series move both profiles; their place
+along the elevation axis still gives the overlap. Until M1.ap those nodes were skipped, so the
+sash overlapped by 0. They now count for a sash without a usable node as drawn: where both
+exist, the nodes as drawn win, since some moved ones are drawn loosely (Twin's RX600 sash
+RX60201 has one at 26.8 mm against 20 as drawn). 9,367 frame–sash nodes are read over the 20
+archives (6,863 before) and 1,785 sashes and bottom rails take an overlap (1,309), none of the
+earlier ones changing. Checked against the glass sizes FP Pro saved in its styles (`RealL`,
+`RealH` on the glass pieces): of 56 one-light styles, 6 match exactly and 8 within 1 mm (4 and 6
+before). Gastaldello's ECO68 outward casement (sash 560589, overlap 6) at 1200 × 1500 mm cuts its
+glass 1010 × 1310 mm, as FP Pro does. Still apart: a profile listed under two uses takes one role
+(Vitale's outward sash ER670645 is a frame in the catalog, so its style's glass comes out 60 mm
+off), the bead a light takes when a profile has several (Alumil's S67, 5.6 mm), two-sash
+windows, and some series whose saved sizes disagree with their own section drawings (Vitale's
+inward VER series: the section's dimension puts the glass 98 mm from the outer edge, as
+FrameCraft does, the saved size 76).
 
 ### 2. Comparison with the manuals
 

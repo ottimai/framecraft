@@ -118,6 +118,8 @@ does the same for every label the window builds from the engine's tables.
   measured from the side the drawing's local frame (`FP_LCS_*`) puts the outer edge on, and
   each sash's and bottom rail's overlap from the node files (`Nod/*.nod`, binary records placing
   a sash on its frame), the most common on the series' default frame, negative for a flush leaf,
+  from the nodes drawn with the frame moved through the depth (an outward-opening sash) only for
+  a sash without a usable node as drawn,
   each profile's glass bite from the nodes of its beads and their glass (where the glass's edge
   is from the line the face ends at, negative), and each mullion's and transom's engagement from
   the frame–mullion nodes; `format::fpz_styles` sets each frame's, sash's and bead's joint from
