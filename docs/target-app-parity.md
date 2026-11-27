@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.as: frame wings) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.at: slide-in glass) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,10 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.at, slide-in glass: a profile holding its glass with no bead takes its glass
+  bite from its own glass nodes, positive where its start line is its sightline. Against FP
+  Pro's glass sizes in 169 public styles, 76 match with each piece defined as drawn (58 before);
+  19 closer, none further off. Scores unchanged.
 - 2026-11-27: M1.as, frame wings: a frame or threshold whose drawing's end line lies off its outer
   edge takes that much wing, and the window is measured there, as FP Pro measures it; the frame is
   cut round the window grown by its wings. Against FP Pro's glass sizes in 169 public styles, 58

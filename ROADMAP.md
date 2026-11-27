@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.as: frame wings) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.at: slide-in glass) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -84,6 +84,19 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-27** · M1.at: slide-in glass. A sash that holds its glass with no bead (Twin's
+  `vetro infilare` sashes, a structural-glazing vent) has no bead nodes, so its glass ran to the
+  line its face ends at. Its own nodes with the glass give where the glass's edge is from its
+  start line, and that is now its glass bite, the most common over its nodes. The start line
+  may be the sightline, so the glass may run into the profile as far as its outer edge: Twin's
+  RX70203 takes +16.75 mm, its CX60203 −10. Over the 20 public archives 3,441 profiles take a
+  glass bite from the nodes (2,832 before). Checked against FP Pro's glass sizes in 169 styles:
+  with each piece defined as drawn 76 exact and 8 within 1 mm (58 and 7 before), 19 styles
+  closer and none further off; with the series' defaults unchanged (44 and 4). Twin's CX600,
+  RX600 and RX700 `VI` styles and its CX700 styles now cut as FP Pro does: the CX600 casement at
+  1000 × 1500 mm cuts its glass 850 × 1350 mm (it was 870 × 1370). Still off: the CX450 two-sash
+  `VI` (9.5 mm), whose sash's nodes place a different glass at a different place. Numbers
+  unchanged.
 - **2026-11-27** · M1.as: frame wings. FP Pro measures a window at its frame's end line, the
   calculation line where a Z frame's wing, lapping the wall round the opening, starts. Over the
   archives' one-light styles the size is the frame's section box less both end lines for Z

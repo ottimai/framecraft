@@ -122,8 +122,9 @@ does the same for every label the window builds from the engine's tables.
   a sash on its frame), the most common on the series' default frame, negative for a flush leaf,
   from the nodes drawn with the frame moved through the depth (an outward-opening sash) only for
   a sash without a usable node as drawn,
-  each profile's glass bite from the nodes of its beads and their glass (where the glass's edge
-  is from the line the face ends at, negative), each mullion's and transom's engagement from
+  each profile's glass bite from the nodes of its beads and their glass, or of the profile and
+  the glass it holds where no bead holds it (a slide-in sash): where the glass's edge is from the
+  line the face ends at, negative where it stops short of it, each mullion's and transom's engagement from
   the frame–mullion nodes, and each sash's meeting rules (`catalog::MeetingRule`: how two leaves
   of it meet with no mullion, rebated or with a cover, and the gap between their meeting edges)
   from the sash–sash nodes, one sash drawn mirrored (byte 147 or 173) and their places along

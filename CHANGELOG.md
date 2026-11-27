@@ -7,6 +7,16 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Fixed
+
+- Supplier catalogs cut the glass of a sash with no glazing bead to FP Pro's size. A sash that
+  holds its glass itself, such as a slide-in glass sash, took no glass bite, so its glass ran to
+  the line its face ends at: Twin's CX600 casement with slide-in glass at 1000 × 1500 mm cut its
+  glass 870 × 1370 mm instead of FP Pro's 850 × 1350 (M1.at). The archive's nodes of the sash and
+  its glass now give where the glass stops, or how far it runs into the sash. Checked against FP
+  Pro's saved glass sizes in 169 styles, with each piece defined as the style draws it, 76 now
+  match where 58 did, and none is further off. Import the archives again to get them.
+
 ## [0.3.1] - 2026-11-27
 
 Supplier catalogs measure windows with a Z frame where FP Pro does, so their frames and glass
