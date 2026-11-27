@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ak: faces from the calculation lines, sash overlaps from the node files) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.al: glass bites and the mullions' reach into the frame from the node files) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), and each profile's face from its drawing's calculation lines and each sash's overlap from the node files; not the glass's bite or how far mullions reach into the frame, the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–5 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, and each sash's overlap, each profile's glass bite and each mullion's and transom's reach into the frame from the node files; not how the profiles' corners are joined (all mitred), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–4 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -32,7 +32,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~276–551 h. To alpha: gaps 1 and 2, ~6–13 h.
+Total ~275–550 h. To alpha: gaps 1 and 2, ~5–12 h.
 
 ## Entries
 
@@ -307,9 +307,32 @@ drawn turned), 14,881 take their face from them, and 1,304 sashes and bottom rai
 from 6,863 nodes in 413 files (431 of them on the default frame or threshold); the casements
 mostly come out at 6 mm (Aluk, Alsistem, Domal), the flush leaves and rails at −3.8 to −4.1 mm.
 The 45N casement is now cut to 1156 × 1356 mm (frame face 28, overlap 6 on a 1144 × 1344 mm
-light), its beads and glass to 1054 × 1254 mm. Still not read: the glass's bite into the bead or
-rebate (the nodes of a profile with a glass, 12.5 to 15 mm), how far a mullion or transom reaches
-into the frame, and which way the depth runs in a turned drawing (read as drawn).
+light), its beads to 1054 × 1254 mm.
+
+Glass bites and engagements (M1.al). Until M1.al an imported profile's glass ran to the line its
+face ends at, bite 0, and a mullion or transom stopped at the frame's line, engagement 0. The node
+files draw those too. A node of a profile and its glazing bead (8180, 8270), and one of a bead and
+the glass (8510) or panel (8500) it holds, each place the second profile's end line from the first
+one's start line (an 80-bit float at byte 221). So the glass's edge is the profile's start, plus
+that place to the bead's end, plus across the bead (its start minus its end), plus the bead's
+place to the glass, the most common over the bead's glass nodes. On the public series it is 5 to
+9.5 mm in front of the line, the glass on its setting blocks clear of the rebate floor or bead
+seat the face is measured to. A frame, threshold, sash, bottom rail, mullion or transom takes the
+most common place over its beads, kept from −5 to 20 mm, as a negative glass bite; the catalog
+now takes −200 to 200 mm, and a light too small for its glass is an error. A node of a frame or
+threshold and a mullion (8060) or transom (8070) places the bar's end on the frame, and the
+frame's start minus that place is how far it reaches into the frame (−10 to 20 mm kept), the most
+common on the series' default frame or threshold, else of all its nodes. Over the same 20
+archives 2,831 profiles take a glass bite from 70,623 bead and glass nodes (1,327 sashes, 808
+frames, 367 bottom rails, 308 mullions), most often −5, −7 or −8 mm, and 343 mullions and
+transoms an engagement from 2,755 nodes, 148 on the default frame or threshold, most often 4.5 or
+5 mm. The few outside 0 to 10 mm are Rabel's wall covers and glass joint covers and its curtain
+wall's assembled mullions, which its archive files under the mullion code. Aluk's 45N casement at
+1200 × 1400 mm now cuts its glass to 1040 × 1240 mm, 7 mm short of the sash's 1054 × 1254 mm line
+on each side, and a fixed window of the same size split by a mullion cuts
+the mullion to 1353 mm (1400 − 2 × 28 + 2 × 4.5) and each glass to 543 × 1330 mm, worked out by
+hand from the nodes. Still not read: how a profile's corners are joined (every imported profile
+is cut mitred), and which way the depth runs in a turned drawing (read as drawn).
 
 ### 2. Comparison with the manuals
 

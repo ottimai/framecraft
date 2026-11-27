@@ -49,7 +49,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 21;
+pub const IMPORT_VERSION: u32 = 22;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -253,8 +253,19 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         ));
     }
     report.notes.push(format!(
-        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold). The glass's bite and how far mullions and transoms reach into the frame are not read yet: check them.",
-        calc.drawings, calc.turned, calc.faces, calc.joints, calc.node_files, calc.overlaps, calc.overlaps_default
+        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold); {} bead and glass nodes gave {} profiles where their glass's edge is, set as a negative glass bite (the glass stops that far short of the line the face ends at); {} frame–mullion and frame–transom nodes gave {} mullions and transoms how far they reach into the frame ({} of them on the series' default frame or threshold).",
+        calc.drawings,
+        calc.turned,
+        calc.faces,
+        calc.joints,
+        calc.node_files,
+        calc.overlaps,
+        calc.overlaps_default,
+        calc.glass_nodes,
+        calc.glass_bites,
+        calc.divider_nodes,
+        calc.engagements,
+        calc.engagements_default
     ));
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),

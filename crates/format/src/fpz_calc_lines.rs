@@ -1,6 +1,7 @@
-//! The calculation lines of an archive's section drawings, and the frame–sash joints of its node
-//! files (`Profili/<maker>/<system>/Nod/*.nod`): how far into a profile a light starts, and how a
-//! sash sits on its frame. They set the faces and overlaps the cutting list is calculated with.
+//! The calculation lines of an archive's section drawings, and the nodes of its node files
+//! (`Profili/<maker>/<system>/Nod/*.nod`): how far into a profile a light starts, how a sash sits
+//! on its frame, where the glass stops and how far a mullion reaches into the frame. They set the
+//! faces, overlaps, glass bites and engagements the cutting list is calculated with.
 //!
 //! **Calculation lines.** A section drawing marks two points on its elevation axis as attribute
 //! definitions: `VC_START` and `VC_END` on a drawing whose face runs along y (the usual way, see
@@ -10,24 +11,42 @@
 //! sightline), and a mullion's two lines are where the lights on its two sides begin. So the face
 //! FrameCraft calculates with is the start for frames, thresholds, sashes, door leaves and bottom
 //! rails, and the distance between the two lines for mullions and transoms. Other profiles, and
-//! drawings without the markers, keep their extent.
+//! drawings without the markers, keep their extent. A bead's two lines are its two sides: its end
+//! on the profile it is clipped to, its start where the glass is held.
 //!
 //! **Node files.** A node is two or three profiles drawn together, each named by its series
 //! folder and drawing (`S70\F100.DXF`) with its use code, and placed relative to the first one's
-//! outer corner. For a frame (8050) or threshold (8130) and the sash (8090) or bottom rail (8120)
-//! it carries, the second profile's outer edge sits `v` from the frame's outer edge along the
-//! elevation axis, so the sash reaches past the light by the frame's start minus `v`: its
-//! overlap, negative for a sash that sits inside the light (a flush door). A node with the first
-//! profile itself moved or turned is not read. A sash takes the most common overlap of its
-//! nodes on the series' default frame (a bottom rail: on the default threshold, else the frame),
-//! else of all its frame nodes; overlaps outside −20 to 30 mm, or not under the sash's face, are
-//! left out (they come from sliding tracks, folding doors and frames listed as sashes).
+//! outer corner. Only nodes of two profiles, the first one where it was drawn along the elevation
+//! axis, are read:
+//!
+//! - A frame (8050) or threshold (8130) and the sash (8090) or bottom rail (8120) it carries,
+//!   with the frame not moved through the depth either: the sash's outer edge sits `v` from the
+//!   frame's outer edge along the elevation axis, so the sash reaches past the light by the
+//!   frame's start minus `v`, its overlap; negative for a sash that sits inside the light (a
+//!   flush door). Overlaps outside −20 to 30 mm, or not under the sash's face, are left out (they
+//!   come from sliding tracks, folding doors and frames listed as sashes).
+//! - A frame or threshold and a mullion (8060) or transom (8070) butting against it: the bar's
+//!   end sits `v` from the frame's outer edge, so it reaches into the frame by the frame's start
+//!   minus `v`, its engagement (−10 to 20 mm kept).
+//! - A frame, threshold, sash, bottom rail, mullion or transom and a glazing bead (8180, 8270) on
+//!   it, and a bead and the glass (8510) or panel (8500) it holds: each gives how far the second
+//!   profile's end line is from the first one's start line. From the profile's start to its
+//!   bead's end, across the bead to its start, then to the glass's edge, is how far in front of
+//!   the line the profile's face ends at the glass stops: 5 to 9.5 mm on the public series. It is
+//!   kept as a negative glass bite, −5 to 20 mm of it read (a bead drawn on another face of the
+//!   profile is further away).
+//!
+//! Each profile takes the most common value of its nodes: a sash's overlap and a bar's engagement
+//! on the series' default frame (a bottom rail's: on the default threshold, else the frame), else
+//! of all its nodes; a profile's glass place over all its beads, each bead's glass at its most
+//! common place.
 //!
 //! A node file is binary: after a 17-byte header (`FILE_VERSION=` and the version), each record
 //! is 343 bytes plus 400 for each extra block it counts (a u16 at byte 341). From byte 4 come
 //! three profile slots of 43 bytes, a 41-byte name and a u16 use code; the places are 80-bit
-//! extended floats, the first profile's at bytes 149 and 159 and the second's at 175 (through the
-//! depth) and 185 (along the elevation). Everything else in a record is left alone.
+//! extended floats, the first profile's at bytes 149 (through the depth) and 159 (along the
+//! elevation), the second's at 175 and 185, and at 221 how far the second's end line is from the
+//! first one's start line along the elevation. Everything else in a record is left alone.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -69,21 +88,42 @@ pub struct CalcCounts {
     /// series' default frame or threshold.
     pub overlaps: usize,
     pub overlaps_default: usize,
+    /// Profile–bead and bead–glass nodes read, and the profiles given their glass's place by them.
+    pub glass_nodes: usize,
+    pub glass_bites: usize,
+    /// Frame–mullion and frame–transom nodes read, the mullions and transoms given how far they
+    /// reach into the frame by them, and of those the ones on the series' default frame or
+    /// threshold.
+    pub divider_nodes: usize,
+    pub engagements: usize,
+    pub engagements_default: usize,
 }
 
 /// The overlaps a node may give (mm): beyond them it is a sliding track, a folding door or a
 /// frame listed as a sash, not a sash on its frame.
 const OVERLAP: std::ops::RangeInclusive<f64> = -20.0..=30.0;
-/// The most frame–sash nodes kept from one archive.
-const MAX_JOINTS: usize = 200_000;
+/// How far in front of its profile's start line the glass's edge may be (mm): beyond it the bead
+/// is drawn on another face of the profile (a bead on a door's panel, a second glazing).
+const GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=20.0;
+/// How far a mullion or transom may reach into its frame (mm): beyond it the node is of a
+/// coupling or a bar on another face.
+const REACH: std::ops::RangeInclusive<f64> = -10.0..=20.0;
+/// The most nodes kept from one archive.
+const MAX_NODES: usize = 200_000;
 const HEADER: usize = 17;
 const RECORD: usize = 343;
 const BLOCK: usize = 400;
 const SLOT: usize = 43;
 const NAME: usize = 41;
-/// Use codes of the outer member (frame, threshold) and of the inner one (sash, bottom rail).
+/// Use codes of the outer member (frame, threshold), of the inner one (sash, bottom rail), of
+/// mullions and transoms, of glazing beads and of what they hold (glass, panel), and of every
+/// profile a bead goes on.
 const OUTER: [u16; 2] = [8050, 8130];
 const INNER: [u16; 2] = [8090, 8120];
+const DIVIDERS: [u16; 2] = [8060, 8070];
+const BEADS: [u16; 2] = [8180, 8270];
+const INFILLS: [u16; 2] = [8510, 8500];
+const HOLDERS: [u16; 6] = [8050, 8130, 8090, 8120, 8060, 8070];
 
 /// The calculation lines of a drawing whose extent is `[x0, y0, x1, y1]`; `None` without a start
 /// marker. Vertical markers win over turned ones.
@@ -100,12 +140,21 @@ fn marker(d: &dxf::Drawing, tag: &str) -> Option<[f64; 2]> {
     d.attributes.iter().find(|a| a.tag.split(':').next().is_some_and(|k| k.trim().eq_ignore_ascii_case(tag))).map(|a| a.at)
 }
 
-/// The frame–sash nodes of an archive's node files: by the sash's key, the frame's key and where
-/// the sash's outer edge is from the frame's along the elevation axis.
+/// What an archive's node files give, by the second profile's key (glass: by its bead's).
 #[derive(Debug, Default)]
 pub(super) struct Nodes {
+    /// By sash: the frame, and where the sash's outer edge is from the frame's along the
+    /// elevation axis.
     joints: BTreeMap<Key, Vec<(Key, f64)>>,
-    kept: usize,
+    /// By mullion or transom: the frame, and where the bar's end is from the frame's outer edge.
+    reach: BTreeMap<Key, Vec<(Key, f64)>>,
+    /// By profile: the bead, and where its end line is from the profile's start line.
+    beads: BTreeMap<Key, Vec<(Key, f64)>>,
+    /// By bead: where the glass's edge is from the bead's start line.
+    seats: BTreeMap<Key, Vec<f64>>,
+    sash_nodes: usize,
+    divider_nodes: usize,
+    glass_nodes: usize,
     files: usize,
 }
 
@@ -129,22 +178,48 @@ impl Nodes {
         Ok(())
     }
 
-    /// Keeps a record that places a sash on its frame, the frame where it was drawn.
+    /// Keeps a record of two profiles the first one drawn where it is (not moved along the
+    /// elevation axis): a sash on its frame (not moved through the depth either), a mullion or
+    /// transom on its frame, a bead on the profile holding it, or glass in its bead.
     fn take(&mut self, rec: &[u8]) {
-        if self.kept >= MAX_JOINTS {
+        if self.kept() >= MAX_NODES {
             return;
         }
-        let (Some((outer, uo)), Some((inner, ui)), Some((third, _))) = (slot(rec, 0), slot(rec, 1), slot(rec, 2)) else { return };
-        if !third.is_empty() || !OUTER.contains(&uo) || !INNER.contains(&ui) {
+        let (Some((a, ua)), Some((b, ub)), Some((third, _))) = (slot(rec, 0), slot(rec, 1), slot(rec, 2)) else { return };
+        if !third.is_empty() {
             return;
         }
-        let (Some(fx), Some(fy), Some(v)) = (extended(rec, 149), extended(rec, 159), extended(rec, 185)) else { return };
-        if fx.abs() > 1e-6 || fy.abs() > 1e-6 {
+        let (Some(depth), Some(along)) = (extended(rec, 149), extended(rec, 159)) else { return };
+        if along.abs() > 1e-6 {
             return;
         }
-        let (Some(outer), Some(inner)) = (key(&outer), key(&inner)) else { return };
-        self.joints.entry(inner).or_default().push((outer, v));
-        self.kept += 1;
+        let (Some(a), Some(b)) = (key(&a), key(&b)) else { return };
+        // The second profile's place along the elevation axis, and how far its end line is from
+        // the first one's start line.
+        let (place, result) = (extended(rec, 185), extended(rec, 221));
+        match (place, result) {
+            (Some(v), _) if OUTER.contains(&ua) && INNER.contains(&ub) && depth.abs() <= 1e-6 => {
+                self.joints.entry(b).or_default().push((a, v));
+                self.sash_nodes += 1;
+            }
+            (Some(v), _) if OUTER.contains(&ua) && DIVIDERS.contains(&ub) => {
+                self.reach.entry(b).or_default().push((a, v));
+                self.divider_nodes += 1;
+            }
+            (_, Some(v)) if BEADS.contains(&ua) && INFILLS.contains(&ub) => {
+                self.seats.entry(a).or_default().push(v);
+                self.glass_nodes += 1;
+            }
+            (_, Some(v)) if HOLDERS.contains(&ua) && BEADS.contains(&ub) => {
+                self.beads.entry(a).or_default().push((b, v));
+                self.glass_nodes += 1;
+            }
+            _ => {}
+        }
+    }
+
+    fn kept(&self) -> usize {
+        self.sash_nodes + self.divider_nodes + self.glass_nodes
     }
 }
 
@@ -153,6 +228,21 @@ impl Nodes {
     /// The nodes kept for one sash: the frame and the sash's place on it.
     pub(super) fn places(&self, series: &str, code: &str) -> Vec<(Key, f64)> {
         self.joints.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
+    }
+
+    /// The beads kept for one profile, and where each one's end line is from its start line.
+    pub(super) fn bead_places(&self, series: &str, code: &str) -> Vec<(Key, f64)> {
+        self.beads.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
+    }
+
+    /// Where the glass is from one bead's start line, node by node.
+    pub(super) fn seat_places(&self, series: &str, code: &str) -> Vec<f64> {
+        self.seats.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
+    }
+
+    /// The frames kept for one mullion or transom, and where its end is on each.
+    pub(super) fn reaches(&self, series: &str, code: &str) -> Vec<(Key, f64)> {
+        self.reach.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
     }
 }
 
@@ -200,15 +290,20 @@ fn extended(b: &[u8], at: usize) -> Option<f64> {
 }
 
 /// Sets faces from the calculation lines (by the roles the profiles have by now), then sash and
-/// bottom-rail overlaps from the nodes (on the series' defaults).
+/// bottom-rail overlaps, glass places and mullion and transom reaches from the nodes (on the
+/// series' defaults).
 pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> CalcCounts {
     let mut counts = CalcCounts {
         drawings: calcs.len(),
         turned: calcs.values().filter(|c| c.turned).count(),
         node_files: nodes.files,
-        joints: nodes.kept,
+        joints: nodes.sash_nodes,
+        glass_nodes: nodes.glass_nodes,
+        divider_nodes: nodes.divider_nodes,
         ..CalcCounts::default()
     };
+    // Where each bead's glass is, most often, from the bead's start line.
+    let seats: BTreeMap<&Key, f64> = nodes.seats.iter().filter_map(|(bead, v)| mode(&tally(v.iter().copied())).map(|m| (bead, m))).collect();
     for s in series.iter_mut() {
         let sk = s.code.to_ascii_uppercase();
         for p in &mut s.profiles {
@@ -228,29 +323,67 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
         for p in s.profiles.iter_mut().filter(|p| matches!(p.role, Role::Sash | Role::BottomRail)) {
             let Some(joints) = nodes.joints.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };
             let preferred = if p.role == Role::BottomRail && !threshold.1.is_empty() { &threshold } else { &frame };
-            let mut all: BTreeMap<i64, usize> = BTreeMap::new();
-            let mut on_default: BTreeMap<i64, usize> = BTreeMap::new();
-            for (outer, v) in joints {
-                let Some(start) = calcs.get(outer).map(|c| c.start) else { continue };
-                let overlap = round2(start - v);
-                if !OVERLAP.contains(&overlap) || overlap >= p.face {
-                    continue;
-                }
-                let hundredths = (overlap * 100.0).round() as i64;
-                *all.entry(hundredths).or_default() += 1;
-                if outer == preferred {
-                    *on_default.entry(hundredths).or_default() += 1;
-                }
-            }
-            // The most common; of as common ones the smallest, a sash over its light before one inside it.
-            let mode = |m: &BTreeMap<i64, usize>| m.iter().max_by_key(|&(h, n)| (*n, Reverse(h.abs()), *h)).map(|(h, _)| *h);
-            let Some(h) = mode(&on_default).or_else(|| mode(&all)) else { continue };
-            p.overlap = h as f64 / 100.0;
+            let face = p.face;
+            let overlaps = joints.iter().filter_map(|(outer, v)| {
+                let overlap = round2(calcs.get(outer)?.start - v);
+                (OVERLAP.contains(&overlap) && overlap < face).then_some((outer == preferred, overlap))
+            });
+            let Some((h, on_default)) = preferring(overlaps) else { continue };
+            p.overlap = h;
             counts.overlaps += 1;
-            if !on_default.is_empty() {
-                counts.overlaps_default += 1;
-            }
+            counts.overlaps_default += usize::from(on_default);
+        }
+        for p in s.profiles.iter_mut().filter(|p| !matches!(p.role, Role::Bead | Role::Other)) {
+            let Some(beads) = nodes.beads.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };
+            // The glass's edge from the profile's start line: to the bead's end line, across the
+            // bead to its start line, then to the glass.
+            let places = beads.iter().filter_map(|(bead, to_bead)| {
+                let c = calcs.get(bead)?;
+                let place = round2(to_bead + (c.start - c.end?) + seats.get(bead)?);
+                GLASS_PLACE.contains(&place).then_some(place)
+            });
+            let Some(place) = mode(&tally(places)) else { continue };
+            // The face ends at the start line, so the glass stops short of it: a negative bite.
+            p.glass_bite = round2(-place);
+            counts.glass_bites += 1;
+        }
+        for p in s.profiles.iter_mut().filter(|p| matches!(p.role, Role::Mullion | Role::Transom)) {
+            let Some(ends) = nodes.reach.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };
+            let reaches = ends.iter().filter_map(|(outer, v)| {
+                let reach = round2(calcs.get(outer)?.start - v);
+                REACH.contains(&reach).then_some((outer == &frame || outer == &threshold, reach))
+            });
+            let Some((reach, on_default)) = preferring(reaches) else { continue };
+            p.engagement = reach;
+            counts.engagements += 1;
+            counts.engagements_default += usize::from(on_default);
         }
     }
     counts
+}
+
+/// Values in hundredths of a millimetre, counted.
+fn tally(values: impl IntoIterator<Item = f64>) -> BTreeMap<i64, usize> {
+    let mut m = BTreeMap::new();
+    for v in values {
+        *m.entry((v * 100.0).round() as i64).or_default() += 1;
+    }
+    m
+}
+
+/// The most common value; of as common ones the smallest, a positive one first (a sash over its
+/// light before one inside it).
+fn mode(m: &BTreeMap<i64, usize>) -> Option<f64> {
+    m.iter().max_by_key(|&(h, n)| (*n, Reverse(h.abs()), *h)).map(|(h, _)| *h as f64 / 100.0)
+}
+
+/// The most common of the values marked preferred (on the series' default frame), else of all
+/// of them, and whether it came from the preferred ones.
+fn preferring(values: impl IntoIterator<Item = (bool, f64)>) -> Option<(f64, bool)> {
+    let (preferred, all): (Vec<_>, Vec<_>) = values.into_iter().partition(|(p, _)| *p);
+    let preferred = mode(&tally(preferred.into_iter().map(|(_, v)| v)));
+    match preferred {
+        Some(v) => Some((v, true)),
+        None => mode(&tally(all.into_iter().map(|(_, v)| v))).map(|v| (v, false)),
+    }
 }

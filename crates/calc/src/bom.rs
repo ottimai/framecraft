@@ -701,6 +701,9 @@ fn sash_ring(
         return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
     }
     let pane = grow(inner, Sides { bottom: rail.glass_bite, ..Sides::all(leaf.glass_bite) });
+    if !has_room(pane) {
+        return Err(CalcError::Invalid(format!("{} is too small for its glass, set back from the sash", light_name(path))));
+    }
     // The series' sash limits are the window hardware's; a door's hinges and lock carry their own.
     if !opening.is_door() {
         sash_size_warnings(&light_name(path), so, series, warnings);
@@ -893,7 +896,11 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
                 bottom: bite_for(r.edge(Side::Bottom), Side::Bottom),
                 left: bite_for(r.edge(Side::Left), Side::Left),
             };
-            (None, rect, grow(rect, bite))
+            let pane = grow(rect, bite);
+            if !has_room(pane) {
+                return Err(CalcError::Invalid(format!("{name} is too small for its glass, set back from the members round it")));
+            }
+            (None, rect, pane)
         };
         let bead = match series.bead_for(glass.thickness) {
             Ok(b) => {

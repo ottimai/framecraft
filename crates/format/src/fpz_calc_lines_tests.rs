@@ -56,6 +56,14 @@ fn record(slots: &[(&str, u16)], first: [f64; 2], second: f64, extra: u16) -> Ve
     r
 }
 
+/// A node record placing glass in its bead or a bead on its profile: the first profile moved
+/// `depth` through the depth, and the second's end line `result` from the first's start line.
+fn seated(slots: &[(&str, u16)], depth: f64, result: f64) -> Vec<u8> {
+    let mut r = record(slots, [depth, 0.0], 0.0, 0);
+    r[221..231].copy_from_slice(&ext80(result));
+    r
+}
+
 fn node_file(records: &[Vec<u8>]) -> Vec<u8> {
     let mut b = b"FILE_VERSION=3.0".to_vec();
     b.resize(17, 0);
@@ -219,4 +227,100 @@ fn a_sash_without_nodes_on_the_default_frame_takes_the_most_common_overlap() {
     let sash = s.profiles.iter().find(|p| p.code == "S200").unwrap();
     assert_eq!((sash.role, sash.overlap), (Role::Sash, 6.0));
     assert_eq!((import.report.calc.overlaps, import.report.calc.overlaps_default), (1, 0));
+}
+
+#[test]
+fn nodes_keep_beads_glass_and_bars_on_their_frames() {
+    let key = |s: &str, c: &str| (s.to_string(), c.to_string());
+    let records = [
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180)], 0.0, 1.5),
+        // Glass in a bead drawn moved through the depth: still read.
+        seated(&[("COM\\B24.DXF", 8180), ("S70\\V24.DXF", 8510)], 23.5, -12.5),
+        seated(&[("COM\\B24.DXF", 8270), ("S70\\P24.DXF", 8500)], 0.0, -13.0),
+        record(&[("S70\\F100.DXF", 8050), ("S70\\M30.DXF", 8060)], [0.0, 0.0], 37.0, 0),
+        record(&[("S70\\SG1.DXF", 8130), ("S70\\T40.DXF", 8070)], [12.0, 0.0], 14.0, 0),
+        // Moved along the elevation, or with a third profile: left out.
+        record(&[("S70\\F100.DXF", 8050), ("S70\\M30.DXF", 8060)], [0.0, 3.0], 30.0, 0),
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180), ("S70\\V24.DXF", 8510)], 0.0, 9.0),
+        // A sash moved through the depth on its frame is still not read.
+        record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [5.0, 0.0], 30.0, 0),
+    ];
+    let mut nodes = Nodes::default();
+    nodes.read(&node_file(&records)).unwrap();
+    assert_eq!(nodes.bead_places("S70", "S200"), vec![(key("COM", "B24"), 1.5)]);
+    assert_eq!(nodes.seat_places("COM", "B24"), vec![-12.5, -13.0]);
+    assert_eq!(nodes.reaches("S70", "M30"), vec![(key("S70", "F100"), 37.0)]);
+    assert_eq!(nodes.reaches("S70", "T40"), vec![(key("S70", "SG1"), 14.0)]);
+    assert!(nodes.places("S70", "S200").is_empty());
+}
+
+/// S70 again: sash S200 (its glass from 52), frame F100 (from 41.5) and the reduced F050 (from
+/// 30), mullion M30 and transom T40, and beads B24 (lines at 18 and 2.5, so 15.5 across) and B30
+/// (20 and 0) kept in the common series.
+fn archive_with_glass_nodes() -> Vec<u8> {
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let bead = |holder: &str, use_code: u16, bead: &str, v: f64| seated(&[(holder, use_code), (bead, 8180)], 0.0, v);
+    let reach = |frame: &str, bar: &str, use_code: u16, v: f64| record(&[(frame, 8050), (bar, use_code)], [0.0, 0.0], v, 0);
+    let mut records = vec![
+        // The glass sits 12.5 in front of B24's start, 13 of B30's (once 15).
+        seated(&[("COM\\B24.DXF", 8180), ("S70\\V24.DXF", 8510)], 23.5, -12.5),
+        seated(&[("COM\\B24.DXF", 8180), ("S70\\V24.DXF", 8510)], 23.5, -12.5),
+        seated(&[("COM\\B30.DXF", 8180), ("S70\\V24.DXF", 8510)], 0.0, -13.0),
+        seated(&[("COM\\B30.DXF", 8180), ("S70\\V24.DXF", 8510)], 0.0, -15.0),
+        // S200: B24 on its start line (glass 3 in front of it) twice, B30 1 in front (glass 8).
+        bead("S70\\S200.DXF", 8090, "COM\\B24.DXF", 0.0),
+        bead("S70\\S200.DXF", 8090, "COM\\B24.DXF", 0.0),
+        bead("S70\\S200.DXF", 8090, "COM\\B30.DXF", 1.0),
+        // A bead on another face of the frame: the glass 25 away, left out.
+        bead("S70\\F100.DXF", 8050, "COM\\B24.DXF", 22.0),
+        bead("S70\\F100.DXF", 8050, "COM\\B30.DXF", 1.0),
+        // A bead the drawings don't have: nothing.
+        bead("S70\\M30.DXF", 8060, "COM\\B99.DXF", 0.0),
+        // M30 reaches 4.5 into the default frame twice; on the reduced frame flush, three times.
+        reach("S70\\F100.DXF", "S70\\M30.DXF", 8060, 37.0),
+        reach("S70\\F100.DXF", "S70\\M30.DXF", 8060, 37.0),
+        // A coupling bar far into the frame: left out.
+        reach("S70\\F100.DXF", "S70\\M30.DXF", 8060, 2.0),
+    ];
+    records.extend((0..3).map(|_| reach("S70\\F050.DXF", "S70\\M30.DXF", 8060, 30.0)));
+    // T40 only on the reduced frame: 5 more often than 3.
+    records.extend([28.0, 25.0, 25.0].map(|v| reach("S70\\F050.DXF", "S70\\T40.DXF", 8070, v)));
+    zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+        dxf("S70", "S70", "F050", drawn(70.0, 50.0, false, "Telaio ridotto", &[("VC_START", [10.0, 30.0])])),
+        dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+        dxf("S70", "S70", "M30", drawn(70.0, 84.0, false, "Montante", &[("VC_START", [10.0, 74.0]), ("VC_END", [10.0, 10.0])])),
+        dxf("S70", "S70", "T40", drawn(70.0, 84.0, false, "Traverso", &[("VC_START", [10.0, 74.0]), ("VC_END", [10.0, 10.0])])),
+        dxf("COM", "COM", "B24", drawn(20.0, 20.0, false, "Fermavetro", &[("VC_START", [5.0, 18.0]), ("VC_END", [5.0, 2.5])])),
+        dxf("COM", "COM", "B30", drawn(20.0, 20.0, false, "Fermavetro", &[("VC_START", [5.0, 20.0]), ("VC_END", [5.0, 0.0])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        t("pru", "S70;F100;8050\nS70;F050;8050\nS70;S200;8090\nS70;M30;8060\nS70;T40;8070\nCOM;B24;8180\nCOM;B30;8180"),
+        t("prt", "S70;F100;Telaio 70;1;0;41,6;0\nS70;S200;Anta;1;0;41.6;0"),
+        t("pns", "A1;Bead;F.IRD;0.5;S70;24;41.6;COM|B24;;0"),
+    ])
+}
+
+#[test]
+fn glass_and_bar_nodes_set_glass_bites_and_reaches() {
+    let import = import("acme.fpz", &archive_with_glass_nodes()).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let p = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap();
+    assert_eq!(s.defaults.frame, "F100");
+    // S200: the glass 3 in front of its start line by B24 twice (0 + 15.5 − 12.5), 8 by B30
+    // once (1 + 20 − 13): it stops 3 short. F100 has only B30 in range: 8.
+    assert_eq!((p("S200").glass_bite, p("F100").glass_bite), (-3.0, -8.0));
+    // No usable bead node: the bite stays.
+    assert_eq!((p("M30").glass_bite, p("F050").glass_bite), (0.0, 0.0));
+    // M30 reaches 4.5 into the default frame, though its reduced-frame nodes are more; T40 has
+    // only reduced-frame nodes and takes their most common.
+    assert_eq!((p("M30").engagement, p("T40").engagement), (4.5, 5.0));
+    let c = import.report.calc;
+    assert_eq!((c.glass_nodes, c.glass_bites), (10, 2));
+    assert_eq!((c.divider_nodes, c.engagements, c.engagements_default), (9, 2, 1));
+    assert!(
+        import.report.notes.iter().any(|n| n.contains("gave 2 profiles where their glass") && n.contains("gave 2 mullions")),
+        "{:?}",
+        import.report.notes
+    );
+    import.catalog.validate().unwrap();
 }
