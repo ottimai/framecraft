@@ -7,6 +7,11 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-27
+
+Supplier catalogs measure windows with a Z frame where FP Pro does, so their frames and glass
+cut closer. Import the archives again after updating.
+
 ### Fixed
 
 - Supplier catalogs measure a window where its frame's wing starts, as FP Pro does. A Z frame
