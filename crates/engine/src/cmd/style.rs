@@ -4,14 +4,14 @@
 //! A command names its position with `id` (default: the selected one) and its cell with `cell`, a
 //! path such as `0.1` (default: the selected cell; `""` is the whole style).
 
-use framecraft_doc::{Cell, CellPath, Dir, Hand, Meeting, Opening, Style};
-use framecraft_geom::{MeetingKind, limits};
+use framecraft_doc::{Cell, CellPath, Dir, Hand, Meeting, Opening, PieceRef, Style};
+use framecraft_geom::{MeetingKind, Side, limits};
 use serde_json::{Value, json};
 
 use crate::cmd::CommandSpec;
 use crate::cmd::job::to_json;
 use crate::cmd::position::target;
-use crate::params::{get, opt_count, opt_num, opt_string, req_num, req_string};
+use crate::params::{get, opt_count, opt_index, opt_num, opt_string, req_num, req_string};
 use crate::{EngineError, Result, Selection, Session, bad, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -40,6 +40,16 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("style.resize", "Change sizes", "{id?, width? (mm), height? (mm)}", true, resize),
         spec!("style.reset", "4-sided right-angle opening", "{id?, width?, height? (default: the current size)}", true, reset),
         spec!("style.threshold", "Threshold", "{id?, threshold (auto: under a door | always | never)}", true, threshold),
+        spec!(
+            "style.defineProfiles",
+            "Define profiles",
+            "{id?, piece (frame: Frame | sash: Sash | divider: Mullion or transom), cell? (default: the selected cell; a sash's \
+             light, or a divider's split or one of its lights), side? (top | right | bottom | left; \"\": every side of the frame or \
+             sash), divider? (its number in the split, from 0; default: every one), profile (a profile of the position's series; \
+             \"\": the series' default)}",
+            true,
+            define_profiles
+        ),
         spec!("style.info", "Style details", "{id?}", false, info),
     ]
 }
@@ -193,6 +203,76 @@ fn set_part_size(s: &mut Session, p: &Value) -> Result<Value> {
     crate::cmd::ok()
 }
 
+/// Chooses the profile of a piece, or of a ring's sides or a split's dividers at once, from the
+/// position's series (the incumbent's Define profiles, which assigns a code to the pieces picked).
+/// Any of the series' profiles is taken, whatever its role: the incumbent's filter by use only
+/// narrows the list it offers.
+fn define_profiles(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "style.defineProfiles";
+    let (id, cell) = place(s, cmd, p)?;
+    let kind = req_string(cmd, p, "piece")?;
+    let side = match opt_string(cmd, p, "side")? {
+        None => None,
+        Some(t) => Some(Side::ALL.into_iter().find(|d| d.name() == t.trim()).ok_or_else(|| bad(cmd, "`side` must be top, right, bottom or left"))?),
+    };
+    let divider = opt_index(cmd, p, "divider")?;
+    let profile = req_string(cmd, p, "profile")?.trim().to_string();
+    let piece = match kind.trim() {
+        "frame" => PieceRef::Frame(side),
+        "sash" => {
+            let light = s.job()?.position(id)?.style.light(&cell).map_err(crate::refused(cmd))?;
+            if !light.opening.has_sash() {
+                return Err(EngineError::Disabled(cmd.into(), format!("light `{cell}` is fixed: it has no sash")));
+            }
+            PieceRef::Sash(cell.clone(), side)
+        }
+        "divider" => {
+            let split = split_of(s, cmd, id, cell, "it has no dividers")?;
+            if let Ok(Cell::Split(sp)) = s.job()?.position(id)?.style.cell(&split)
+                && sp.meeting.is_some()
+            {
+                let why = format!("the leaves of split `{split}` meet with no mullion: choose their meeting stiles as sash profiles");
+                return Err(EngineError::Disabled(cmd.into(), why));
+            }
+            PieceRef::Divider(split, divider)
+        }
+        _ => return Err(bad(cmd, "`piece` must be frame, sash or divider")),
+    };
+    if side.is_some() && matches!(piece, PieceRef::Divider(..)) {
+        return Err(bad(cmd, "a divider has no sides: name it with `divider`"));
+    }
+    if divider.is_some() && !matches!(piece, PieceRef::Divider(..)) {
+        return Err(bad(cmd, "`divider` names a divider of a split; frames and sashes take `side`"));
+    }
+    let doc = s.doc()?;
+    let series = doc.catalog.series(&doc.job.position(id)?.series).map_err(|e| bad(cmd, e.to_string()))?;
+    let role = match profile.as_str() {
+        "" => None,
+        code => Some(
+            series
+                .profile(code)
+                .map_err(|_| bad(cmd, format!("series {} has no profile `{code}` (see database.profiles)", series.code)))?
+                .role
+                .name(),
+        ),
+    };
+    edit(s, cmd, id, |st| st.define_profile(&piece, &profile))?;
+    let (cell, side, divider) = match &piece {
+        PieceRef::Frame(d) => (None, *d, None),
+        PieceRef::Sash(c, d) => (Some(c.to_string()), *d, None),
+        PieceRef::Divider(c, i) => (Some(c.to_string()), None, *i),
+    };
+    Ok(json!({
+        "id": id,
+        "piece": kind.trim(),
+        "cell": cell,
+        "side": side.map(Side::name),
+        "divider": divider,
+        "profile": profile,
+        "role": role,
+    }))
+}
+
 /// The size `p` gives, else the style's own.
 fn size(cmd: &str, p: &Value, style: &Style) -> Result<(f64, f64)> {
     let width = opt_num(cmd, p, "width")?.unwrap_or(style.width);
@@ -251,14 +331,15 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         .regions
         .iter()
         .map(|r| {
-            json!({
+            Ok(json!({
                 "cell": r.path.to_string(),
                 "x": r.rect.x0, "y": r.rect.y0, "width": r.rect.width(), "height": r.rect.height(),
                 "opening": r.light.opening.name(),
                 "glass": r.light.glass,
-            })
+                "sashProfiles": to_json(&r.light.sash)?,
+            }))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let dividers: Vec<Value> = layout
         .dividers
         .iter()
@@ -276,6 +357,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
                 "at": d.at,
                 "from": d.from,
                 "to": d.to,
+                "profile": d.profile,
             })
         })
         .collect();
@@ -285,6 +367,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         "width": style.width,
         "height": style.height,
         "tree": to_json(&style.root)?,
+        "frameProfiles": to_json(&style.frame)?,
         "lights": lights,
         "dividers": dividers,
         "threshold": style.threshold_name(),

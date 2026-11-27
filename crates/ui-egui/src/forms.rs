@@ -4,8 +4,9 @@
 //! optional ones the user changed; an error stays in the form so the input can be fixed.
 
 use egui::{Align2, Grid, Key, RichText, TextEdit, Vec2};
-use framecraft_doc::{Cell, CellPath, Hand, JobKind, Meeting, Opening, Position, ProfileBasis};
+use framecraft_doc::{Cell, CellPath, Hand, JobKind, Meeting, Opening, Position, ProfileBasis, SideProfiles};
 use framecraft_engine::{ParamDoc, Session, find_command, needs_params, param_docs};
+use framecraft_geom::Side;
 use serde_json::{Map, Value};
 
 use crate::i18n::{fmt, tr};
@@ -57,6 +58,7 @@ pub const NUMBERS: &[&str] = &[
     "discount",
     "vat",
     "cuttingRate",
+    "divider",
     "machiningRate",
     "assemblyRate",
     "installationRate",
@@ -261,12 +263,46 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
                 .map(|c| c.estimate_configs.iter().map(|x| (x.code.clone(), format!("{} — {}", x.code, x.description))).collect())
                 .unwrap_or_default(),
         ),
+        "profile" if cmd == "style.defineProfiles" => Kind::Choice(series_profiles(s)),
+        "side" if cmd == "style.defineProfiles" => {
+            Kind::Choice(Side::ALL.iter().map(|&x| (x.name().to_string(), side_label(x).to_string())).collect())
+        }
         n if NUMBERS.contains(&n) => Kind::Number,
         n if SWITCHES.contains(&n) => Kind::Switch,
         _ => match choices_of(d.note) {
             Some(c) => Kind::Choice(c.into_iter().map(|(v, desc)| (v.to_string(), choice_label(v, desc))).collect()),
             None => Kind::Text,
         },
+    }
+}
+
+/// The profiles of the selected item's series, each by its code, description and role: any of
+/// them can be cut for any piece.
+fn series_profiles(s: &Session) -> Vec<(String, String)> {
+    let Some(code) = selected(s).map(|p| p.series.clone()) else { return Vec::new() };
+    let Ok(doc) = s.doc() else { return Vec::new() };
+    let Some(series) = doc.catalog.series.iter().find(|x| x.code == code) else { return Vec::new() };
+    series
+        .profiles
+        .iter()
+        .map(|p| {
+            let text = if p.description.trim().is_empty() {
+                format!("{} ({})", p.code, p.role.label())
+            } else {
+                format!("{} — {} ({})", p.code, p.description, p.role.label())
+            };
+            (p.code.clone(), text)
+        })
+        .collect()
+}
+
+/// How a side of a frame or sash reads.
+pub fn side_label(side: Side) -> &'static str {
+    match side {
+        Side::Top => tr("Top"),
+        Side::Right => tr("Right"),
+        Side::Bottom => tr("Bottom"),
+        Side::Left => tr("Left"),
     }
 }
 
@@ -368,6 +404,10 @@ pub fn label(name: &str) -> &str {
         "assembly" => tr("Assembly"),
         "installation" => tr("Installation"),
         "direction" => tr("Direction"),
+        "piece" => tr("Piece"),
+        "side" => tr("Side"),
+        "divider" => tr("Divider"),
+        "profile" => tr("Profile"),
         "parts" => tr("Parts"),
         "opening" => tr("Opening"),
         "threshold" => tr("Threshold"),
@@ -477,6 +517,14 @@ fn style_initial(cmd: &str, name: &str, pos: Option<&Position>, cell: &CellPath)
             match name {
                 "meeting" => Some(meeting.map_or("none", |m| m.kind.name()).into()),
                 "main" => Some(meeting.map_or(Hand::Right, |m| m.main).name().into()),
+                _ => None,
+            }
+        }
+        "style.defineProfiles" => {
+            let (piece, chosen) = piece_at(pos?, cell);
+            match name {
+                "piece" => Some(piece.into()),
+                "profile" => Some(chosen),
                 _ => None,
             }
         }
@@ -650,6 +698,25 @@ fn part_size(p: &Position, cell: &CellPath) -> Option<f64> {
     match p.style.cell(&CellPath(parent.to_vec())).ok()? {
         Cell::Split(s) => s.parts.get(*last)?.size,
         Cell::Light(_) => None,
+    }
+}
+
+/// The piece "Define profiles" starts on for the selection `cell` of `p` (a light's sash, a
+/// split's dividers, else the frame) and the profile chosen for it, when every one of its sides
+/// or dividers takes the same ("" for the default).
+fn piece_at(p: &Position, cell: &CellPath) -> (&'static str, String) {
+    let same = |codes: Vec<&str>| {
+        let first = codes.first().copied().unwrap_or_default();
+        if codes.iter().all(|&c| c == first) { first.to_string() } else { String::new() }
+    };
+    let sides = |sp: &SideProfiles| same(Side::ALL.iter().map(|&x| sp.get(x)).collect());
+    match p.style.cell(cell) {
+        Ok(Cell::Light(l)) if l.opening.has_sash() => ("sash", sides(&l.sash)),
+        Ok(Cell::Split(sp)) if sp.meeting.is_none() => {
+            let n = sp.parts.len().saturating_sub(1);
+            ("divider", same((0..n).map(|i| sp.profiles.get(i).map_or("", String::as_str)).collect()))
+        }
+        _ => ("frame", sides(&p.style.frame)),
     }
 }
 

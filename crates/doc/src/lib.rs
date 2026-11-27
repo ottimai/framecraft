@@ -15,7 +15,10 @@ use framecraft_geom::{check_range, limits};
 use serde::{Deserialize, Serialize};
 
 mod style;
-pub use style::{Cell, CellPath, Dir, Divider, Edge, Hand, Layout, Light, MAX_CELLS, MIN_PART_MM, Meeting, Opening, Part, Region, Split, Style};
+pub use style::{
+    Cell, CellPath, Dir, Divider, Edge, Hand, Layout, Light, MAX_CELLS, MIN_PART_MM, Meeting, Opening, Part, PieceRef, Region, SideProfiles, Split,
+    Style,
+};
 
 /// Why an edit or a loaded job was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use framecraft_catalog::{
     Applies, Catalog, Chosen, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, MeetingRule, Pick, Profile, Role, Series, Unit,
 };
-use framecraft_doc::{CellPath, Edge, Hand, Layout, Opening, Position, Region};
+use framecraft_doc::{CellPath, Edge, Hand, Layout, Light, Opening, Position, Region, SideProfiles};
 use framecraft_geom::{Joint, MeetingKind, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
 use serde::Serialize;
 
@@ -573,13 +573,71 @@ fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, l
     ring_of(members, outer, profile.joint, [(profile, role); 4], false, light);
 }
 
-/// Four members round the inside of `outer`: `main` on the top and the sides, and `bottom` (in
-/// its own role) along the bottom when it is another profile. The bottom then butts square
-/// between the sides, which run down past it to the outer edge: a door frame's jambs standing on
-/// the floor beside the threshold, a leaf's stiles beside its bottom rail.
-fn ring_on(members: &mut Vec<Member>, outer: Rect, main: &Profile, role: Role, bottom: Option<(&Profile, Role)>, light: Option<&CellPath>) {
-    let low = bottom.filter(|(b, _)| b.code != main.code);
-    ring_of(members, outer, main.joint, [(main, role), (main, role), low.unwrap_or((main, role)), (main, role)], low.is_some(), light);
+/// The profile chosen for a piece (`what`, for the warning), when it names one the series has.
+/// A code the series lacks (the position's series changed since) takes the default, warned.
+fn picked<'a>(series: &'a Series, code: &str, what: &str, warnings: &mut Vec<String>) -> Option<&'a Profile> {
+    if code.is_empty() {
+        return None;
+    }
+    let found = series.profile(code).ok();
+    let w = format!("{what}: series {} has no profile {code}; the default is used", series.code);
+    if found.is_none() && !warnings.contains(&w) {
+        warnings.push(w);
+    }
+    found
+}
+
+/// A ring's sides in [`Side::ALL`] order: each the profile chosen for it, else `default` gives it.
+/// A bottom chosen of the ring's rail kind or its main kind (a threshold or a frame profile under
+/// a frame, a bottom rail or a sash profile under a sash) takes that profile's role, so a
+/// threshold chosen under a window butts between the jambs and a frame profile under a door
+/// mitres with them.
+fn sides_of<'a>(
+    series: &'a Series,
+    chosen: &SideProfiles,
+    what: &str,
+    default: impl Fn(Side) -> (&'a Profile, Role),
+    warnings: &mut Vec<String>,
+) -> [(&'a Profile, Role); 4] {
+    Side::ALL.map(|side| {
+        let (p, role) = default(side);
+        match picked(series, chosen.get(side), &format!("{what} {}", side.name()), warnings) {
+            None => (p, role),
+            Some(q) if side == Side::Bottom && same_ring(role, q.role) => (q, q.role),
+            Some(q) => (q, role),
+        }
+    })
+}
+
+/// Whether roles `a` and `b` are both a frame's (frame, threshold) or both a sash's (sash,
+/// bottom rail).
+fn same_ring(a: Role, b: Role) -> bool {
+    let frame = |r| matches!(r, Role::Frame | Role::Threshold);
+    let sash = |r| matches!(r, Role::Sash | Role::BottomRail);
+    (frame(a) && frame(b)) || (sash(a) && sash(b))
+}
+
+/// The faces (mm) round a ring of `sides`.
+fn faces_of(sides: &[(&Profile, Role); 4]) -> Sides {
+    per_side(sides, |p| p.face)
+}
+
+/// `f` of the profile on each side of a ring of `sides`.
+fn per_side(sides: &[(&Profile, Role); 4], f: impl Fn(&Profile) -> f64) -> Sides {
+    Sides {
+        top: f(on_side(sides, Side::Top).0),
+        right: f(on_side(sides, Side::Right).0),
+        bottom: f(on_side(sides, Side::Bottom).0),
+        left: f(on_side(sides, Side::Left).0),
+    }
+}
+
+/// Whether a ring's bottom is a rail of its own (`role`: a threshold or a bottom rail) that butts
+/// square between the sides, which run down past it to the outer edge: a door frame's jambs
+/// standing on the floor beside the threshold, a leaf's stiles beside its bottom rail.
+fn is_rail(sides: &[(&Profile, Role); 4], role: Role) -> bool {
+    let (bottom, r) = on_side(sides, Side::Bottom);
+    r == role && bottom.code != on_side(sides, Side::Top).0.code
 }
 
 /// The profile and role on `side` of a ring given in [`Side::ALL`] order.
@@ -643,23 +701,59 @@ struct Cover<'a> {
     at: f64,
 }
 
+/// The default sash ring of a light opening as `opening`, in [`Side::ALL`] order: a door leaf's
+/// profile with its bottom rail, else the series' sash all round.
+fn default_leaf(series: &Series, opening: Opening) -> Result<[(&Profile, Role); 4], CalcError> {
+    let (leaf, rail) = if opening.is_door() {
+        series.door_profiles()?
+    } else {
+        let sash = series.default_profile(Role::Sash)?;
+        (sash, sash)
+    };
+    let low = if rail.code == leaf.code { (leaf, Role::Sash) } else { (rail, Role::BottomRail) };
+    Ok([(leaf, Role::Sash), (leaf, Role::Sash), low, (leaf, Role::Sash)])
+}
+
+/// The sash ring of `light`: each side the profile chosen for it, else the default leaf's.
+fn leaf_sides<'a>(series: &'a Series, light: &Light, path: &CellPath, warnings: &mut Vec<String>) -> Result<[(&'a Profile, Role); 4], CalcError> {
+    let default = default_leaf(series, light.opening)?;
+    Ok(sides_of(series, &light.sash, &format!("{} sash", light_name(path)), |side| on_side(&default, side), warnings))
+}
+
 /// How the light `r` meets the other leaf of its pair, when it is one. The two leaves' meeting
 /// stiles leave the series' gap between their outer edges, and their glass is set symmetrically
 /// about the axis where a mullion would stand: the inner faces are half of the gap and both
-/// stiles' faces from it.
-fn meet_for<'a>(layout: &Layout, r: &Region, opening: Opening, series: &'a Series) -> Result<Option<Meet<'a>>, CalcError> {
+/// stiles' faces from it. Each leaf's stile there is the profile chosen for that side of its sash,
+/// else its leaf's (a rebated pair's second leaf: the rule's rebated stile). The rule is the main
+/// leaf's stile's, else the second leaf's, else the series' leaf's.
+fn meet_for<'a>(layout: &Layout, r: &Region, series: &'a Series, warnings: &mut Vec<String>) -> Result<Option<Meet<'a>>, CalcError> {
     for (side, hand) in [(Side::Right, Hand::Left), (Side::Left, Hand::Right)] {
         let Edge::Divider(j) = r.edge(side) else { continue };
         let Some((d, m)) = layout.dividers.get(j).and_then(|d| d.meeting.map(|m| (d, m))) else { continue };
-        let leaf = if opening.is_door() { series.door_profiles()?.0 } else { series.default_profile(Role::Sash)? };
-        let (rule, p) = series.meeting(leaf, m.kind)?;
-        let secondary = hand != m.main;
-        let secondary_face = match m.kind {
-            MeetingKind::Rebated => p.face,
-            MeetingKind::Cover => leaf.face,
+        let across = match side {
+            Side::Right => Side::Left,
+            _ => Side::Right,
         };
-        let stile = if secondary && m.kind == MeetingKind::Rebated { p } else { leaf };
-        let half = (rule.gap + secondary_face + leaf.face) / 2.0;
+        let other = layout.regions.iter().find(|o| o.edge(across) == Edge::Divider(j)).unwrap_or(r);
+        // Each leaf's stile at the meeting, and whether it was chosen for the piece.
+        let stile_of = |region: &Region, at: Side, warnings: &mut Vec<String>| -> Result<(&'a Profile, bool), CalcError> {
+            let chosen = series.profile(region.light.sash.get(at)).is_ok();
+            Ok((on_side(&leaf_sides(series, &region.light, &region.path, warnings)?, at).0, chosen))
+        };
+        let secondary = hand != m.main;
+        let ((main_stile, _), (second, second_chosen)) = if secondary {
+            (stile_of(other, across, warnings)?, stile_of(r, side, warnings)?)
+        } else {
+            (stile_of(r, side, warnings)?, stile_of(other, across, warnings)?)
+        };
+        let main_region = if secondary { other } else { r };
+        let fallback = on_side(&default_leaf(series, main_region.light.opening)?, Side::Top).0;
+        let (rule, p) = series
+            .meeting(main_stile, m.kind)
+            .or_else(|e| series.meeting(second, m.kind).or_else(|_| series.meeting(fallback, m.kind)).map_err(|_| e))?;
+        let second_stile = if m.kind == MeetingKind::Rebated && !second_chosen { p } else { second };
+        let stile = if secondary { second_stile } else { main_stile };
+        let half = (rule.gap + second_stile.face + main_stile.face) / 2.0;
         let edge = if side == Side::Right { d.at - half + stile.face } else { d.at + half - stile.face };
         let cover = (secondary && m.kind == MeetingKind::Cover).then_some(Cover { profile: p, rule, divider: j, at: d.at });
         return Ok(Some(Meet { side, edge, stile, cover }));
@@ -758,26 +852,23 @@ fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<
 
 /// The sash of an opening light `rect` (`path`): its members, and the sash's outer rect, the
 /// visible glass inside it and the pane. A door leaf has its own profile and a bottom rail; a
-/// window sash is the series' sash all round. A leaf meeting another (`meet`) has its outer edge
-/// there where the pair puts it, and its meeting stile on that side.
+/// window sash is the series' sash all round; a side with a profile chosen for it takes that one,
+/// overlapping the light by its own overlap. A leaf meeting another (`meet`) has its outer edge
+/// there where the pair puts it, and its meeting stile on that side. The corners are cut the way
+/// the top profile's are.
 fn sash_ring(
     members: &mut Vec<Member>,
     rect: Rect,
     path: &CellPath,
-    opening: Opening,
+    light: &Light,
     series: &Series,
     meet: Option<&Meet<'_>>,
     warnings: &mut Vec<String>,
 ) -> Result<(Rect, Rect, Rect), CalcError> {
-    let (leaf, rail) = if opening.is_door() {
-        series.door_profiles()?
-    } else {
-        let sash = series.default_profile(Role::Sash)?;
-        (sash, sash)
-    };
-    let mut so = grow(rect, Sides { bottom: rail.overlap, ..Sides::all(leaf.overlap) });
-    let low = if rail.code == leaf.code { (leaf, Role::Sash) } else { (rail, Role::BottomRail) };
-    let mut sides = [(leaf, Role::Sash), (leaf, Role::Sash), low, (leaf, Role::Sash)];
+    let opening = light.opening;
+    let mut sides = leaf_sides(series, light, path, warnings)?;
+    let mut so = grow(rect, per_side(&sides, |p| p.overlap));
+    let leaf = on_side(&sides, Side::Top).0;
     if let Some(m) = meet {
         match m.side {
             Side::Left => (so.x0, sides[3]) = (m.edge, (m.stile, Role::Sash)),
@@ -787,18 +878,12 @@ fn sash_ring(
     if !has_room(so) {
         return Err(CalcError::Invalid(format!("{} has no room for its leaf beside the other one", light_name(path))));
     }
-    ring_of(members, so, leaf.joint, sides, rail.code != leaf.code, Some(path));
-    let per_side = |f: fn(&Profile) -> f64| Sides {
-        top: f(on_side(&sides, Side::Top).0),
-        right: f(on_side(&sides, Side::Right).0),
-        bottom: f(on_side(&sides, Side::Bottom).0),
-        left: f(on_side(&sides, Side::Left).0),
-    };
-    let inner = inset(so, per_side(|p| p.face));
+    ring_of(members, so, leaf.joint, sides, is_rail(&sides, Role::BottomRail), Some(path));
+    let inner = inset(so, faces_of(&sides));
     if !has_room(inner) {
         return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
     }
-    let pane = grow(inner, per_side(|p| p.glass_bite));
+    let pane = grow(inner, per_side(&sides, |p| p.glass_bite));
     if !has_room(pane) {
         return Err(CalcError::Invalid(format!("{} is too small for its glass, set back from the sash", light_name(path))));
     }
@@ -817,11 +902,6 @@ fn kit_kind(opening: Opening) -> Applies {
         Opening::Door { .. } => Applies::Door,
         Opening::Hopper | Opening::Awning | Opening::Fixed => Applies::Hung,
     }
-}
-
-/// The faces (mm) round a ring of `main` with `bottom` along its bottom.
-fn ring_faces(main: &Profile, bottom: &Profile) -> Sides {
-    Sides { top: main.face, right: main.face, bottom: bottom.face, left: main.face }
 }
 
 /// The cutting list: identical pieces together, frame first, longest first. Each member is cut
@@ -909,15 +989,19 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     let qty = u64::from(position.qty);
     let mut warnings = Vec::new();
     // Under a door, the frame's bottom is the threshold (the frame's own profile without one).
-    let sill = if style.has_threshold(&layout) { series.threshold_profile()? } else { frame };
-    let frame_face = ring_faces(frame, sill);
+    // A side with a profile chosen for it takes that one; the corners are cut the way the top
+    // profile's are.
+    let sill = if style.has_threshold(&layout) { (series.threshold_profile()?, Role::Threshold) } else { (frame, Role::Frame) };
+    let fsides = sides_of(series, &style.frame, "frame", |side| if side == Side::Bottom { sill } else { (frame, Role::Frame) }, &mut warnings);
+    let frame_face = faces_of(&fsides);
+    let frame_bite = per_side(&fsides, |p| p.glass_bite);
 
     let outer = Rect::new(0.0, 0.0, style.width, style.height);
-    if style.width <= 2.0 * frame.face || style.height <= frame.face + sill.face {
-        return Err(CalcError::Invalid(format!("{} × {} mm leaves no room inside the {} mm frame", style.width, style.height, frame.face)));
+    if style.width <= frame_face.left + frame_face.right || style.height <= frame_face.top + frame_face.bottom {
+        return Err(CalcError::Invalid(format!("{} × {} mm leaves no room inside the {} mm frame", style.width, style.height, frame_face.top)));
     }
     let mut members = Vec::new();
-    ring_on(&mut members, outer, frame, Role::Frame, Some((sill, Role::Threshold)), None);
+    ring_of(&mut members, outer, on_side(&fsides, Side::Top).0.joint, fsides, is_rail(&fsides, Role::Threshold), None);
 
     // Mullions and transoms. A divider stops at the inner face of the frame, or at the axis of a
     // divider less half that divider's face. Where two leaves meet there is none.
@@ -926,7 +1010,18 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         .iter()
         .map(|d| match d.meeting {
             Some(_) => Ok(None),
-            None => series.default_profile(if d.is_vertical() { Role::Mullion } else { Role::Transom }).map(Some),
+            None => {
+                let what = format!(
+                    "{} {} of split {}",
+                    if d.is_vertical() { "mullion" } else { "transom" },
+                    d.index,
+                    if d.split.is_root() { "root".into() } else { d.split.to_string() }
+                );
+                match picked(series, &d.profile, &what, &mut warnings) {
+                    Some(p) => Ok(Some(p)),
+                    None => series.default_profile(if d.is_vertical() { Role::Mullion } else { Role::Transom }).map(Some),
+                }
+            }
         })
         .collect::<Result<_, _>>()?;
     // What bounds a light or a divider's end on `side`: the frame member there, or a divider.
@@ -938,8 +1033,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     };
     let bite_for = |e: Edge, side: Side| -> f64 {
         match e {
-            Edge::Frame if side == Side::Bottom => sill.glass_bite,
-            Edge::Frame => frame.glass_bite,
+            Edge::Frame => frame_bite.get(side),
             Edge::Divider(j) => div.get(j).copied().flatten().map_or(0.0, |p| p.glass_bite),
         }
     };
@@ -991,8 +1085,8 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         let glass = catalog.infill(code)?;
         let opening = r.light.opening;
         let (sash_rect, visible, pane) = if opening.has_sash() {
-            let meet = meet_for(&layout, r, opening, series)?;
-            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, opening, series, meet.as_ref(), &mut warnings)?;
+            let meet = meet_for(&layout, r, series, &mut warnings)?;
+            let (so, inner, pane) = sash_ring(&mut members, rect, &r.path, &r.light, series, meet.as_ref(), &mut warnings)?;
             if let Some(cover) = meet.as_ref().and_then(|m| m.cover.as_ref()) {
                 cover_member(&mut members, so, cover, opening.is_door(), &r.path)?;
             }

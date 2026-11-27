@@ -1,6 +1,6 @@
 use super::{
     Cell, CellPath, Dir, DocError, Edge, Hand, Job, JobStatus, KitPick, KitSwap, Light, MAX_CELLS, MAX_KIT_PICKS, Meeting, NewPosition, Opening,
-    Style,
+    PieceRef, Style,
 };
 use framecraft_geom::{MeetingKind, Rect, Side, limits};
 
@@ -113,7 +113,7 @@ fn merge_keeps_the_first_light() {
     s.split(&p("0"), Dir::Horizontal, 3).unwrap();
     assert_eq!(s.layout().unwrap().regions.len(), 4);
     s.merge(&CellPath::root()).unwrap();
-    assert_eq!(s.root, Cell::Light(Light { opening: Opening::TiltTurn { hinge: Hand::Left }, glass: String::new() }));
+    assert_eq!(s.root, Cell::Light(Light { opening: Opening::TiltTurn { hinge: Hand::Left }, ..Light::default() }));
 }
 
 #[test]
@@ -502,4 +502,55 @@ fn two_leaves_meet_without_a_mullion() {
     assert!(s.layout().unwrap().dividers.is_empty());
     s.split(&CellPath::root(), Dir::Vertical, 2).unwrap();
     assert_eq!(s.layout().unwrap().dividers[0].meeting, None);
+}
+
+/// Define profiles: a code on a frame side, a sash side or a divider, all four sides or every
+/// divider at once, and "" back to the series' default; the file keeps only what was chosen.
+#[test]
+fn pieces_take_the_profiles_chosen_for_them() {
+    let mut s = Style::new(1800.0, 1400.0);
+    let plain = serde_json::to_string(&s).unwrap();
+    s.split(&CellPath::root(), Dir::Vertical, 3).unwrap();
+    s.set_opening(&p("1"), Opening::Casement { hinge: Hand::Left, outward: false }).unwrap();
+    s.define_profile(&PieceRef::Frame(Some(Side::Bottom)), " SILL ").unwrap();
+    assert_eq!((s.frame.get(Side::Bottom), s.frame.get(Side::Top)), ("SILL", ""));
+    s.define_profile(&PieceRef::Frame(None), "F2").unwrap();
+    assert!(Side::ALL.iter().all(|d| s.frame.get(*d) == "F2"));
+    s.define_profile(&PieceRef::Sash(p("1"), Some(Side::Left)), "S2").unwrap();
+    assert_eq!(s.light(&p("1")).unwrap().sash.get(Side::Left), "S2");
+    s.define_profile(&PieceRef::Divider(CellPath::root(), Some(1)), "M2").unwrap();
+    assert_eq!(s.layout().unwrap().dividers.iter().map(|d| d.profile.as_str()).collect::<Vec<_>>(), ["", "M2"]);
+    s.define_profile(&PieceRef::Divider(CellPath::root(), None), "M3").unwrap();
+    assert!(s.layout().unwrap().dividers.iter().all(|d| d.profile == "M3"));
+    // A copy of a light keeps its sash's profiles.
+    s.split(&p("1"), Dir::Horizontal, 2).unwrap();
+    assert_eq!(s.light(&p("1.1")).unwrap().sash.get(Side::Left), "S2");
+    let json = serde_json::to_string(&s).unwrap();
+    assert_eq!(serde_json::from_str::<Style>(&json).unwrap(), s);
+
+    // Refused, and the style left as it was: a sash on a split, dividers on a light, a divider the
+    // split doesn't have, a code too long.
+    let before = s.clone();
+    assert!(s.define_profile(&PieceRef::Sash(p("1"), None), "S").is_err());
+    assert!(s.define_profile(&PieceRef::Divider(p("0"), None), "M").is_err());
+    let e = s.define_profile(&PieceRef::Divider(CellPath::root(), Some(2)), "M").unwrap_err();
+    assert!(e.to_string().contains("has 2 dividers"), "{e}");
+    assert!(s.define_profile(&PieceRef::Frame(None), &"x".repeat(limits::MAX_TEXT + 1)).is_err());
+    assert!(s.define_profile(&PieceRef::Sash(p("9"), None), "S").is_err());
+    assert_eq!(s, before);
+    // A file whose split lists more profiles than it has dividers is refused.
+    let hostile = json.replace(r#""profiles":["M3","M3"]"#, r#""profiles":["M3","M3","M3"]"#);
+    assert_ne!(hostile, json);
+    assert!(serde_json::from_str::<Style>(&hostile).unwrap().validate().is_err());
+
+    // "" is the series' default again, and a style with nothing chosen writes as before.
+    s.merge(&p("1")).unwrap();
+    s.define_profile(&PieceRef::Frame(None), "").unwrap();
+    s.define_profile(&PieceRef::Divider(CellPath::root(), None), "").unwrap();
+    s.merge(&CellPath::root()).unwrap();
+    s.define_profile(&PieceRef::Sash(CellPath::root(), None), "").unwrap();
+    let mut fresh = Style::new(1800.0, 1400.0);
+    fresh.set_opening(&CellPath::root(), s.light(&CellPath::root()).unwrap().opening).unwrap();
+    assert_eq!(serde_json::to_string(&s).unwrap(), serde_json::to_string(&fresh).unwrap());
+    assert!(!plain.contains("profiles") && !plain.contains("sash") && !plain.contains("frame"), "{plain}");
 }

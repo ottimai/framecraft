@@ -83,6 +83,43 @@ fn the_meeting_form_opens_with_the_current_meeting() {
 }
 
 #[test]
+fn define_profiles_form_offers_the_series_profiles_for_the_selected_piece() {
+    let (mut s, id) = with_item();
+    let form = |s: &Session| Form::for_command("style.defineProfiles", s).unwrap();
+    let value = |f: &Form, name: &str| f.fields.iter().find(|x| x.name == name).unwrap().value.clone();
+    // The whole fixed window: the frame, on the series' default. The item and cell come from the
+    // selection.
+    let f = form(&s);
+    let names: Vec<_> = f.fields.iter().map(|x| x.name).collect();
+    assert_eq!(names, ["piece", "side", "divider", "profile"]);
+    assert_eq!((value(&f, "piece"), value(&f, "profile")), ("frame".to_string(), String::new()));
+    let Kind::Choice(profiles) = &f.fields[3].kind else { panic!("{:?}", f.fields[3].kind) };
+    assert_eq!(profiles[0], (String::new(), format!("({})", tr("the series' default"))));
+    let threshold = profiles.iter().find(|(v, _)| v == "D70-500").unwrap();
+    assert!(threshold.1.starts_with("D70-500") && threshold.1.ends_with(&format!("({})", tr("Threshold"))), "{threshold:?}");
+    let Kind::Choice(sides) = &f.fields[1].kind else { panic!("{:?}", f.fields[1].kind) };
+    let sides: Vec<_> = sides.iter().map(|(v, _)| v.as_str()).collect();
+    assert_eq!(sides, ["", "top", "right", "bottom", "left"]);
+    assert!(matches!(f.fields[2].kind, Kind::Number));
+    // Nothing but the piece and profile goes unless changed: every side.
+    assert_eq!(f.params().unwrap(), json!({"id": id, "cell": "", "piece": "frame", "profile": ""}));
+    // A split's dividers, then a sash with a code chosen for every side.
+    s.execute("style.addMullion", &json!({"id": id})).unwrap();
+    s.execute("position.select", &json!({"id": id, "cell": ""})).unwrap();
+    assert_eq!(value(&form(&s), "piece"), "divider");
+    s.execute("style.defineProfiles", &json!({"id": id, "piece": "divider", "profile": "D70-350"})).unwrap();
+    assert_eq!(value(&form(&s), "profile"), "D70-350");
+    s.execute("style.setOpening", &json!({"id": id, "cell": "1", "opening": "casement_left"})).unwrap();
+    s.execute("position.select", &json!({"id": id, "cell": "1"})).unwrap();
+    s.execute("style.defineProfiles", &json!({"id": id, "piece": "sash", "profile": "D70-400"})).unwrap();
+    assert_eq!((value(&form(&s), "piece"), value(&form(&s), "profile")), ("sash".to_string(), "D70-400".to_string()));
+    // One side apart: no single code to start on.
+    s.execute("style.defineProfiles", &json!({"id": id, "piece": "sash", "side": "top", "profile": "D70-200"})).unwrap();
+    assert_eq!(value(&form(&s), "profile"), "");
+    assert_eq!((label("piece"), label("side"), label("profile")), (tr("Piece"), tr("Side"), tr("Profile")));
+}
+
+#[test]
 fn edit_forms_open_with_the_current_values() {
     let (s, _) = with_item();
     let form = Form::for_command("style.resize", &s).unwrap();

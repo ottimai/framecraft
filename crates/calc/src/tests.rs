@@ -1,6 +1,6 @@
 use framecraft_catalog::{Catalog, Role, demo70};
-use framecraft_doc::{CellPath, Dir, Hand, Job, Meeting, NewPosition, Opening, Pricing, ProfileBasis};
-use framecraft_geom::{MeetingKind, Rect, limits};
+use framecraft_doc::{CellPath, Dir, Hand, Job, Meeting, NewPosition, Opening, PieceRef, Pricing, ProfileBasis};
+use framecraft_geom::{MeetingKind, Rect, Side, limits};
 
 use super::{CalcError, Cascade, bom, calc_job, cascade, mm1, money, uw};
 
@@ -1233,4 +1233,109 @@ fn two_door_leaves_meet_with_a_cover_cut_short_at_the_top() {
     assert_close(cover.length, left.height() - 15.0);
     assert_close(cover.outline[0].y, left.y0 + 15.0);
     assert_close(cover.outline[2].y, left.y1);
+}
+
+/// The hand-checked window with `pieces` given the profiles chosen for them.
+fn chosen(pieces: &[(PieceRef, &str)]) -> super::Bom {
+    let mut job = two_light_job(1);
+    let id = job.positions.front().unwrap().id;
+    job.update_position(id, |pos| pieces.iter().try_for_each(|(piece, code)| pos.style.define_profile(piece, code))).unwrap();
+    bom(job.positions.front().unwrap(), &cat()).unwrap()
+}
+
+fn member(b: &super::Bom, role: Role, side: Side) -> &super::Member {
+    b.members.iter().find(|m| m.role == role && m.side == Some(side)).unwrap()
+}
+
+/// Define profiles on the frame: a 25 mm threshold chosen for the bottom of the hand-checked
+/// window butts square between the jambs, which run down to the floor; the light, the mullion and
+/// the glass end 25 mm from the bottom, not 50.
+#[test]
+fn a_frame_side_takes_the_profile_chosen_for_it() {
+    let b = chosen(&[(PieceRef::Frame(Some(Side::Bottom)), "D70-500")]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let sill = member(&b, Role::Threshold, Side::Bottom);
+    assert_eq!((sill.profile.as_str(), sill.length, sill.angles), ("D70-500", 1100.0, [90.0, 90.0]));
+    let top = member(&b, Role::Frame, Side::Top);
+    assert_eq!((top.profile.as_str(), top.length, top.angles), ("D70-100", 1200.0, [45.0, 45.0]));
+    let jamb = member(&b, Role::Frame, Side::Left);
+    assert_eq!(jamb.length, 1400.0);
+    assert!(jamb.angles.contains(&45.0) && jamb.angles.contains(&90.0), "{:?}", jamb.angles);
+    assert_rect(b.lights[0].rect, 50.0, 50.0, 560.0, 1375.0);
+    assert_rect(b.lights[0].pane, 36.0, 36.0, 574.0, 1389.0);
+    let mullion = b.members.iter().find(|m| m.role == Role::Mullion).unwrap();
+    assert_eq!(mullion.length, 1325.0);
+    // The same code all round is the default ring again: mitred, with no threshold.
+    let all = chosen(&[(PieceRef::Frame(None), "D70-100")]);
+    assert_eq!(all.members.iter().filter(|m| m.role == Role::Frame).map(|m| m.length).collect::<Vec<_>>(), [1200.0, 1400.0, 1200.0, 1400.0]);
+}
+
+/// Define profiles on a sash: the 72 mm meeting sash on its right side narrows the glass by 12 mm
+/// there, and a 140 mm bottom rail under it butts between the stiles like a door leaf's.
+#[test]
+fn a_sash_side_takes_the_profile_chosen_for_it() {
+    let right = PieceRef::Sash(p("1"), Some(Side::Right));
+    let b = chosen(&[(right.clone(), "D70-210")]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let sash = &b.lights[1];
+    assert_rect(sash.sash.unwrap(), 632.0, 42.0, 1158.0, 1358.0);
+    assert_rect(sash.visible, 692.0, 102.0, 1086.0, 1298.0);
+    assert_rect(sash.pane, 678.0, 88.0, 1100.0, 1312.0);
+    // Mitred to the 60 mm rails through the inner corner: atan(72 / 60) at both ends.
+    let stile = member(&b, Role::Sash, Side::Right);
+    assert_eq!((stile.profile.as_str(), stile.length), ("D70-210", 1316.0));
+    let mitre = (72.0f64 / 60.0).atan().to_degrees();
+    assert!(stile.angles.iter().all(|a| close(*a, mitre, 1e-9)), "{:?}", stile.angles);
+
+    let b = chosen(&[(right, "D70-210"), (PieceRef::Sash(p("1"), Some(Side::Bottom)), "D70-450")]);
+    let rail = member(&b, Role::BottomRail, Side::Bottom);
+    assert_eq!((rail.profile.as_str(), rail.length, rail.angles), ("D70-450", 526.0 - 60.0 - 72.0, [90.0, 90.0]));
+    assert_close(b.lights[1].visible.y1, 1358.0 - 140.0);
+    assert_eq!(member(&b, Role::Sash, Side::Left).length, 1316.0, "the stiles run down past the rail");
+}
+
+/// Define profiles on a divider: the 72 mm sash mullion chosen for the hand-checked window's
+/// mullion gives both lights 4 mm more.
+#[test]
+fn a_divider_takes_the_profile_chosen_for_it() {
+    let b = chosen(&[(PieceRef::Divider(CellPath::root(), Some(0)), "D70-350")]);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mullion = b.members.iter().find(|m| m.role == Role::Mullion).unwrap();
+    assert_eq!((mullion.profile.as_str(), mullion.outline[0].x, mullion.outline[2].x), ("D70-350", 564.0, 636.0));
+    assert_rect(b.lights[0].rect, 50.0, 50.0, 564.0, 1350.0);
+    assert_rect(b.lights[1].rect, 636.0, 50.0, 1150.0, 1350.0);
+}
+
+/// A code the position's series doesn't have (the series changed since it was chosen) takes the
+/// default, warned once.
+#[test]
+fn a_chosen_profile_the_series_lacks_takes_the_default() {
+    let b = chosen(&[(PieceRef::Frame(None), "NOPE"), (PieceRef::Divider(CellPath::root(), None), "NOPE2")]);
+    assert_eq!(b.members.iter().filter(|m| m.role == Role::Frame).map(|m| m.length).collect::<Vec<_>>(), [1200.0, 1400.0, 1200.0, 1400.0]);
+    assert!(b.members.iter().any(|m| m.profile == "D70-300"));
+    assert!(b.warnings.iter().any(|w| w == "frame top: series D70 has no profile NOPE; the default is used"), "{:?}", b.warnings);
+    assert!(b.warnings.iter().any(|w| w.contains("mullion 0 of split root") && w.contains("NOPE2")), "{:?}", b.warnings);
+    assert_eq!(b.warnings.len(), 5, "{:?}", b.warnings);
+}
+
+/// A profile chosen for the second leaf's meeting stile wins over the rule's rebated one: two
+/// plain 60 mm stiles, the glass still symmetric about the axis.
+#[test]
+fn a_meeting_stile_chosen_for_the_second_leaf_wins_over_the_rules() {
+    let mut job = Job::new("J1", "demo");
+    let id = job.add_position(window(1400.0, 1500.0, 1)).unwrap();
+    job.update_position(id, |pos| {
+        pos.style.set_opening(&CellPath::root(), Opening::Casement { hinge: Hand::Left, outward: false })?;
+        pos.style.split(&CellPath::root(), Dir::Vertical, 2)?;
+        pos.style.set_meeting(&CellPath::root(), Some(Meeting { kind: MeetingKind::Rebated, main: Hand::Right }))
+    })
+    .unwrap();
+    let rule = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    let left = |b: &super::Bom| b.members.iter().find(|m| m.light == Some(p("0")) && m.side == Some(Side::Right)).unwrap().profile.clone();
+    assert_eq!(left(&rule), "D70-210");
+    job.update_position(id, |pos| pos.style.define_profile(&PieceRef::Sash(p("0"), Some(Side::Right)), "D70-200")).unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat()).unwrap();
+    assert_eq!(left(&b), "D70-200");
+    assert_close(b.lights[0].pane.width(), b.lights[1].pane.width());
+    assert_close(b.lights[1].sash.unwrap().x0 - b.lights[0].sash.unwrap().x1, -30.0);
 }
