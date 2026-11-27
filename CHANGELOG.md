@@ -26,6 +26,12 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 - A series without a default sash, mullion or transom, such as fixed glazing, calculates its
   windows. Only a window that opens or is split needs them, and one that does is an error naming
   what the series lacks (M1.an).
+- Supplier catalogs read a profile's face and section from the right side of its drawing. About
+  one drawing in fourteen is drawn with the profile's outer edge at its top or right, as the
+  drawing's local frame (`FP_LCS_ORIG`, `FP_LCS_INTERN`, `FP_LCS_HOT`) says, and its face was
+  measured from the wrong edge: Aluk's PL80 frame took 36 mm from the light instead of 78, so a
+  1200 × 1400 mm fixed window's verticals were cut 1328 mm instead of 1244 (M1.ao). Import the
+  archives again to get them.
 
 ## [0.2.0] - 2026-11-27
 

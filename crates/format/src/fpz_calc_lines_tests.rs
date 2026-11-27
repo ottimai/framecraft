@@ -324,3 +324,70 @@ fn glass_and_bar_nodes_set_glass_bites_and_reaches() {
     );
     import.catalog.validate().unwrap();
 }
+
+/// The local frame's three markers with the origin at `origin`, the light towards `intern` and
+/// the inside towards `hot` (each a unit step from the origin), relative to the drawing's corner.
+fn lcs(origin: [f64; 2], intern: [f64; 2], hot: [f64; 2]) -> [(&'static str, [f64; 2]); 3] {
+    let step = |d: [f64; 2]| [origin[0] + 10.0 * d[0], origin[1] + 10.0 * d[1]];
+    [("FP_LCS_ORIG", origin), ("FP_LCS_INTERN", step(intern)), ("FP_LCS_HOT", step(hot))]
+}
+
+#[test]
+fn the_local_frame_says_which_side_the_lines_are_measured_from() {
+    let calc = |depth: f64, face: f64, turned: bool, marks: &[(&str, [f64; 2])]| {
+        let d = drawing::parse(&drawn(depth, face, turned, "Telaio", marks)).unwrap();
+        let c = calc_of(&d, d.bbox().unwrap()).unwrap();
+        (c.start, c.end, c.extent, c.turned, c.face_from_max, c.depth_from_max)
+    };
+    // Drawn the usual way with the origin at the extent's top right, the light below it and the
+    // inside to its left (Aluk's PL80 frame K154): the start is 78 down from the top, not 36 up.
+    let mut marks = vec![("VC_START", [10.0, 36.0]), ("VC_END", [10.0, 114.0])];
+    marks.extend(lcs([140.0, 114.0], [0.0, -1.0], [-1.0, 0.0]));
+    assert_eq!(calc(140.0, 114.0, false, &marks), (78.0, Some(0.0), 114.0, false, true, true));
+    // Turned, the origin at the extent's right (Aluk's 45N sash K1345): 69 from the right.
+    let mut marks = vec![("HC_START", [22.0, 0.3]), ("HC_END", [69.5, 44.7])];
+    marks.extend(lcs([91.0, 45.0], [-1.0, 0.0], [0.0, -1.0]));
+    assert_eq!(calc(45.0, 91.0, true, &marks), (69.0, Some(21.5), 91.0, true, true, true));
+    // The origin at the minimum, the inside the other way: the lines from the minimum.
+    let mut marks = vec![("VC_START", [10.0, 41.5])];
+    marks.extend(lcs([0.0, 0.0], [0.0, 1.0], [1.0, 0.0]));
+    assert_eq!(calc(70.0, 66.0, false, &marks), (41.5, None, 66.0, false, false, false));
+    let mut marks = vec![("VC_START", [10.0, 41.5])];
+    marks.extend(lcs([70.0, 0.0], [0.0, 1.0], [-1.0, 0.0]));
+    assert_eq!(calc(70.0, 66.0, false, &marks), (41.5, None, 66.0, false, false, true));
+    // A frame off the extent's side, or not along the drawing's axes, or cut short: from the
+    // minimum, as without one.
+    for frame in
+        [lcs([140.0, 100.0], [0.0, -1.0], [-1.0, 0.0]), lcs([140.0, 114.0], [-1.0, -1.0], [-1.0, 0.0]), lcs([140.0, 114.0], [-1.0, 0.0], [0.0, -1.0])]
+    {
+        let mut marks = vec![("VC_START", [10.0, 36.0])];
+        marks.extend(frame);
+        let (start, _, _, _, from_max, _) = calc(140.0, 114.0, false, &marks);
+        assert_eq!((start, from_max), (36.0, false), "{frame:?}");
+    }
+    let marks = [("VC_START", [10.0, 36.0]), ("FP_LCS_ORIG", [140.0, 114.0]), ("FP_LCS_INTERN", [140.0, 104.0])];
+    assert!(!calc(140.0, 114.0, false, &marks).4);
+}
+
+#[test]
+fn a_profile_drawn_from_its_far_side_takes_its_face_and_section_from_it() {
+    // PL80-like: a 140 deep, 114 wide frame drawn with its outer edge at the top and its inside
+    // to the left, a notch drawn at the bottom left: the inside of the light, near the warm side.
+    let mut marks = vec![("VC_START", [10.0, 36.0]), ("VC_END", [10.0, 114.0])];
+    marks.extend(lcs([140.0, 114.0], [0.0, -1.0], [-1.0, 0.0]));
+    let mut frame = String::from_utf8(drawn(140.0, 114.0, false, "Telaio", &marks)).unwrap();
+    let notch = "  0\r\nLINE\r\n  8\r\n0\r\n 10\r\n1505\r\n 20\r\n-815\r\n 11\r\n1510\r\n 21\r\n-815\r\n";
+    frame = frame.replacen("  0\r\nATTDEF", &format!("{notch}  0\r\nATTDEF"), 1);
+    let zip = zip_of(&[
+        dxf("P80", "P80", "K154", frame.into_bytes()),
+        ("Accessori/ACME/Acme.pru".into(), b"P80;K154;8050\r\n".to_vec()),
+        ("Accessori/ACME/Acme.prt".into(), b"P80;K154;Telaio;1;0;41.6;0\r\n".to_vec()),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let p = import.catalog.series("P80").unwrap().profiles.iter().find(|p| p.code == "K154").unwrap().clone();
+    assert_eq!((p.face, p.depth), (78.0, 140.0));
+    // The notch, 5 to 10 mm in from the drawing's left and 5 up from its bottom, is 109 from the
+    // outer edge along the face and 130 to 135 from the outside through the depth.
+    assert!(p.section.iter().any(|path| path == &vec![[109.0, 135.0], [109.0, 130.0]]), "{:?}", p.section);
+    assert_eq!((import.report.calc.drawings, import.report.calc.from_max), (1, 1));
+}
