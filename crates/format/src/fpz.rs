@@ -19,8 +19,10 @@
 //!
 //! Drawing axes: the archives draw a section with the outside to the left and the glazing at the
 //! top, so a drawing's x runs through the depth and its y along the face; a drawing whose
-//! calculation lines are `HC_*` is turned a quarter, its x along the face. FrameCraft's sections
-//! run x along the face and y through the depth, both from the extent's corner.
+//! calculation lines are `HC_*` is turned a quarter, its x along the face. Either way the
+//! drawing's local frame (`FP_LCS_*`, see the `calc_lines` module) may start the face or the depth
+//! at the extent's maximum. FrameCraft's sections run x along the face from the outer edge and y
+//! through the depth from the outside, both from the extent's corner.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
@@ -53,7 +55,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 23;
+pub const IMPORT_VERSION: u32 = 24;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -271,9 +273,10 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         ));
     }
     report.notes.push(format!(
-        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold); {} bead and glass nodes gave {} profiles where their glass's edge is, set as a negative glass bite (the glass stops that far short of the line the face ends at); {} frame–mullion and frame–transom nodes gave {} mullions and transoms how far they reach into the frame ({} of them on the series' default frame or threshold).",
+        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter, {} measured from the extent's far side, where their local frame puts the outer edge), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold); {} bead and glass nodes gave {} profiles where their glass's edge is, set as a negative glass bite (the glass stops that far short of the line the face ends at); {} frame–mullion and frame–transom nodes gave {} mullions and transoms how far they reach into the frame ({} of them on the series' default frame or threshold).",
         calc.drawings,
         calc.turned,
+        calc.from_max,
         calc.faces,
         calc.joints,
         calc.node_files,
@@ -408,11 +411,14 @@ fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<Calc>, Option<St
     let d = dxf::parse(bytes).map_err(|e| e.to_string())?;
     let Some(bbox) = d.bbox() else { return Err("the drawing has no lines or arcs".into()) };
     let calc = calc_lines::calc_of(&d, bbox);
-    // A turned drawing has its face along x: swap the axes, then read it like any other.
+    // A turned drawing has its face along x: swap the axes, then read it like any other, each axis
+    // from the side the drawing's local frame starts it at.
     let turned = calc.is_some_and(|c| c.turned);
     let [x0, y0, x1, y1] = if turned { [bbox[1], bbox[0], bbox[3], bbox[2]] } else { bbox };
+    let (face_from_max, depth_from_max) = calc.map_or((false, false), |c| (c.face_from_max, c.depth_from_max));
     let face = round2(y1 - y0);
     let depth = round2(x1 - x0);
+    let from = |v: f64, lo: f64, hi: f64, from_max: bool| round2(if from_max { hi - v } else { v - lo });
     if !(1.0..=1000.0).contains(&face) || !(0.0..=1000.0).contains(&depth) {
         return Err(format!("a section of {face} × {depth} mm is out of range (1–1000 mm)"));
     }
@@ -429,7 +435,11 @@ fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<Calc>, Option<St
         .paths(ARC_TOLERANCE, JOIN)
         .into_iter()
         .map(|p| {
-            p.points.into_iter().map(|[x, y]| if turned { [y, x] } else { [x, y] }).map(|[x, y]| [round2(y - y0), round2(x - x0)]).collect::<Vec<_>>()
+            p.points
+                .into_iter()
+                .map(|[x, y]| if turned { [y, x] } else { [x, y] })
+                .map(|[x, y]| [from(y, y0, y1, face_from_max), from(x, x0, x1, depth_from_max)])
+                .collect::<Vec<_>>()
         })
         .filter(|p| p.len() > 1)
         .collect();

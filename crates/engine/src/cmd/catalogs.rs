@@ -211,6 +211,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let calc = json!({
         "calc_line_drawings": report.calc.drawings,
         "turned_drawings": report.calc.turned,
+        "drawings_from_far_side": report.calc.from_max,
         "faces_from_calc_lines": report.calc.faces,
         "node_files": report.calc.node_files,
         "frame_sash_nodes": report.calc.joints,

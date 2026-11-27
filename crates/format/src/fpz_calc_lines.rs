@@ -5,8 +5,15 @@
 //!
 //! **Calculation lines.** A section drawing marks two points on its elevation axis as attribute
 //! definitions: `VC_START` and `VC_END` on a drawing whose face runs along y (the usual way, see
-//! the `fpz` module), `HC_START` and `HC_END` on one drawn turned a quarter, its face along x. On
-//! either axis the profile's outer edge is the extent's minimum. Measured from it, a frame's or
+//! the `fpz` module), `HC_START` and `HC_END` on one drawn turned a quarter, its face along x.
+//! Three more attribute definitions are the drawing's local frame: `FP_LCS_ORIG` the profile's
+//! outer corner, `FP_LCS_INTERN` a point from it towards the light, `FP_LCS_HOT` one from it
+//! towards the inside of the building. The outer edge is the extent's side the origin is on when
+//! `FP_LCS_INTERN` runs along the elevation axis from it, else the extent's minimum; the depth
+//! runs the way `FP_LCS_HOT` points along the other axis, else from the minimum. Most drawings
+//! have their origin at the extent's minimum, but about one in fourteen has it at the maximum
+//! (2,047 of 29,098 over 20 public archives, 1,193 of them turned), and the node files place
+//! their profiles from that corner. Measured from the outer edge, a frame's or
 //! sash's start is where its light or glass begins (its bead seat or rebate floor, not its outer
 //! sightline), and a mullion's two lines are where the lights on its two sides begin. So the face
 //! FrameCraft calculates with is the start for frames, thresholds, sashes, door leaves and bottom
@@ -65,6 +72,10 @@ pub(super) struct Calc {
     pub extent: f64,
     /// Drawn turned a quarter (`HC_*`): the face along the drawing's x.
     pub turned: bool,
+    /// The outer edge at the extent's maximum along the elevation axis, and the depth running
+    /// from the maximum of the other axis: the drawing's local frame (`FP_LCS_*`) says so.
+    pub face_from_max: bool,
+    pub depth_from_max: bool,
 }
 
 /// A profile by its series folder and code, both uppercase.
@@ -76,9 +87,11 @@ pub(super) type Calcs = BTreeMap<Key, Calc>;
 /// What the calculation lines and node files gave, for the report.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CalcCounts {
-    /// Section drawings with calculation lines, and of those the ones drawn turned (`HC_*`).
+    /// Section drawings with calculation lines, of those the ones drawn turned (`HC_*`), and the
+    /// ones whose local frame puts the outer edge at the extent's maximum.
     pub drawings: usize,
     pub turned: usize,
+    pub from_max: usize,
     /// Profiles that took their face from their lines.
     pub faces: usize,
     /// Node files read, and the frame–sash nodes in them.
@@ -110,6 +123,8 @@ const GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=20.0;
 const REACH: std::ops::RangeInclusive<f64> = -10.0..=20.0;
 /// The most nodes kept from one archive.
 const MAX_NODES: usize = 200_000;
+/// How near the extent's side a local frame's origin must be to be the profile's outer edge (mm).
+const EDGE: f64 = 0.05;
 const HEADER: usize = 17;
 const RECORD: usize = 343;
 const BLOCK: usize = 400;
@@ -128,11 +143,38 @@ const HOLDERS: [u16; 6] = [8050, 8130, 8090, 8120, 8060, 8070];
 /// The calculation lines of a drawing whose extent is `[x0, y0, x1, y1]`; `None` without a start
 /// marker. Vertical markers win over turned ones.
 pub(super) fn calc_of(d: &dxf::Drawing, [x0, y0, x1, y1]: [f64; 4]) -> Option<Calc> {
-    let lines = |start: &str, end: &str, axis: usize, lo: f64, hi: f64, turned: bool| {
-        let at = |tag: &str| marker(d, tag).and_then(|p| p.get(axis).copied()).filter(|v| v.is_finite()).map(|v| round2(v - lo));
-        Some(Calc { start: at(start)?, end: at(end), extent: round2(hi - lo), turned })
+    let lines = |start: &str, end: &str, turned: bool| {
+        let (lo, hi) = if turned { (x0, x1) } else { (y0, y1) };
+        let (face_from_max, depth_from_max) = frame(d, turned, hi);
+        let at = |tag: &str| {
+            let [x, y] = marker(d, tag)?;
+            let v = Some(if turned { x } else { y }).filter(|v| v.is_finite())?;
+            Some(round2(if face_from_max { hi - v } else { v - lo }))
+        };
+        Some(Calc { start: at(start)?, end: at(end), extent: round2(hi - lo), turned, face_from_max, depth_from_max })
     };
-    lines("VC_START", "VC_END", 1, y0, y1, false).or_else(|| lines("HC_START", "HC_END", 0, x0, x1, true))
+    lines("VC_START", "VC_END", false).or_else(|| lines("HC_START", "HC_END", true))
+}
+
+/// Which way a drawing's local frame runs, its elevation along x when `turned` (else along y) up
+/// to `hi`: the outer edge at `hi` (the origin there, the light towards the minimum), and the
+/// depth from the other axis's maximum (the inside towards its minimum). Without the frame, or
+/// with one that does not run along the drawing's axes, both from the minimum.
+fn frame(d: &dxf::Drawing, turned: bool, hi: f64) -> (bool, bool) {
+    let (Some(o), Some(i), Some(h)) = (marker(d, "FP_LCS_ORIG"), marker(d, "FP_LCS_INTERN"), marker(d, "FP_LCS_HOT")) else {
+        return (false, false);
+    };
+    // A point's offset from the origin along the elevation axis, and across it.
+    let split = |p: [f64; 2]| {
+        let (dx, dy) = (p[0] - o[0], p[1] - o[1]);
+        if turned { (dx, dy) } else { (dy, dx) }
+    };
+    let ((intern, off), (across, hot)) = (split(i), split(h));
+    let on_axis = |v: f64, off: f64| v.is_finite() && off.is_finite() && v.abs() > 1e-6 && off.abs() <= 1e-6;
+    let origin = if turned { o[0] } else { o[1] };
+    let face_from_max = on_axis(intern, off) && intern < 0.0 && (origin - hi).abs() <= EDGE;
+    let depth_from_max = on_axis(hot, across) && hot < 0.0;
+    (face_from_max, depth_from_max)
 }
 
 /// Where the attribute `tag` (any case, any `:VALUE` after it) is.
@@ -296,6 +338,7 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
     let mut counts = CalcCounts {
         drawings: calcs.len(),
         turned: calcs.values().filter(|c| c.turned).count(),
+        from_max: calcs.values().filter(|c| c.face_from_max).count(),
         node_files: nodes.files,
         joints: nodes.sash_nodes,
         glass_nodes: nodes.glass_nodes,

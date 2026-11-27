@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.an: series without a default sash or mullion calculate their windows) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ao: section drawings read from their local frame) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -75,14 +75,28 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Correct cuts from supplier catalogs: which way a turned drawing's depth runs, then a two-sash
-   window and a door of one real series checked by hand: 1–2 h (in gap 1).
+1. Correct cuts from supplier catalogs: a two-sash window and a door of one real series checked
+   by hand: 1–2 h (in gap 1).
 2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ao: section drawings read from their local frame. A profile's face was
+  measured from its drawing's lower or left edge, but about one drawing in fourteen (2,047 of
+  29,098 with calculation lines over the 20 public archives, 1,193 of them turned) has the
+  profile's outer edge at the other side. Three more attribute definitions say which:
+  `FP_LCS_ORIG` the outer corner, `FP_LCS_INTERN` a point from it towards the light and
+  `FP_LCS_HOT` one towards the inside. The face is now measured from the side the origin is on,
+  and the section is drawn from it and from the outside, so the node files' places line up: of
+  5,313 frame–sash nodes, 5,262 now agree with the bead–glass relation, 4,983 before. 15,006
+  profiles take their face from the lines (14,881 before) and 1,309 an overlap (1,304); 198
+  frames, 170 sashes and 11 bottom rails change face, 36 of them a series' default. Aluk's PL80
+  frame K154 takes 78 mm from the light, not 36: a 1200 × 1400 mm fixed window's frame is cut
+  1200 and 1244 mm, square, hand-checked again (M1.an's 1328 mm came from the misread face).
+  Gastaldello's ECO68 sash takes 53 mm, not 22: its casement's glass is cut 1034 × 1234 mm, not
+  1096 × 1296. Aluk 45N and Rabel R3600 cut as before. Numbers unchanged.
 - **2026-11-27** · M1.an: series without a default sash or mullion calculate their windows. The
   calculation looked up the series' sash, mullion and transom before anything else, so a series
   without one calculated nothing, not even a fixed window: 191 of the 342 series with a default

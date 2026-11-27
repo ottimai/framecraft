@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.an: series without a default sash or mullion calculate their windows) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ao: section drawings read from their local frame) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -349,14 +349,35 @@ archives 9,132 of 9,223 styles match their pieces and give 3,394 profiles a join
 mitred, 673 long (573 beads, 91 frames, 9 sashes) and 364 short (289 frames, 74 sashes, 1
 bead). Aluk's 45N bead K1606 is now cut 1144 mm across and 1291.2 mm up, square, on the 1144 ×
 1344 mm light of a fixed window (the bead's face 26.4 mm), worked out by hand. Still not read:
-a joint per corner (a profile takes one joint at all its corners), and which way the depth runs
-in a turned drawing (read as drawn).
+a joint per corner (a profile takes one joint at all its corners).
 
 Until M1.an a series without a default sash, mullion or transom calculated nothing, not even a
 fixed window: 191 of the 342 series with a default frame over the same 20 archives. Now only a
 window that opens or is split needs them. Aluk's PL80 fixed window (frame cut long) and Rabel's
 R3600 49 Step casement (frame cut short) at 1200 × 1400 mm cut as worked out by hand: frame
-1200 and 1328 mm, and 1400 and 1158 mm, square; the casement's sash 1142 × 1342 mm, mitred.
+1200 and 1244 mm (with M1.ao's face, 78 mm), and 1400 and 1158 mm, square; the casement's sash
+1142 × 1342 mm, mitred.
+
+The drawing's local frame (M1.ao). Until M1.ao the calculation lines were measured from the
+drawing's lower edge (its left edge turned), and the section drawn from there. Three more
+attribute definitions place the drawing's local frame: `FP_LCS_ORIG` at the profile's outer
+corner, `FP_LCS_INTERN` 10 mm from it towards the light and `FP_LCS_HOT` towards the inside of
+the building. Most drawings have the origin at the extent's minimum, but 2,047 of the 29,098
+with calculation lines over the same 20 archives (1,193 of them turned) have it at the maximum,
+and the node files place their profiles from that corner: Aluk's PL80 node of frame K168 and
+sash K155 on frame K154 places K168 at 78 mm, where K154's line is when read from its origin.
+So a face is now measured from the side the origin is on when `FP_LCS_INTERN` runs along the
+elevation axis from it (the origin within 0.05 mm of that side), and the depth from the side
+`FP_LCS_HOT` points away from; a diagonal, off-axis or incomplete frame keeps the minimum. The
+frame–sash nodes now agree with the bead–glass relation in 5,262 of 5,313 cases, 4,983 before.
+15,006 profiles take their face from the lines (14,881 before), 1,309 sashes and rails an
+overlap (434 on the default frame) and 2,832 profiles a glass bite; 198 frames, 170 sashes and
+11 bottom rails change face, 36 of them a series' default (Aluk's 45N bottom rail K1318A 22 → 138
+mm, PL80's frame K154 36 → 78, Domal TOP65's sash D1001000 22 → 65). A few shrink to their end
+line at the outer edge, as a frame's does: Ponzio's U-shaped counter-frame 365700 and Sistemas'
+sliding heads. Gastaldello's ECO68 sash 560511 takes 53 mm, not 22, so its casement at 1200 ×
+1400 mm cuts its glass 1034 × 1234 mm (the sash's 1156 × 1356 mm less 2 × 53 and 2 × 8), not
+1096 × 1296, and its beads, cut long, 1050 and 1196.6 mm, worked out by hand.
 
 ### 2. Comparison with the manuals
 
