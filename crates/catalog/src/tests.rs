@@ -37,9 +37,15 @@ fn hostile_catalogs_are_rejected_not_panicking() {
     let mut wrong_role = base.clone();
     wrong_role.series[0].defaults.frame = "D70-200".into();
     assert!(wrong_role.validate().is_err());
-    let mut bad_overlap = base;
+    let mut bad_overlap = base.clone();
     bad_overlap.series[0].profiles[1].overlap = 70.0;
     assert!(bad_overlap.validate().is_err());
+    // A flush sash sits inside its light: a negative overlap, within bounds.
+    let mut flush = base;
+    flush.series[0].profiles[1].overlap = -5.0;
+    flush.validate().unwrap();
+    flush.series[0].profiles[1].overlap = -500.0;
+    assert!(flush.validate().is_err());
     for junk in ["", "id = 3", "[[series]]\ncode = 1", "id = \"x\"\n[[glass]]\ncode = \"g\"\nthickness = -1.0", "\u{0}"] {
         assert!(Catalog::from_toml(junk).is_err(), "{junk:?}");
     }

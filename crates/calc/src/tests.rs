@@ -86,6 +86,20 @@ fn hand_checked_members_and_lights() {
 }
 
 #[test]
+fn a_flush_sash_is_cut_smaller_than_its_light() {
+    let job = two_light_job(1);
+    let mut cat = cat();
+    cat.series[0].profiles.iter_mut().find(|p| p.code == "D70-200").unwrap().overlap = -3.0;
+    cat.validate().unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    // The light is 510 × 1300; a sash with a negative overlap stops 3 mm short of it all round.
+    let sash = &b.lights[1];
+    assert_rect(sash.sash.unwrap(), 643.0, 53.0, 1147.0, 1347.0);
+    let sash_members: Vec<f64> = b.members.iter().filter(|m| m.role == Role::Sash).map(|m| m.length).collect();
+    assert_eq!(sash_members, [504.0, 1294.0, 504.0, 1294.0]);
+}
+
+#[test]
 fn hand_checked_cutting_list_glass_and_hardware() {
     let job = two_light_job(1);
     let b = bom(job.positions.front().unwrap(), &cat()).unwrap();

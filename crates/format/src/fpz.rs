@@ -6,16 +6,19 @@
 //! profile's data as `KEY:VALUE` (description, weight, stock bar length, glass range and more);
 //! the series' display names are in the root manifests. FrameCraft reads the drawings and those
 //! few values and builds a [`Catalog`] with one [`Series`] per series folder: each profile gets its
-//! code, description, a guessed [`Role`], its face and depth (from the drawing's extent), stock
-//! bar length, weight and the section drawing itself. The text tables in `Accessori/<maker>/`
+//! code, description, a guessed [`Role`], its face and depth (from the drawing's extent, the face
+//! then from its calculation lines), stock bar length, weight and the section drawing itself. The text tables in `Accessori/<maker>/`
 //! add profile prices, accessories, glass and colours (see the `tables` module), the profile
 //! roles, series defaults and glazing beads (the `setup` module), accessory kits (the `kits`
-//! module) and what each finish and colour group costs per kg (the `colours` module). Everything else in the archive (node, structure and block
+//! module) and what each finish and colour group costs per kg (the `colours` module). The node
+//! files place each sash on its frame, which with the drawings' calculation lines gives faces and
+//! sash overlaps (the `calc_lines` module). Everything else in the archive (structure and block
 //! files, the other tables, `.ADD` files, the binary `SHAPES.DAT`) is counted in the
 //! [`ImportReport`] and left alone; nothing in an archive is ever run.
 //!
 //! Drawing axes: the archives draw a section with the outside to the left and the glazing at the
-//! top, so a drawing's x runs through the depth and its y along the face. FrameCraft's sections
+//! top, so a drawing's x runs through the depth and its y along the face; a drawing whose
+//! calculation lines are `HC_*` is turned a quarter, its x along the face. FrameCraft's sections
 //! run x along the face and y through the depth, both from the extent's corner.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +29,8 @@ use framecraft_geom::{Joint, limits};
 
 use crate::{FormatError, dxf};
 
+#[path = "fpz_calc_lines.rs"]
+mod calc_lines;
 #[path = "fpz_colours.rs"]
 mod colours;
 #[path = "fpz_hardware.rs"]
@@ -37,12 +42,14 @@ mod setup;
 #[path = "fpz_tables.rs"]
 mod tables;
 
+pub use calc_lines::CalcCounts;
+use calc_lines::{Calc, Calcs, Nodes};
 pub use tables::TableCounts;
 use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 20;
+pub const IMPORT_VERSION: u32 = 21;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,6 +65,8 @@ pub struct ImportReport {
     pub profiles: usize,
     /// What the archive's tables added.
     pub tables: TableCounts,
+    /// What the drawings' calculation lines and the node files gave.
+    pub calc: CalcCounts,
     /// Why items were skipped, one line each (at most [`MAX_REPORTED`], then a count).
     pub skipped: Vec<String>,
     /// Archive members not imported, counted by kind (extension, lowercase).
@@ -123,6 +132,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     let mut found: BTreeMap<String, BTreeMap<String, Vec<Entry>>> = BTreeMap::new();
     let mut tables = Tables::default();
     let mut hardware = hardware::Hardware::default();
+    let mut nodes = Nodes::default();
     let entries: Vec<(usize, String, bool)> =
         (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
     for (index, path, is_dir) in entries {
@@ -142,6 +152,17 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
                 let code = f.get(..f.len().saturating_sub(4)).unwrap_or_default().trim().to_string();
                 let e = Entry { index, path: path.clone(), code };
                 found.entry(series.to_string()).or_default().entry(dir.to_string()).or_default().push(e);
+            }
+            [p, _, _, n, _] if p.eq_ignore_ascii_case("profili") && n.eq_ignore_ascii_case("nod") && upper.ends_with(".NOD") => {
+                match read_member(&mut z, index, &path, caps.member, &mut left) {
+                    Ok(b) => {
+                        if let Err(why) = nodes.read(&b) {
+                            report.skip(format!("{path}: {why}"));
+                        }
+                    }
+                    Err(Budget::Member(why)) => report.skip(why),
+                    Err(Budget::Total(e)) => return Err(e),
+                }
             }
             [_] if upper == "ARCHIVE_REQUEST.XML" || upper == "SETUP_MANIFEST.XML" => {
                 let text = read_text(&mut z, index, &path, caps, &mut left)?;
@@ -171,8 +192,9 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         }
     }
     let mut series = Vec::new();
+    let mut calcs = Calcs::new();
     for (code, dirs) in found {
-        let Some(s) = read_series(&mut z, &code, dirs, &names, caps, &mut left, &mut report)? else { continue };
+        let Some(s) = read_series(&mut z, &code, dirs, &names, caps, &mut left, &mut report, &mut calcs)? else { continue };
         series.push(s);
     }
     if series.is_empty() {
@@ -194,6 +216,8 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     kits.sort_by(|a, b| a.code.cmp(&b.code));
     let hardware_sets = added.sets;
     report.tables = counts;
+    let calc = calc_lines::apply(&mut series, &calcs, &nodes);
+    report.calc = calc;
     report.notes.push(format!(
         "From the archive's tables: prices for {} of {} profiles, {} accessories, {} glass types and {} colours, at their mill-finish prices.",
         counts.priced_profiles, report.profiles, counts.accessories, counts.glass, counts.colours
@@ -228,6 +252,10 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
             counts.hardware_tables, counts.hardware_sets, counts.hardware_kits, counts.hardware_items, counts.hardware_rows_left_out, counts.hardware_multi_sash
         ));
     }
+    report.notes.push(format!(
+        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold). The glass's bite and how far mullions and transoms reach into the frame are not read yet: check them.",
+        calc.drawings, calc.turned, calc.faces, calc.joints, calc.node_files, calc.overlaps, calc.overlaps_default
+    ));
     report.notes.push(
         "Profiles the use tables don't list have roles guessed from their descriptions, and every series is marked aluminium: check both.".into(),
     );
@@ -265,6 +293,7 @@ fn read_series(
     caps: Caps,
     left: &mut u64,
     report: &mut ImportReport,
+    calcs: &mut Calcs,
 ) -> Result<Option<Series>, FormatError> {
     let Some(dir) = pick_dir(code, dirs.keys()) else { return Ok(None) };
     let Some(mut entries) = dirs.remove(&dir) else { return Ok(None) };
@@ -292,9 +321,12 @@ fn read_series(
             Err(Budget::Total(err)) => return Err(err),
         };
         match profile(&e.code, &bytes) {
-            Ok((p, note)) => {
+            Ok((p, calc, note)) => {
                 if let Some(n) = note {
                     report.skip(format!("{}: {n}", e.path));
+                }
+                if let Some(c) = calc {
+                    calcs.insert((code.to_ascii_uppercase(), p.code.to_ascii_uppercase()), c);
                 }
                 profiles.push(p);
             }
@@ -330,10 +362,15 @@ fn pick_dir<'a>(series: &str, dirs: impl Iterator<Item = &'a String>) -> Option<
     dirs.first().map(|d| d.to_string())
 }
 
-/// A profile from its section drawing: the profile, and a remark when part of it was left out.
-fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<String>), String> {
+/// A profile from its section drawing: the profile with its face from the drawing's extent, its
+/// calculation lines, and a remark when part of it was left out.
+fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<Calc>, Option<String>), String> {
     let d = dxf::parse(bytes).map_err(|e| e.to_string())?;
-    let Some([x0, y0, x1, y1]) = d.bbox() else { return Err("the drawing has no lines or arcs".into()) };
+    let Some(bbox) = d.bbox() else { return Err("the drawing has no lines or arcs".into()) };
+    let calc = calc_lines::calc_of(&d, bbox);
+    // A turned drawing has its face along x: swap the axes, then read it like any other.
+    let turned = calc.is_some_and(|c| c.turned);
+    let [x0, y0, x1, y1] = if turned { [bbox[1], bbox[0], bbox[3], bbox[2]] } else { bbox };
     let face = round2(y1 - y0);
     let depth = round2(x1 - x0);
     if !(1.0..=1000.0).contains(&face) || !(0.0..=1000.0).contains(&depth) {
@@ -351,7 +388,9 @@ fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<String>), String
     let mut section: Vec<Vec<[f64; 2]>> = d
         .paths(ARC_TOLERANCE, JOIN)
         .into_iter()
-        .map(|p| p.points.into_iter().map(|[x, y]| [round2(y - y0), round2(x - x0)]).collect::<Vec<_>>())
+        .map(|p| {
+            p.points.into_iter().map(|[x, y]| if turned { [y, x] } else { [x, y] }).map(|[x, y]| [round2(y - y0), round2(x - x0)]).collect::<Vec<_>>()
+        })
         .filter(|p| p.len() > 1)
         .collect();
     let points: usize = section.iter().map(Vec::len).sum();
@@ -376,6 +415,7 @@ fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<String>), String
             kg_m,
             section,
         },
+        calc,
         note,
     ))
 }
@@ -559,6 +599,9 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
     }
 }
 
+#[cfg(test)]
+#[path = "fpz_calc_lines_tests.rs"]
+mod calc_lines_tests;
 #[cfg(test)]
 #[path = "fpz_tests.rs"]
 mod tests;

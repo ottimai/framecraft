@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ae: hardware makers' selection tables) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ak: faces from the calculation lines, sash overlaps from the node files) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, and the hardware makers' selection tables as hardware sets (an item takes one by hand); not their two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–5 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), and each profile's face from its drawing's calculation lines and each sash's overlap from the node files; not the glass's bite or how far mullions reach into the frame, the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 2–5 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, and no two-leaf doors (one-leaf hinged doors with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -277,6 +277,39 @@ alone, `AE` with the outer box, doubled signs (`H++AE+AE`), `SX`, `HSX`, `AM`, a
 standard variables. Gaskets measured on the sash (`L+AE+AE`, `O1+AE+AE` with an offset, about
 84 rows) are left out too: a gasket's length is still measured on the window. A two-sash kit's
 row on `L+AE+AE` reads the first sash's width, which may not be what its archive means.
+
+Faces and overlaps (M1.ak). The cuts depend on each profile's face, the width it takes from the
+light, and each sash's overlap, how far it reaches past the light behind its frame. Until M1.ak an
+imported face was the drawing's whole extent, outer edge to inner edge, and every overlap 0, so a
+frame took its full width from the light and a sash was cut to the light: on Aluk's 45N casement
+at 1200 × 1400 mm the sash was cut to 1110 × 1310 mm. The drawings mark where the calculation runs
+as attribute definitions on the elevation axis (`VC_START`, `VC_END`, or `HC_START`, `HC_END` on a
+drawing turned a quarter, about one in six of them). From the profile's outer edge, a frame's or
+sash's start is where its light or glass begins, its bead seat or rebate floor, and a mullion's
+two lines are where the lights on its two sides begin (610 of 702 public mullions are symmetric
+about their centre). A frame, threshold, sash, door leaf or bottom rail now takes its face from
+its start, and a mullion or transom from the distance between its lines; beads and other profiles,
+and drawings without the lines, keep their extent. The node files
+(`Profili/<maker>/<system>/Nod/*.nod`, binary: a 17-byte header, then records of 343 bytes plus
+400 per extra block, three profile slots of a 41-byte name and a use code, and places as 80-bit
+floats) draw profiles together: for a frame (8050) or threshold (8130) with a sash (8090) or
+bottom rail (8120), the sash's outer edge sits at a place along the elevation from the frame's
+outer edge, and the frame's start minus that place is the sash's overlap. A node with the frame
+itself moved is not read. Of the 8,047 nodes of a frame and a sash (8050, 8090) in 20 public
+archives, 1,826 have the frame moved and 719 a frame without the lines; of the rest 4,701 give 0
+to 30 mm, 786 less than 0 and 15 more. The negatives are mostly odd pairs (a frame listed as a
+sash, sliding and folding tracks, door linings), but some are flush door leaves (Schüco's 362080
+with 362170, −5 mm). So a sash takes the most common overlap of its nodes on the series' default
+frame (a bottom rail: on the default threshold, else the frame), else of all its nodes, keeping
+−20 to 30 mm and less than the sash's face; the catalog now takes a negative overlap, a sash that
+much inside its light. Over those 20 archives 29,098 of 30,560 profiles have the lines (4,599
+drawn turned), 14,881 take their face from them, and 1,304 sashes and bottom rails get an overlap
+from 6,863 nodes in 413 files (431 of them on the default frame or threshold); the casements
+mostly come out at 6 mm (Aluk, Alsistem, Domal), the flush leaves and rails at −3.8 to −4.1 mm.
+The 45N casement is now cut to 1156 × 1356 mm (frame face 28, overlap 6 on a 1144 × 1344 mm
+light), its beads and glass to 1054 × 1254 mm. Still not read: the glass's bite into the bead or
+rebate (the nodes of a profile with a glass, 12.5 to 15 mm), how far a mullion or transom reaches
+into the frame, and which way the depth runs in a turned drawing (read as drawn).
 
 ### 2. Comparison with the manuals
 

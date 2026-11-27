@@ -1,0 +1,222 @@
+//! Calculation lines and node files: hand-built drawings and node records, with known answers.
+
+use framecraft_catalog::Role;
+
+use super::calc_lines::{Nodes, calc_of};
+use super::import;
+use super::tests::{dxf, zip_of};
+use crate::dxf as drawing;
+
+/// A `depth` × `face` box drawn the usual way (x through the depth, y along the face) from
+/// (1500, −820), or turned (x along the face), with an attribute definition at each given point.
+fn drawn(depth: f64, face: f64, turned: bool, desc: &str, marks: &[(&str, [f64; 2])]) -> Vec<u8> {
+    let (x0, y0) = (1500.0, -820.0);
+    let (w, h) = if turned { (face, depth) } else { (depth, face) };
+    let (x1, y1) = (x0 + w, y0 + h);
+    let mut s = String::from("  0\r\nSECTION\r\n  2\r\nENTITIES\r\n");
+    for (a, b) in [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))] {
+        s.push_str(&format!("  0\r\nLINE\r\n  8\r\n0\r\n 10\r\n{}\r\n 20\r\n{}\r\n 11\r\n{}\r\n 21\r\n{}\r\n", a.0, a.1, b.0, b.1));
+    }
+    s.push_str(&format!("  0\r\nATTDEF\r\n 10\r\n{x0}\r\n 20\r\n{y0}\r\n  1\r\n\r\n  2\r\nDESC:{desc}\r\n"));
+    for (tag, [x, y]) in marks {
+        s.push_str(&format!("  0\r\nATTDEF\r\n 10\r\n{}\r\n 20\r\n{}\r\n  1\r\n\r\n  2\r\n{tag}\r\n", x0 + x, y0 + y));
+    }
+    s.push_str("  0\r\nENDSEC\r\n  0\r\nEOF\r\n");
+    s.into_bytes()
+}
+
+/// `v` as an 80-bit extended float, little-endian.
+fn ext80(v: f64) -> [u8; 10] {
+    let mut out = [0u8; 10];
+    if v == 0.0 {
+        return out;
+    }
+    let bits = v.to_bits();
+    let exp = ((bits >> 52) & 0x7ff) as i64 - 1023 + 16383;
+    let mantissa = (1u64 << 63) | ((bits & ((1u64 << 52) - 1)) << 11);
+    out[..8].copy_from_slice(&mantissa.to_le_bytes());
+    let se = (exp as u16) | if v < 0.0 { 0x8000 } else { 0 };
+    out[8..].copy_from_slice(&se.to_le_bytes());
+    out
+}
+
+/// A node record: the profiles in its slots (name, use code), the first one's place and the
+/// second's along the elevation, and `extra` 400-byte blocks after it.
+fn record(slots: &[(&str, u16)], first: [f64; 2], second: f64, extra: u16) -> Vec<u8> {
+    let mut r = vec![0u8; 343 + 400 * usize::from(extra)];
+    for (i, (name, code)) in slots.iter().enumerate() {
+        let base = 4 + 43 * i;
+        r[base..base + name.len()].copy_from_slice(name.as_bytes());
+        r[base + 41..base + 43].copy_from_slice(&code.to_le_bytes());
+    }
+    r[149..159].copy_from_slice(&ext80(first[0]));
+    r[159..169].copy_from_slice(&ext80(first[1]));
+    r[185..195].copy_from_slice(&ext80(second));
+    r[341..343].copy_from_slice(&extra.to_le_bytes());
+    r
+}
+
+fn node_file(records: &[Vec<u8>]) -> Vec<u8> {
+    let mut b = b"FILE_VERSION=3.0".to_vec();
+    b.resize(17, 0);
+    for r in records {
+        b.extend_from_slice(r);
+    }
+    b
+}
+
+#[test]
+fn extended_floats_round_trip() {
+    for v in [0.0, 1.0, -1.0, 52.5, -7.25, 0.03125, 1234.75, 66.66] {
+        let mut b = vec![0u8; 3];
+        b.extend_from_slice(&ext80(v));
+        let mut nodes = Nodes::default();
+        // Read back through a node: the second profile's place is the value.
+        let rec = record(&[("S\\F.DXF", 8050), ("S\\A.DXF", 8090)], [0.0, 0.0], v, 0);
+        nodes.read(&node_file(&[rec])).unwrap();
+        assert_eq!(nodes.places("S", "A"), vec![(("S".to_string(), "F".to_string()), v)], "{v}");
+    }
+}
+
+#[test]
+fn the_markers_give_the_lines_on_the_elevation_axis() {
+    let d = drawing::parse(&drawn(70.0, 66.0, false, "Telaio", &[("VC_START", [10.0, 41.5]), ("VC_END", [10.0, 3.0])])).unwrap();
+    let c = calc_of(&d, d.bbox().unwrap()).unwrap();
+    assert_eq!((c.start, c.end, c.extent, c.turned), (41.5, Some(3.0), 66.0, false));
+    // Turned a quarter: the lines are on x.
+    let d = drawing::parse(&drawn(70.0, 66.0, true, "Telaio", &[("HC_START", [41.5, 10.0])])).unwrap();
+    let c = calc_of(&d, d.bbox().unwrap()).unwrap();
+    assert_eq!((c.start, c.end, c.extent, c.turned), (41.5, None, 66.0, true));
+    // No start marker: no lines.
+    let d = drawing::parse(&drawn(70.0, 66.0, false, "Telaio", &[("VC_END", [0.0, 3.0])])).unwrap();
+    assert_eq!(calc_of(&d, d.bbox().unwrap()), None);
+}
+
+#[test]
+fn nodes_keep_only_a_sash_on_its_frame_as_drawn() {
+    let ok = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.dxf", 8090)], [0.0, 0.0], 33.5, 0);
+    let threshold = record(&[("S70/SG1.DXF", 8130), ("S70\\Z10.DXF", 8120)], [0.0, 0.0], 10.0, 1);
+    let moved = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [5.0, 0.0], 30.0, 0);
+    let three = record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090), ("S70\\M30.DXF", 8060)], [0.0, 0.0], 30.0, 0);
+    let mullion = record(&[("S70\\F100.DXF", 8050), ("S70\\M30.DXF", 8060)], [0.0, 0.0], 30.0, 0);
+    let mut nodes = Nodes::default();
+    nodes.read(&node_file(&[ok, threshold, moved, three, mullion])).unwrap();
+    assert_eq!(nodes.places("S70", "S200"), vec![(("S70".to_string(), "F100".to_string()), 33.5)]);
+    assert_eq!(nodes.places("S70", "Z10"), vec![(("S70".to_string(), "SG1".to_string()), 10.0)]);
+    assert!(nodes.places("S70", "M30").is_empty());
+    // Not a node file, and one cut short: an error each, never a panic.
+    assert_eq!(Nodes::default().read(b"x").unwrap_err(), "not a node file");
+    let mut short = node_file(&[record(&[("S\\F.DXF", 8050), ("S\\A.DXF", 8090)], [0.0, 0.0], 1.0, 2)]);
+    short.truncate(17 + 343 + 10);
+    assert!(Nodes::default().read(&short).unwrap_err().starts_with("cut short"));
+}
+
+#[test]
+fn damaged_node_files_never_panic() {
+    let good = node_file(&[record(&[("S70\\F100.DXF", 8050), ("S70\\S200.DXF", 8090)], [0.0, 0.0], 33.5, 0)]);
+    for cut in 0..good.len() {
+        let _ = Nodes::default().read(&good[..cut]);
+    }
+    let mut junk = good.clone();
+    for (i, b) in junk.iter_mut().enumerate().skip(17) {
+        *b = (i * 37 % 251) as u8;
+    }
+    let _ = Nodes::default().read(&junk);
+    // Infinite, NaN and absurd places are not read.
+    for se in [0x7fffu16, 0xffff, 0x4100] {
+        let mut b = good.clone();
+        b[17 + 185 + 8..17 + 185 + 10].copy_from_slice(&se.to_le_bytes());
+        let mut n = Nodes::default();
+        n.read(&b).unwrap();
+        assert!(n.places("S70", "S200").is_empty(), "{se:#x}");
+    }
+}
+
+/// S70: frame F100 (66 mm drawn, its light from 41.5), a reduced frame F050, a sash S200 that
+/// overlaps F100 by 8 on most of its nodes and F050 by 6 on more of them, mullion M30 (84 mm drawn,
+/// 64 between its lines), a flush door leaf S300 (−5 on the frame), threshold SG1 and bottom
+/// rail Z10 (turned), and a bead that keeps its extent.
+fn archive_with_nodes() -> Vec<u8> {
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let node = |outer: &str, uo: u16, inner: &str, ui: u16, v: f64| record(&[(outer, uo), (inner, ui)], [0.0, 0.0], v, 0);
+    let mut records = vec![
+        node("S70\\F100.DXF", 8050, "S70\\S200.DXF", 8090, 33.5),
+        node("S70\\F100.DXF", 8050, "S70\\S200.DXF", 8090, 33.5),
+        node("S70\\F100.DXF", 8050, "S70\\S200.DXF", 8090, 31.5),
+        node("S70\\F100.DXF", 8050, "S70\\S300.DXF", 8090, 46.5),
+        // A sliding track listed as a frame: far out of range, left out.
+        node("S70\\F100.DXF", 8050, "S70\\S300.DXF", 8090, 0.0),
+        node("S70\\SG1.DXF", 8130, "S70\\Z10.DXF", 8120, 14.0),
+        node("S70\\F100.DXF", 8050, "S70\\Z10.DXF", 8120, 33.5),
+    ];
+    records.extend((0..3).map(|_| node("S70\\F050.DXF", 8050, "S70\\S200.DXF", 8090, 24.0)));
+    zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5]), ("VC_END", [10.0, 3.0])])),
+        dxf("S70", "S70", "F050", drawn(70.0, 50.0, false, "Telaio ridotto", &[("VC_START", [10.0, 30.0])])),
+        dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+        dxf("S70", "S70", "S300", drawn(78.0, 95.0, false, "Anta porta", &[("VC_START", [10.0, 70.0])])),
+        dxf("S70", "S70", "M30", drawn(70.0, 84.0, false, "Montante", &[("VC_START", [10.0, 74.0]), ("VC_END", [10.0, 10.0])])),
+        dxf("S70", "S70", "SG1", drawn(70.0, 20.0, false, "Soglia", &[("VC_START", [10.0, 18.0])])),
+        dxf("S70", "S70", "Z10", drawn(78.0, 140.0, true, "Zoccolo", &[("HC_START", [110.0, 10.0])])),
+        dxf("S70", "S70", "B24", drawn(20.0, 12.0, false, "Fermavetro", &[("VC_START", [5.0, 6.0])])),
+        // A start past the drawing: the extent stays.
+        dxf("S70", "S70", "F900", drawn(70.0, 40.0, false, "Telaio largo", &[("VC_START", [10.0, 400.0])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        ("Profili/ACME/S70/nod/JUNK.nod".into(), b"not one".to_vec()),
+        t("pru", "S70;F100;8050\nS70;F050;8050\nS70;F900;8050\nS70;S200;8090\nS70;S300;8090\nS70;M30;8060\nS70;B24;8180\nS70;Z10;8120\nS70;SG1;8130"),
+        t("prt", "S70;F100;Telaio 70;1;0;41,6;0\nS70;S200;Anta;1;0;41.6;0\nS70;S300;Anta porta;1;0;41.6;0\nS70;Z10;Zoccolo;1;0;41.6;0"),
+        t("pns", "A1;Bead;F.IRD;0.5;S70;24;41.6;S70|B24;;0"),
+    ])
+}
+
+#[test]
+fn calculation_lines_and_nodes_set_faces_and_overlaps() {
+    let import = import("acme.fpz", &archive_with_nodes()).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let p = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap();
+    assert_eq!((s.defaults.frame.as_str(), s.defaults.sash.as_str(), s.defaults.threshold.as_str()), ("F100", "S200", "SG1"));
+    // Faces: up to the light's start for frames, sashes, thresholds and rails; between the lines
+    // for the mullion; the bead and the frame whose line is off the drawing keep their extent.
+    let faces: Vec<(&str, f64)> = ["F100", "F050", "S200", "S300", "M30", "SG1", "Z10", "B24", "F900"].iter().map(|c| (*c, p(c).face)).collect();
+    assert_eq!(
+        faces,
+        [("F100", 41.5), ("F050", 30.0), ("S200", 52.0), ("S300", 70.0), ("M30", 64.0), ("SG1", 18.0), ("Z10", 110.0), ("B24", 12.0), ("F900", 40.0)]
+    );
+    // The turned rail is read with its face along x: 140 long, 78 deep.
+    assert_eq!(p("Z10").depth, 78.0);
+    // Overlaps: S200 on the default frame F100 (8 twice, 10 once), even though the reduced
+    // frame's nodes are more; the flush leaf sits 5 inside its light; the rail on the threshold.
+    assert_eq!(p("S200").overlap, 8.0);
+    assert_eq!(p("S300").overlap, -5.0);
+    assert_eq!(p("Z10").overlap, 4.0);
+    let c = import.report.calc;
+    assert_eq!((c.drawings, c.turned, c.faces), (9, 1, 7));
+    assert_eq!((c.node_files, c.joints, c.overlaps, c.overlaps_default), (1, 10, 3, 3));
+    assert!(import.report.skipped.iter().any(|s| s == "Profili/ACME/S70/nod/JUNK.nod: not a node file"), "{:?}", import.report.skipped);
+    assert!(import.report.notes.iter().any(|n| n.contains("7 profiles take their face") && n.contains("gave 3 sashes")), "{:?}", import.report.notes);
+    import.catalog.validate().unwrap();
+}
+
+#[test]
+fn a_sash_without_nodes_on_the_default_frame_takes_the_most_common_overlap() {
+    let node = |outer: &str, v: f64| record(&[(outer, 8050), ("S70\\S200.DXF", 8090)], [0.0, 0.0], v, 0);
+    let mut records = vec![node("S70\\F050.DXF", 24.0), node("S70\\F050.DXF", 24.0), node("S70\\F050.DXF", 22.0)];
+    // A frame without lines gives nothing.
+    records.push(node("S70\\X9.DXF", 1.0));
+    let zip = zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+        dxf("S70", "S70", "F050", drawn(70.0, 50.0, false, "Telaio ridotto", &[("VC_START", [10.0, 30.0])])),
+        dxf("S70", "S70", "X9", drawn(70.0, 50.0, false, "Telaio X", &[])),
+        dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        ("Accessori/ACME/Acme.pru".into(), b"S70;F050;8050\r\nS70;F100;8050\r\nS70;X9;8050\r\nS70;S200;8090".to_vec()),
+        // F100 has the sash's rebate: the default frame.
+        ("Accessori/ACME/Acme.prt".into(), b"S70;F100;Telaio 70;1;0;41,6;0\r\nS70;S200;Anta;1;0;41.6;0".to_vec()),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    assert_eq!(s.defaults.frame, "F100");
+    let sash = s.profiles.iter().find(|p| p.code == "S200").unwrap();
+    assert_eq!((sash.role, sash.overlap), (Role::Sash, 6.0));
+    assert_eq!((import.report.calc.overlaps, import.report.calc.overlaps_default), (1, 0));
+}
