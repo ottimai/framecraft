@@ -55,7 +55,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 27;
+pub const IMPORT_VERSION: u32 = 28;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,7 +273,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         ));
     }
     report.notes.push(format!(
-        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter, {} measured from the extent's far side, where their local frame puts the outer edge), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. {} frames and thresholds have their end line off their outer edge, a Z frame's wing lying outside the window's size, which is measured at that line. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold); {} bead and glass nodes gave {} profiles where their glass's edge is, set as a negative glass bite (the glass stops that far short of the line the face ends at); {} frame–mullion and frame–transom nodes gave {} mullions and transoms how far they reach into the frame ({} of them on the series' default frame or threshold); {} sash–sash nodes gave {} meeting rules, how two leaves of a sash meet with no mullion between them (a rebated meeting stile, or a cover closing the gap) and the gap they leave.",
+        "From the section drawings' calculation lines: {} drawings have them ({} drawn turned a quarter, {} measured from the extent's far side, where their local frame puts the outer edge), and {} profiles take their face from them: a frame, threshold, sash, door leaf or bottom rail up to the line its light or glass starts at, a mullion or transom between its two lines. The others keep their drawing's extent. {} frames and thresholds have their end line off their outer edge, a Z frame's wing lying outside the window's size, which is measured at that line. From the node files: {} frame–sash nodes in {} files gave {} sashes and bottom rails their overlap ({} of them on the series' default frame or threshold); {} bead and glass nodes gave {} profiles where their glass's edge is, set as their glass bite (how far the glass runs into the profile past the line the face ends at, negative where it stops short of it): through the bead holding it, or from the profile's own glass nodes where no bead holds it (a slide-in sash); {} frame–mullion and frame–transom nodes gave {} mullions and transoms how far they reach into the frame ({} of them on the series' default frame or threshold); {} sash–sash nodes gave {} meeting rules, how two leaves of a sash meet with no mullion between them (a rebated meeting stile, or a cover closing the gap) and the gap they leave.",
         calc.drawings,
         calc.turned,
         calc.from_max,

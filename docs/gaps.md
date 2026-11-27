@@ -410,7 +410,7 @@ them, Gastaldello's ECO68LL, EL50N, EL65P, EL72P and EL76E, Ponzio's PNT65TT and
 Twin's CX600, CX850, RX450, RX600 and RX700 and Vitale's VER series; 16 are off by the same
 amount on every side, their series' one-sash error (the meeting side measured as the width's
 difference less half the height's). Still off at the meeting side: Domal's TOP55 and TOP65 rebated (−1.5 mm, 8
-styles), Twin's `VI` styles (CX600 and RX600 +10, RX700 −17), Alexia's hidden sash (74MAGNUM
+styles), Alexia's hidden sash (74MAGNUM
 `SCOMPARSA`, +20), Alumil's S77 with a dummy mullion (+11.9), Twin's WX710 (+5.5, −1.1),
 Alexia's 74MAGNUM with a cover (+2) and Twin's CX700 F2A (+1.5); two styles' sashes have no rule (Alumil S77918,
 Rabel's C8204-1), because no node pairs them. The cover's trim is read from the styles'
@@ -424,11 +424,22 @@ and thresholds take a wing. Checked against FP Pro's glass sizes in 169 styles, 
 defined as drawn, 58 match and 7 more are within 1 mm; with the series' defaults 44 and 4. Still
 off, and further off than before because the frame's error had hidden theirs: Alexia's 74MAGNUM
 doors (+32 mm wide, +10 high, the leaf or its threshold), Alexia's hidden sash `SCOMPARSA` and
-Edilsider's AL_NAT70 door, and Twin's slide-in glass styles (`VI`: with the CX60203 sash the
-glass comes out 20 mm too big each way). Four of the 149 Z-frame styles checked (two
+Edilsider's AL_NAT70 door. Four of the 149 Z-frame styles checked (two
 Gastaldello, one Schuco, one Twin) are measured at the frame's outer edge in spite of its end
 line, which no rule here tells apart.
 Import the archives again to get the wings (import version 27).
+
+A profile that holds its glass with no bead, a slide-in sash (`vetro infilare`) or a
+structural-glazing vent, takes its glass bite from its own glass nodes (M1.at): where the
+glass's edge is from its start line, which may be its sightline, so the glass may run into it as
+far as its outer edge. Over the 20 public archives 3,441 profiles take a glass bite from the
+nodes (2,832 before). Against FP Pro's glass sizes in the same 169 styles, with each piece
+defined as drawn, 76 match (58 before) and 8 more are within 1 mm; 19 are closer and none
+further off. Twin's slide-in glass styles (`VI`) and its CX700 styles now cut as FP Pro does,
+the two-sash ones at the meeting side too. Still off: Twin's CX450 F2A_VI, 9.5 mm each way. Its
+sash's nodes place a 33_9_33 glass 5.25 mm and a 20 mm panel 10 mm short of its start line, and
+a profile keeps one place, the most common, where FP Pro takes the one of the glass fitted.
+Import the archives again to get them (import version 28).
 
 ### 2. Comparison with the manuals
 

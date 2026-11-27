@@ -121,7 +121,8 @@ pub struct CalcCounts {
     /// series' default frame or threshold.
     pub overlaps: usize,
     pub overlaps_default: usize,
-    /// Profile–bead and bead–glass nodes read, and the profiles given their glass's place by them.
+    /// Profile–bead, bead–glass and profile–glass nodes read, and the profiles given their glass's
+    /// place by them.
     pub glass_nodes: usize,
     pub glass_bites: usize,
     /// Frame–mullion and frame–transom nodes read, the mullions and transoms given how far they
@@ -141,7 +142,9 @@ pub struct CalcCounts {
 const OVERLAP: std::ops::RangeInclusive<f64> = -20.0..=30.0;
 /// How far in front of its profile's start line the glass's edge may be (mm): beyond it the bead
 /// is drawn on another face of the profile (a bead on a door's panel, a second glazing).
-const GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=20.0;
+const GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=GLASS_SHORT;
+/// How far short of its profile's start line the glass's edge may stop (mm).
+const GLASS_SHORT: f64 = 20.0;
 /// The wings a frame's end line may give (mm): under half a millimetre is its outer edge.
 const WING: std::ops::RangeInclusive<f64> = 0.5..=150.0;
 /// How far a mullion or transom may reach into its frame (mm): beyond it the node is of a
@@ -225,6 +228,9 @@ pub(super) struct Nodes {
     beads: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By bead: where the glass's edge is from the bead's start line.
     seats: BTreeMap<Key, Vec<f64>>,
+    /// By profile holding its glass with no bead (a slide-in sash): where the glass's edge is
+    /// from the profile's start line.
+    glazed: BTreeMap<Key, Vec<f64>>,
     /// By sash: the cover closing the gap between two of its leaves, and the gap.
     covers: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By sash: the rebated meeting stile it closes against, and the gap between them.
@@ -258,7 +264,7 @@ impl Nodes {
 
     /// Keeps a record of two profiles the first one drawn where it is along the elevation axis
     /// (it may be moved through the depth): a sash on its frame, a mullion or transom on its
-    /// frame, a bead on the profile holding it, or glass in its bead.
+    /// frame, a bead on the profile holding it, or glass in its bead or in the profile holding it.
     fn take(&mut self, rec: &[u8]) {
         if self.kept() >= MAX_NODES {
             return;
@@ -294,6 +300,10 @@ impl Nodes {
             }
             (_, Some(v)) if HOLDERS.contains(&ua) && BEADS.contains(&ub) => {
                 self.beads.entry(a).or_default().push((b, v));
+                self.glass_nodes += 1;
+            }
+            (_, Some(v)) if HOLDERS.contains(&ua) && INFILLS.contains(&ub) => {
+                self.glazed.entry(a).or_default().push(v);
                 self.glass_nodes += 1;
             }
             _ => {}
@@ -469,16 +479,26 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
             counts.overlaps_default += usize::from(on_default);
         }
         for p in s.profiles.iter_mut().filter(|p| !matches!(p.role, Role::Bead | Role::Other)) {
-            let Some(beads) = nodes.beads.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };
+            let key = (sk.clone(), p.code.to_ascii_uppercase());
             // The glass's edge from the profile's start line: to the bead's end line, across the
             // bead to its start line, then to the glass.
-            let places = beads.iter().filter_map(|(bead, to_bead)| {
+            let places = nodes.beads.get(&key).into_iter().flatten().filter_map(|(bead, to_bead)| {
                 let c = calcs.get(bead)?;
                 let place = round2(to_bead + (c.start - c.end?) + seats.get(bead)?);
                 GLASS_PLACE.contains(&place).then_some(place)
             });
-            let Some(place) = mode(&tally(places)) else { continue };
-            // The face ends at the start line, so the glass stops short of it: a negative bite.
+            // A profile no bead's nodes give a place for holds its glass itself (a slide-in sash,
+            // a structural-glazing vent): the glass's edge from its own nodes. Its start line may
+            // be its sightline, so the glass may run into it as far as its outer edge; a node
+            // putting the glass beyond that edge is of another face.
+            let face = p.face;
+            let glazed = || {
+                let places = nodes.glazed.get(&key)?.iter().map(|v| round2(*v)).filter(|v| (-face..=GLASS_SHORT).contains(v));
+                mode(&tally(places))
+            };
+            let Some(place) = mode(&tally(places)).or_else(glazed) else { continue };
+            // The face ends at the start line: the glass stops short of it (a negative bite) or
+            // runs into the profile past it (a positive one).
             p.glass_bite = round2(-place);
             counts.glass_bites += 1;
         }

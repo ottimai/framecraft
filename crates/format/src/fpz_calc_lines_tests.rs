@@ -392,6 +392,50 @@ fn glass_and_bar_nodes_set_glass_bites_and_reaches() {
     import.catalog.validate().unwrap();
 }
 
+#[test]
+fn a_profile_holding_its_glass_takes_its_place_from_its_own_glass_nodes() {
+    let glass = |holder: &str, v: f64| seated(&[(holder, 8090), ("S70\\V24.DXF", 8510)], 0.0, v);
+    let records = [
+        // A slide-in sash: its glass 10 short of its start line, twice; a thicker glass 7.84.
+        glass("S70\\S203.DXF", 10.0),
+        glass("S70\\S203.DXF", 10.0),
+        glass("S70\\S203.DXF", 7.84),
+        // Its start line at its sightline: the glass runs 16.75 into it.
+        glass("S70\\S204.DXF", -16.75),
+        glass("S70\\S204.DXF", -16.75),
+        // Beyond its outer edge (its face is 52): of another face, left out.
+        glass("S70\\S205.DXF", -60.0),
+        // S200's bead gives its place (3 short, as B24 holds it): its own glass node is not used.
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180)], 0.0, 0.0),
+        seated(&[("COM\\B24.DXF", 8180), ("S70\\V24.DXF", 8510)], 0.0, -12.5),
+        glass("S70\\S200.DXF", 10.0),
+    ];
+    let sash = |code: &str, face: f64| dxf("S70", "S70", code, drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, face])]));
+    let zip = zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+        sash("S200", 52.0),
+        sash("S203", 43.0),
+        sash("S204", 72.0),
+        sash("S205", 52.0),
+        dxf("COM", "COM", "B24", drawn(20.0, 20.0, false, "Fermavetro", &[("VC_START", [5.0, 18.0]), ("VC_END", [5.0, 2.5])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        (
+            "Accessori/ACME/Acme.pru".into(),
+            b"S70;F100;8050\r\nS70;S200;8090\r\nS70;S203;8090\r\nS70;S204;8090\r\nS70;S205;8090\r\nCOM;B24;8180".to_vec(),
+        ),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let bite = |code: &str| s.profiles.iter().find(|p| p.code == code).map(|p| p.glass_bite);
+    assert_eq!(bite("S203"), Some(-10.0));
+    assert_eq!(bite("S204"), Some(16.75));
+    assert_eq!(bite("S205"), Some(0.0));
+    assert_eq!(bite("S200"), Some(-3.0));
+    let c = import.report.calc;
+    assert_eq!((c.glass_nodes, c.glass_bites), (9, 3));
+    import.catalog.validate().unwrap();
+}
+
 /// The local frame's three markers with the origin at `origin`, the light towards `intern` and
 /// the inside towards `hot` (each a unit step from the origin), relative to the drawing's corner.
 fn lcs(origin: [f64; 2], intern: [f64; 2], hot: [f64; 2]) -> [(&'static str, [f64; 2]); 3] {
