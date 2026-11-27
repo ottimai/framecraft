@@ -7,6 +7,11 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-27
+
+Supplier catalogs cut the glass of sashes with no glazing bead, such as slide-in glass sashes,
+as FP Pro does. Import the archives again after updating.
+
 ### Fixed
 
 - Supplier catalogs cut the glass of a sash with no glazing bead to FP Pro's size. A sash that
