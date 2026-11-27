@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~6–13 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ai: kit rows on the sash's size) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ak: faces from the calculation lines, sash overlaps from the node files) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -75,12 +75,26 @@ localization and units (14, 15) and interaction fidelity (17).
 
 Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
-1. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
-2. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
+1. Correct cuts from supplier catalogs: the glass's bite and how far mullions and transoms reach
+   into the frame, from the archives' nodes, then one real series checked by hand: 1–3 h (in gap 1).
+2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
+3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-11-27** · M1.ak: faces from the calculation lines, sash overlaps from the node files.
+  An imported profile's face was its drawing's whole extent and every sash's overlap 0, so frames
+  and mullions took too much of the light and sashes were cut to the light. The drawings' marked
+  calculation lines (`VC_START`/`VC_END`, `HC_*` when drawn turned) now give a frame's, sash's,
+  threshold's and bottom rail's face up to where its light or glass starts, and a mullion's and
+  transom's between its two lines. The binary node files that draw a sash on its frame give each
+  sash and bottom rail its overlap, the most common on the series' default frame or threshold,
+  negative for a flush door leaf. Over 20 public archives 14,881 of 30,560 profiles take their
+  face from the lines and 1,304 sashes and rails an overlap from 6,863 nodes, mostly 6 mm on the
+  casements. Aluk's 45N casement at 1200 × 1400 mm is now cut to a 1156 × 1356 mm sash (it was
+  1110 × 1310), hand-checked. The glass's bite and the mullions' reach into the frame are next.
+  Gap 1 2–5 h, alpha 6–13 h, total 276–551 h.
 - **2026-11-27** · M1.ai: kit rows on the sash's size. A kit formula on the sash's size
   (`H+AE+AE`, `O1+AE+AE`, `(O1+AE+AE)/2`, `H+AE+AE-HND`: the opening or the first sash's width
   with the profiles' overlap `AE` on both sides) was left out, which dropped most of Metra's and

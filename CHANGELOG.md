@@ -5,6 +5,16 @@ release with new features raises the minor number and one with only fixes the pa
 section, `## [X.Y.Z] - date`, becomes that release's notes ([updates](docs/updates.md)).
 The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
+## [Unreleased]
+
+### Fixed
+
+- Supplier catalogs cut their sashes, mullions, beads and glass to the right size. A profile's
+  face, the width it takes from the light, is read from its drawing's calculation lines instead
+  of the drawing's whole width, and a sash's overlap on its frame from the archive's node files
+  instead of 0 (M1.ak). Import the archives again to get them. A flush door leaf's negative
+  overlap is accepted.
+
 ## [0.2.0] - 2026-11-27
 
 The first published release: one Windows executable, `framecraft-windows-x64.exe`, with nothing

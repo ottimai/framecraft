@@ -10,7 +10,7 @@ use crate::FormatError;
 
 /// A section drawing in archive axes (x through the depth, y along the face), placed far from the
 /// origin as the archives do: a `depth` × `face` outline with one rounded corner, plus `attrs`.
-fn section(depth: f64, face: f64, attrs: &[&str]) -> Vec<u8> {
+pub(super) fn section(depth: f64, face: f64, attrs: &[&str]) -> Vec<u8> {
     let (x0, y0) = (1500.0, -820.0);
     let (x1, y1) = (x0 + depth, y0 + face);
     let r = 2.0;
@@ -31,7 +31,7 @@ fn section(depth: f64, face: f64, attrs: &[&str]) -> Vec<u8> {
     s.into_bytes()
 }
 
-fn zip_of(members: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub(super) fn zip_of(members: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (name, data) in members {
         z.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
@@ -40,7 +40,7 @@ fn zip_of(members: &[(String, Vec<u8>)]) -> Vec<u8> {
     z.finish().unwrap().into_inner()
 }
 
-fn dxf(series: &str, dir: &str, code: &str, data: Vec<u8>) -> (String, Vec<u8>) {
+pub(super) fn dxf(series: &str, dir: &str, code: &str, data: Vec<u8>) -> (String, Vec<u8>) {
     (format!("Profili/ACME/{dir}/Dxf/{series}/{code}.DXF"), data)
 }
 
@@ -109,9 +109,12 @@ fn an_archive_becomes_a_catalog_of_series_and_profiles() {
     for want in ["EMPTY.DXF: the drawing has no lines", "HUGE.DXF: a section of 2000", "BAD.DXF: ", "folder _S70 skipped"] {
         assert!(r.skipped.iter().any(|s| s.contains(want)), "{want:?} not in {:?}", r.skipped);
     }
-    for (kind, n) in [(".add", 1), (".dat", 1), (".nod", 1), ("fin", 1), (".db", 1), ("installer script", 1)] {
+    for (kind, n) in [(".add", 1), (".dat", 1), ("fin", 1), (".db", 1), ("installer script", 1)] {
         assert_eq!(r.ignored.get(kind), Some(&n), "{kind}: {:?}", r.ignored);
     }
+    // Node files are read: this one isn't one.
+    assert!(!r.ignored.contains_key(".nod"));
+    assert!(r.skipped.iter().any(|s| s == "Profili/ACME/S70/Nod/N1.NOD: not a node file"), "{:?}", r.skipped);
     assert!(!r.ignored.contains_key(".xml"));
     assert!(r.notes.iter().any(|n| n.contains("nothing in an archive is run")));
 }

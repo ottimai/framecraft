@@ -114,7 +114,8 @@ pub struct Profile {
     #[serde(default)]
     pub glass_bite: f64,
     /// Sash only: how far the sash reaches past the edge of the light it closes, behind the frame
-    /// or mullion (mm, per side).
+    /// or mullion (mm, per side). Negative for a sash that sits inside the light, that far from
+    /// its edge (a flush door leaf).
     #[serde(default)]
     pub overlap: f64,
     /// Mullion and transom only: how far the bar reaches into the member it butts against at each
@@ -946,7 +947,7 @@ impl Catalog {
             check_range(&w("face"), p.face, 1.0, 1000.0)?;
             check_range(&w("depth"), p.depth, 0.0, 1000.0)?;
             check_range(&w("glass bite"), p.glass_bite, 0.0, 200.0)?;
-            check_range(&w("overlap"), p.overlap, 0.0, 200.0)?;
+            check_range(&w("overlap"), p.overlap, -200.0, 200.0)?;
             check_range(&w("engagement"), p.engagement, -200.0, 200.0)?;
             check_range(&w("bar length"), p.bar_length, 100.0, limits::MAX_LENGTH_MM)?;
             price(&w("price"), p.price_m)?;

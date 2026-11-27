@@ -111,7 +111,12 @@ does the same for every label the window builds from the engine's tables.
   a kit's profiles cut to length go on the cutting list as square-cut pieces (`Role::Other`)
   and on the bar plan, weighed and priced from the series' profile;
   `format::fpz_colours` prices
-  each finish and colour group per kg over the mill finish from the profiles priced both ways. FrameCraft reads the drawings, those values and those tables,
+  each finish and colour group per kg over the mill finish from the profiles priced both ways;
+  `format::fpz_calc_lines` sets each profile's face from its drawing's calculation lines
+  (`VC_START`/`VC_END`, `HC_*` on a drawing turned a quarter: a frame, sash, threshold or bottom
+  rail up to where its light or glass starts, a mullion or transom between its two lines) and
+  each sash's and bottom rail's overlap from the node files (`Nod/*.nod`, binary records placing
+  a sash on its frame), the most common on the series' default frame, negative for a flush leaf. FrameCraft reads the drawings, those values and those tables,
   counts the rest, and never runs anything an archive contains. The library digest of an
   imported file includes the importer's version (`format::IMPORT_VERSION`), so a better importer
   reads it again.
