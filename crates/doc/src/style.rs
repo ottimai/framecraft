@@ -179,6 +179,55 @@ impl Opening {
     ];
 }
 
+/// A piece of a style whose profile can be chosen: a side of the frame, a side of the sash of the
+/// light at a path, or a divider of the split at a path (`None`: every side, or every divider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PieceRef {
+    Frame(Option<Side>),
+    Sash(CellPath, Option<Side>),
+    Divider(CellPath, Option<usize>),
+}
+
+/// The profile chosen for each side of a ring of members (a frame or a sash), by code; an empty
+/// code takes the series' default for that piece.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub struct SideProfiles {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub top: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub right: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bottom: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub left: String,
+}
+
+impl SideProfiles {
+    /// Whether every side takes the default.
+    pub fn is_empty(&self) -> bool {
+        Side::ALL.iter().all(|&s| self.get(s).is_empty())
+    }
+
+    /// The code chosen for `side` ("" for the default).
+    pub fn get(&self, side: Side) -> &str {
+        match side {
+            Side::Top => &self.top,
+            Side::Right => &self.right,
+            Side::Bottom => &self.bottom,
+            Side::Left => &self.left,
+        }
+    }
+
+    pub fn set(&mut self, side: Side, code: String) {
+        match side {
+            Side::Top => self.top = code,
+            Side::Right => self.right = code,
+            Side::Bottom => self.bottom = code,
+            Side::Left => self.left = code,
+        }
+    }
+}
+
 /// A light: one glazed opening, fixed or in a sash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Light {
@@ -187,6 +236,10 @@ pub struct Light {
     /// The glass code; empty means the position's glass.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub glass: String,
+    /// The profiles of its sash's sides, where they are not the series' defaults. A fixed light
+    /// keeps them for when it opens again.
+    #[serde(default, skip_serializing_if = "SideProfiles::is_empty")]
+    pub sash: SideProfiles,
 }
 
 /// The axis along which a split lays its parts out.
@@ -244,6 +297,10 @@ pub struct Split {
     /// Two leaves meeting with no mullion between them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<Meeting>,
+    /// The profile of each divider (0 lies between parts 0 and 1), where it is not the series'
+    /// default; missing and empty entries take the default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<String>,
 }
 
 /// A light, or a split into more cells.
@@ -371,6 +428,8 @@ pub struct Divider {
     pub ends: (Edge, Edge),
     /// Where two leaves meet with no mullion: the place where it would stand.
     pub meeting: Option<Meeting>,
+    /// Its profile, where the split chooses one ("" takes the series' default).
+    pub profile: String,
 }
 
 impl Divider {
@@ -414,12 +473,15 @@ pub struct Style {
     /// on the frame's bottom puts a threshold there), `Some` is the designer's choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<bool>,
+    /// The profiles of the frame's sides, where they are not the series' defaults.
+    #[serde(default, skip_serializing_if = "SideProfiles::is_empty")]
+    pub frame: SideProfiles,
 }
 
 impl Style {
     /// One fixed light.
     pub fn new(width: f64, height: f64) -> Style {
-        Style { width, height, root: Cell::default(), threshold: None }
+        Style { width, height, root: Cell::default(), threshold: None, frame: SideProfiles::default() }
     }
 
     pub fn cell(&self, path: &CellPath) -> Result<&Cell> {
@@ -476,7 +538,7 @@ impl Style {
             };
             let light = light.clone();
             let parts = (0..parts).map(|_| Part { size: None, cell: Cell::Light(light.clone()) }).collect();
-            *cell = Cell::Split(Split { dir, parts, meeting: None });
+            *cell = Cell::Split(Split { dir, parts, meeting: None, profiles: Vec::new() });
             Ok(())
         })
     }
@@ -544,6 +606,46 @@ impl Style {
         self.set_light(path, light)
     }
 
+    /// Chooses the profile of `piece` (an empty code takes the series' default again). A sash's
+    /// piece needs a light, a divider's a split.
+    pub fn define_profile(&mut self, piece: &PieceRef, code: &str) -> Result<()> {
+        let code = code.trim();
+        if code.len() > limits::MAX_TEXT {
+            return Err(DocError::Invalid("profile code is too long".into()));
+        }
+        let sides = |side: Option<Side>| side.map_or(Side::ALL.to_vec(), |s| vec![s]);
+        self.edit(|s| {
+            match piece {
+                PieceRef::Frame(side) => sides(*side).into_iter().for_each(|d| s.frame.set(d, code.to_string())),
+                PieceRef::Sash(path, side) => match s.cell_mut(path)? {
+                    Cell::Light(l) => sides(*side).into_iter().for_each(|d| l.sash.set(d, code.to_string())),
+                    Cell::Split(_) => return Err(DocError::Invalid(format!("cell `{path}` is split: its lights have the sashes"))),
+                },
+                PieceRef::Divider(path, index) => {
+                    let Cell::Split(sp) = s.cell_mut(path)? else {
+                        return Err(DocError::Invalid(format!("cell `{path}` is a light: it has no dividers")));
+                    };
+                    let n = sp.parts.len().saturating_sub(1);
+                    let which: Vec<usize> = match index {
+                        Some(i) if *i < n => vec![*i],
+                        Some(i) => return Err(DocError::Invalid(format!("split `{path}` has {n} dividers, numbered from 0; there is no {i}"))),
+                        None => (0..n).collect(),
+                    };
+                    sp.profiles.resize(n, String::new());
+                    for i in which {
+                        if let Some(p) = sp.profiles.get_mut(i) {
+                            *p = code.to_string();
+                        }
+                    }
+                    while sp.profiles.last().is_some_and(String::is_empty) {
+                        sp.profiles.pop();
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub fn resize(&mut self, width: f64, height: f64) -> Result<()> {
         self.edit(|s| {
             s.width = width;
@@ -556,6 +658,7 @@ impl Style {
     pub fn validate(&self) -> Result<()> {
         check_range("style width", self.width, limits::MIN_STYLE_MM, limits::MAX_LENGTH_MM)?;
         check_range("style height", self.height, limits::MIN_STYLE_MM, limits::MAX_LENGTH_MM)?;
+        check_codes(&self.frame)?;
         let mut cells = 0;
         check_cell(&self.root, 0, &mut cells)?;
         self.layout().map(|_| ())
@@ -595,7 +698,7 @@ fn check_cell(cell: &Cell, depth: usize, cells: &mut usize) -> Result<()> {
             if l.glass.len() > limits::MAX_TEXT {
                 return Err(DocError::Invalid("glass code is too long".into()));
             }
-            Ok(())
+            check_codes(&l.sash)
         }
         Cell::Split(sp) => {
             if depth >= limits::MAX_SPLIT_DEPTH {
@@ -603,6 +706,17 @@ fn check_cell(cell: &Cell, depth: usize, cells: &mut usize) -> Result<()> {
             }
             if !(2..=limits::MAX_SPLIT_PARTS).contains(&sp.parts.len()) {
                 return Err(DocError::Invalid(format!("a split has 2 to {} parts", limits::MAX_SPLIT_PARTS)));
+            }
+            if sp.profiles.len() >= sp.parts.len() {
+                return Err(DocError::Invalid(format!(
+                    "a split of {} parts has {} dividers, not {}",
+                    sp.parts.len(),
+                    sp.parts.len().saturating_sub(1),
+                    sp.profiles.len()
+                )));
+            }
+            if sp.profiles.iter().any(|c| c.len() > limits::MAX_TEXT) {
+                return Err(DocError::Invalid("profile code is too long".into()));
             }
             if sp.parts.iter().all(|p| p.size.is_some()) {
                 return Err(DocError::Invalid("at least one part of a split must take the remaining size".into()));
@@ -619,6 +733,14 @@ fn check_cell(cell: &Cell, depth: usize, cells: &mut usize) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// Profile codes are text of bounded length.
+fn check_codes(sides: &SideProfiles) -> Result<()> {
+    if Side::ALL.iter().any(|&d| sides.get(d).len() > limits::MAX_TEXT) {
+        return Err(DocError::Invalid("profile code is too long".into()));
+    }
+    Ok(())
 }
 
 /// Two leaves meeting with no mullion: a vertical split of two lights, the left one hinged on
@@ -685,7 +807,8 @@ fn lay_out(cell: &Cell, path: CellPath, rect: Rect, edges: [Edge; 4], depth: usi
                     } else {
                         (rect.x0, rect.x1, (edges[side_index(Side::Left)], edges[side_index(Side::Right)]))
                     };
-                    out.dividers.push(Divider { split: path.clone(), index: i, dir: sp.dir, at, from, to, ends, meeting: sp.meeting });
+                    let profile = sp.profiles.get(i).cloned().unwrap_or_default();
+                    out.dividers.push(Divider { split: path.clone(), index: i, dir: sp.dir, at, from, to, ends, meeting: sp.meeting, profile });
                 }
                 bounds.push(at);
             }

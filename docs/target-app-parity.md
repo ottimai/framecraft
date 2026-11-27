@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.aq: two-sash windows meet with no mullion) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ar: per-piece profiles) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -48,7 +48,7 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 | # | Area | Weight | Score | FrameCraft has | Missing |
 |---|---|---|---|---|---|
 | 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo, sorts by any column and draws a profile's section; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data, kept in a per-user catalog library with a bulk CLI import (89 public supplier archives import with their profile prices, accessories, glass and colours, profile roles, and picked default profiles and glazing beads for 2,280 of 2,787 series, which calculate as imported, and kits by name (codes cut to eight characters included), description and the archive's kit–series links, with their gaskets by the metre, for 848; door leaves for 586, bottom rails for 1,420, thresholds for 1,200 and door kits for 585, and optional kits in 892 groups for 390, and 395 hardware sets from the hardware makers' selection tables of 24 archives; faces from the section drawings' calculation lines, and sash overlaps (negative for a flush leaf), glass bites and the mullions' reach into the frame from the node files, corner joints from the styles' preview drawings). List, inspect, import, use and export catalogs | Sized kit rows from `.fpz`; the picked defaults and kits checked against the supplier's |
-| 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Two leaves meeting with no mullion, rebated or closed by a cover on the secondary leaf, with a main leaf. Glass per light, part sizes, resize, merge, undo | Polygonal and template openings; sliding and folding sashes; side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; per-piece profiles, corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
+| 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Two leaves meeting with no mullion, rebated or closed by a cover on the secondary leaf, with a main leaf. A profile per piece (each side of a frame or sash, each mullion or transom). Glass per light, part sizes, resize, merge, undo | Polygonal and template openings; sliding and folding sashes; side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; picking pieces on the drawing; corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
 | 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice; the optional kits an item ticks; the hardware set it takes, by each sash's size, hand and handle height), weights, per item and per job | The store-in-job wizard's optional kits and fittings pages (an item picks them in Properties instead), fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
 | 5 | Bar optimisation | 8 | 55% | Best-fit decreasing across the job, kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre | Bar search, offcut stock kept between jobs, the optimiser's finer settings |
@@ -121,6 +121,13 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-11-27: M1.ar, per-piece profiles: `style.defineProfiles` (the incumbent's Define profiles)
+  picks each side's profile for the frame and each sash, and each divider's for a split, from the
+  series' profiles. Against FP Pro's glass sizes in 169 public styles with each piece defined as
+  drawn, the ECO68 styles with a non-default sash now match (none did with the defaults); fewer
+  match overall (11 exact against 37), as the pieces then take profiles with wrong numbers (the Twin
+  Z frames' start, two Alumil beads, one ECO68LL glass bite). Profiles from other series are not
+  offered yet.
 - 2026-11-27: M1.aq, two-sash windows: two leaves meet with no mullion, rebated or with a cover
   on the secondary leaf (`style.setMeeting`), by the series' meeting rules read from the
   archives' sash–sash nodes (1,188 rules in 170 series over 20 archives). Of 66 two-sash

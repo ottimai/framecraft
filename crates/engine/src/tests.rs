@@ -116,6 +116,9 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
         "opening" => json!(if cmd == "style.setOpening" { "door_left" } else { "casement_left" }),
         "threshold" => json!("always"),
         "meeting" => json!("none"),
+        // The frame, back to the series' default: junk in `side` or `divider` reaches its parser.
+        "piece" => json!("frame"),
+        "profile" => json!(""),
         "main" => json!("right"),
         "glass" => json!(""),
         "size" => json!(0),
@@ -527,6 +530,59 @@ fn two_leaves_meet_with_no_mullion() {
     }
     ex(&mut s, "style.reset", json!({}));
     assert!(matches!(s.execute("style.setMeeting", &json!({"meeting": "cover"})), Err(EngineError::Disabled(..))));
+}
+
+/// Define profiles: a profile of the position's series on a frame side, a sash, a divider; each
+/// one undo step, shown by `style.info` and cut by the calculation.
+#[test]
+fn pieces_take_the_profiles_defined_for_them() {
+    let mut s = Session::new();
+    window(&mut s);
+    ex(&mut s, "style.addMullion", json!({}));
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "casement_right"}));
+    let r = ex(&mut s, "style.defineProfiles", json!({"piece": "frame", "side": "bottom", "profile": " D70-500 "}));
+    assert_eq!((r["side"].as_str(), r["profile"].as_str(), r["role"].as_str()), (Some("bottom"), Some("D70-500"), Some("threshold")));
+    let r = ex(&mut s, "style.defineProfiles", json!({"piece": "sash", "cell": "1", "profile": "D70-400"}));
+    assert_eq!((r["cell"].as_str(), &r["side"], r["role"].as_str()), (Some("1"), &Value::Null, Some("sash")));
+    // A divider named by a light of its split.
+    let r = ex(&mut s, "style.defineProfiles", json!({"piece": "divider", "cell": "0", "divider": 0, "profile": "D70-350"}));
+    assert_eq!((r["cell"].as_str(), r["divider"].as_u64()), (Some(""), Some(0)));
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!(info["frameProfiles"], json!({"bottom": "D70-500"}));
+    assert_eq!(info["lights"][1]["sashProfiles"]["left"], "D70-400");
+    assert_eq!(info["dividers"][0]["profile"], "D70-350");
+    let b = ex(&mut s, "calc.position", json!({}));
+    let cut = |code: &str| b["cuts"].as_array().unwrap().iter().any(|c| c["profile"] == code);
+    assert!(cut("D70-500") && cut("D70-400") && cut("D70-350") && !cut("D70-200") && !cut("D70-300"), "{}", b["cuts"]);
+    // The window, the mullion, the opening and three choices; "" is the default again.
+    assert_eq!(s.undo_depth(), (6, 0));
+    ex(&mut s, "style.defineProfiles", json!({"piece": "frame", "profile": ""}));
+    assert_eq!(ex(&mut s, "style.info", json!({}))["frameProfiles"], json!({}));
+
+    // Refused, and nothing changed: a code the series lacks, a fixed light's sash, a side of a
+    // divider, a divider of a frame, a divider the split lacks, an unknown piece or side.
+    let before = state(&s);
+    for bad in [
+        json!({"piece": "frame", "profile": "NOPE"}),
+        json!({"piece": "sash", "cell": "0", "profile": "D70-200"}),
+        json!({"piece": "divider", "side": "top", "profile": "D70-300"}),
+        json!({"piece": "frame", "divider": 0, "profile": "D70-100"}),
+        json!({"piece": "divider", "cell": "", "divider": 1, "profile": "D70-300"}),
+        json!({"piece": "bead", "profile": "D70-B24"}),
+        json!({"piece": "frame", "side": "middle", "profile": "D70-100"}),
+        json!({"piece": "frame"}),
+    ] {
+        assert!(s.execute("style.defineProfiles", &bad).is_err(), "{bad}");
+    }
+    assert!(matches!(s.execute("style.defineProfiles", &json!({"piece": "sash", "cell": "0", "profile": ""})), Err(EngineError::Disabled(..))));
+    assert_eq!(state(&s), before);
+    // Leaves meeting with no mullion have no divider to cut.
+    ex(&mut s, "style.setOpening", json!({"cell": "0", "opening": "casement_left"}));
+    ex(&mut s, "style.setMeeting", json!({"cell": "", "meeting": "rebated"}));
+    let e = s.execute("style.defineProfiles", &json!({"piece": "divider", "cell": "", "profile": "D70-300"})).unwrap_err();
+    assert!(matches!(e, EngineError::Disabled(..)) && e.to_string().contains("meeting stiles"), "{e}");
+    ex(&mut s, "style.reset", json!({}));
+    assert!(matches!(s.execute("style.defineProfiles", &json!({"piece": "divider", "profile": ""})), Err(EngineError::Disabled(..))));
 }
 
 #[test]

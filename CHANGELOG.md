@@ -9,6 +9,13 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ### Added
 
+- Define profiles: pick the profile each piece takes from its series, one side or every side of
+  the frame or of a sash, or the mullions and transoms of a split, as the incumbent's Define
+  profiles does (M1.ar). Open it from the canvas menu or from a light or split in Properties,
+  which list the profiles chosen; `style.defineProfiles` from the CLI. Each member is cut from
+  its own profile, so a bottom rail, a threshold or a heavier mullion can differ from the rest.
+  Styles drawn with a non-default sash now cut as the incumbent cuts them (checked on the
+  ECO68 series); some other profiles' numbers are still wrong, so not every style improves.
 - Two-sash windows and doors whose leaves meet with no mullion between them, as the incumbent's
   `ZT` and `STULP` styles do: the secondary leaf's rebated stile closes over the main leaf, or a
   cover fixed on the secondary leaf closes the gap. Pick it in Properties (Meeting, and which

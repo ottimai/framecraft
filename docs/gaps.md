@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.aq: two-sash windows meet with no mullion) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ar: per-piece profiles) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -415,8 +415,7 @@ styles), Twin's `VI` styles (CX600 and RX600 +10, RX700 −17), Alexia's hidden 
 Alexia's 74MAGNUM with a cover (+2) and Twin's CX700 F2A (+1.5); two styles' sashes have no rule (Alumil S77918,
 Rabel's C8204-1), because no node pairs them. The cover's trim is read from the styles'
 formula and not yet checked against a saved cut. Two leaves take each leaf's one-sash kit and
-hardware set, and a position can't pick the series' other sashes, so a style drawn with a
-non-default sash is checked only by swapping the series' defaults. Import the archives again to
+hardware set. Import the archives again to
 get the rules (import version 26).
 
 ### 2. Comparison with the manuals
@@ -457,7 +456,9 @@ hardware rules.
 
 ### 5. Joints and compound members
 
-Each member is one profile, mitred or butted. Missing: a joint choice per corner and per
+Each member is one profile, mitred or butted; Define profiles (`style.defineProfiles`, M1.ar)
+picks it per piece: each side of the frame and of each sash, and each mullion or transom.
+Missing: picking the pieces on the drawing as the incumbent does (Ctrl+click), a joint choice per corner and per
 mullion end (the incumbent's multi-joints), couplings between frames, reinforcements and compound
 profiles, beads as separate cut pieces, and georgian bars.
 

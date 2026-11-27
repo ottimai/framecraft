@@ -2,9 +2,9 @@
 
 > **Generated:** 2026-11-27 by `cargo xtask parity`. Do not edit by hand.
 
-FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (90 commands in the engine).
+FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (91 commands in the engine).
 
-**54 / 131 menu items (41.2%)**
+**55 / 131 menu items (42.0%)**
 
 ## Missing
 
@@ -38,7 +38,6 @@ FrameCraft commands registered for the incumbent's application menu, ribbon, job
 - `style.guide`
 - `style.glazingBead`
 - `style.panelBead`
-- `style.defineProfiles`
 - `style.pieceCorrection`
 - `style.inspect`
 - `style.machining`

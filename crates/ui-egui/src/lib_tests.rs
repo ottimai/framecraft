@@ -306,3 +306,23 @@ fn closing_the_window_with_unsaved_changes_asks() {
     assert!(!app.quit);
     assert!(app.ui.confirm_quit);
 }
+
+#[test]
+fn profile_rows_name_only_the_sides_chosen() {
+    use framecraft_doc::SideProfiles;
+    use framecraft_geom::Side;
+    let default = format!("({})", tr("the series' default"));
+    let mut sp = SideProfiles::default();
+    assert_eq!(crate::properties::profiles_text(&sp), default);
+    sp.set(Side::Bottom, "D70-500".into());
+    assert_eq!(crate::properties::profiles_text(&sp), format!("{} D70-500 · {} {default}", tr("Bottom"), tr("other sides")));
+    for side in Side::ALL {
+        sp.set(side, "D70-100".into());
+    }
+    assert_eq!(crate::properties::profiles_text(&sp), "D70-100");
+    sp.set(Side::Top, "D70-200".into());
+    assert_eq!(
+        crate::properties::profiles_text(&sp),
+        format!("{} D70-200 · {} D70-100 · {} D70-100 · {} D70-100", tr("Top"), tr("Right"), tr("Bottom"), tr("Left"))
+    );
+}

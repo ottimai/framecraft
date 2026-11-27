@@ -5,12 +5,12 @@
 use egui::{CollapsingHeader, Grid, RichText, ScrollArea};
 use framecraft_calc::{ChoiceGroup, ChoiceItem, KitChoices, KitGroupChoice, OptionalGroup};
 use framecraft_catalog::{HardwareSet, Pick};
-use framecraft_doc::{Cell, CellPath, Dir, Hand, JobKind, Opening, Position, Split};
-use framecraft_geom::MeetingKind;
+use framecraft_doc::{Cell, CellPath, Dir, Hand, JobKind, Opening, Position, SideProfiles, Split};
+use framecraft_geom::{MeetingKind, Side};
 use serde_json::{Value, json};
 
 use crate::FrameApp;
-use crate::forms::choice_label;
+use crate::forms::{choice_label, side_label};
 use crate::i18n::{fmt, tr};
 
 /// What a click in the panel asks for.
@@ -85,6 +85,32 @@ fn meeting(ui: &mut egui::Ui, muted: egui::Color32, id: u64, at: &CellPath, spli
         ui.end_row();
     }
     action
+}
+
+/// How the profiles chosen for a ring's sides read: the series' default, one code for every
+/// side, or each side's.
+pub(crate) fn profiles_text(sp: &SideProfiles) -> String {
+    let shown = |code: &str| if code.is_empty() { format!("({})", tr("the series' default")) } else { code.to_string() };
+    let top = sp.get(Side::Top);
+    if Side::ALL.iter().all(|&x| sp.get(x) == top) {
+        return shown(top);
+    }
+    let mut parts: Vec<String> = Side::ALL.iter().filter(|&&x| !sp.get(x).is_empty()).map(|&x| format!("{} {}", side_label(x), sp.get(x))).collect();
+    if Side::ALL.iter().any(|&x| sp.get(x).is_empty()) {
+        parts.push(format!("{} {}", tr("other sides"), shown("")));
+    }
+    parts.join(" · ")
+}
+
+/// How the profiles chosen for a split's dividers read, as [`profiles_text`] does.
+pub(crate) fn dividers_text(split: &Split) -> String {
+    let shown = |code: &str| if code.is_empty() { format!("({})", tr("the series' default")) } else { code.to_string() };
+    let codes: Vec<&str> = (0..split.parts.len().saturating_sub(1)).map(|i| split.profiles.get(i).map_or("", String::as_str)).collect();
+    match codes.first() {
+        Some(first) if codes.iter().any(|c| c != first) => codes.iter().map(|c| shown(c)).collect::<Vec<_>>().join(" · "),
+        Some(first) => shown(first),
+        None => shown(""),
+    }
 }
 
 /// A `—` for an empty value.
@@ -343,6 +369,7 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                 let series =
                     catalog.series.iter().find(|s| s.code == p.series).map_or_else(|| p.series.clone(), |s| format!("{} — {}", s.code, s.name));
                 row(ui, muted, tr("Series"), series);
+                row(ui, muted, tr("Frame profiles"), profiles_text(&p.style.frame));
                 let colour =
                     |code: &str| catalog.colours.iter().find(|c| c.code == code).map_or_else(|| or_dash(code).to_string(), |c| c.name.clone());
                 row(ui, muted, tr("Colour"), colour(&p.colour));
@@ -418,27 +445,42 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                             }
                         });
                         ui.end_row();
+                        if light.opening.has_sash() {
+                            row(ui, muted, tr("Sash profiles"), profiles_text(&light.sash));
+                        }
                         if let Some((at, split)) = meeting_at(p, cell)
                             && let Some(a) = meeting(ui, muted, p.id, &at, split)
                         {
                             action = Some(a);
                         }
                     });
+                    if ui.small_button(tr("Define profiles…")).clicked() {
+                        action = Some(Action::Invoke("style.defineProfiles"));
+                    }
                 }
                 Ok(Cell::Split(split)) => {
                     Grid::new("props-cell-grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
                         row(ui, muted, tr("Split"), place.as_str());
                         row(ui, muted, tr("Parts"), split.parts.len().to_string());
                         row(ui, muted, tr("Direction"), choice_label(split.dir.name(), ""));
+                        if split.meeting.is_none() {
+                            let what = if split.dir == Dir::Vertical { tr("Mullion profiles") } else { tr("Transom profiles") };
+                            row(ui, muted, what, dividers_text(split));
+                        }
                         if let Some((at, split)) = meeting_at(p, cell)
                             && let Some(a) = meeting(ui, muted, p.id, &at, split)
                         {
                             action = Some(a);
                         }
                     });
-                    if ui.small_button(tr("Merge")).clicked() {
-                        action = Some(Action::Run("style.merge", json!({"id": p.id, "cell": cell.to_string()})));
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button(tr("Merge")).clicked() {
+                            action = Some(Action::Run("style.merge", json!({"id": p.id, "cell": cell.to_string()})));
+                        }
+                        if ui.small_button(tr("Define profiles…")).clicked() {
+                            action = Some(Action::Invoke("style.defineProfiles"));
+                        }
+                    });
                 }
                 Err(e) => {
                     ui.colored_label(app.tokens.error, e.to_string());
