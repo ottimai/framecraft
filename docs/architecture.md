@@ -115,7 +115,9 @@ does the same for every label the window builds from the engine's tables.
   `format::fpz_calc_lines` sets each profile's face from its drawing's calculation lines
   (`VC_START`/`VC_END`, `HC_*` on a drawing turned a quarter: a frame, sash, threshold or bottom
   rail up to where its light or glass starts, a mullion or transom between its two lines),
-  measured from the side the drawing's local frame (`FP_LCS_*`) puts the outer edge on, and
+  measured from the side the drawing's local frame (`FP_LCS_*`) puts the outer edge on, each
+  frame's and threshold's wing from its end line (where the window is measured: a Z frame's wing
+  lies outside the window's size, and `calc` cuts the frame round the size grown by the wings), and
   each sash's and bottom rail's overlap from the node files (`Nod/*.nod`, binary records placing
   a sash on its frame), the most common on the series' default frame, negative for a flush leaf,
   from the nodes drawn with the frame moved through the depth (an outward-opening sash) only for

@@ -21,6 +21,13 @@
 //! drawings without the markers, keep their extent. A bead's two lines are its two sides: its end
 //! on the profile it is clipped to, its start where the glass is held.
 //!
+//! A frame's or threshold's end line is where the window is measured. For most it is the outer
+//! edge, but a Z frame's wing, lapping the wall round the opening, lies outside it: the profile's
+//! wing, by which the frame is cut longer at each end. FP Pro's style sections show it. In 145 of
+//! the 149 one-light styles of seven archives whose frame has its end line off the edge, the
+//! window's size is the section's box less the two end lines; for the 215 whose frame has it on
+//! the edge, the size is the box.
+//!
 //! **Node files.** A node is two or three profiles drawn together, each named by its series
 //! folder and drawing (`S70\F100.DXF`) with its use code, and placed relative to the first one's
 //! outer corner. Only nodes of two profiles, the first one where it was drawn along the elevation
@@ -105,6 +112,8 @@ pub struct CalcCounts {
     pub from_max: usize,
     /// Profiles that took their face from their lines.
     pub faces: usize,
+    /// Frames and thresholds that took a wing: their end line off the outer edge.
+    pub wings: usize,
     /// Node files read, and the frame–sash nodes in them.
     pub node_files: usize,
     pub joints: usize,
@@ -133,6 +142,8 @@ const OVERLAP: std::ops::RangeInclusive<f64> = -20.0..=30.0;
 /// How far in front of its profile's start line the glass's edge may be (mm): beyond it the bead
 /// is drawn on another face of the profile (a bead on a door's panel, a second glazing).
 const GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=20.0;
+/// The wings a frame's end line may give (mm): under half a millimetre is its outer edge.
+const WING: std::ops::RangeInclusive<f64> = 0.5..=150.0;
 /// How far a mullion or transom may reach into its frame (mm): beyond it the node is of a
 /// coupling or a bar on another face.
 const REACH: std::ops::RangeInclusive<f64> = -10.0..=20.0;
@@ -429,6 +440,13 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
             if let Some(f) = face.filter(|f| *f >= 1.0 && *f <= c.extent + 0.01) {
                 p.face = f.min(c.extent);
                 counts.faces += 1;
+            }
+            // A frame's end line is where the window is measured: a Z frame's wing lies outside it.
+            if matches!(p.role, Role::Frame | Role::Threshold)
+                && let Some(wing) = c.end.map(round2).filter(|e| WING.contains(e) && *e <= p.face - 1.0)
+            {
+                p.wing = wing;
+                counts.wings += 1;
             }
         }
         let frame = (sk.clone(), s.defaults.frame.to_ascii_uppercase());

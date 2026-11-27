@@ -499,6 +499,7 @@ pub fn column(name: &str) -> String {
         "depth" => tr("Depth (mm)"),
         "glass_bite" => tr("Glass bite (mm)"),
         "overlap" => tr("Overlap (mm)"),
+        "wing" => tr("Wing (mm)"),
         "engagement" => tr("Engagement (mm)"),
         "joint" => tr("Joint"),
         "bar_length" => tr("Bar length (mm)"),

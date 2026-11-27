@@ -86,6 +86,35 @@ fn hand_checked_members_and_lights() {
 }
 
 #[test]
+fn a_z_frames_wing_lies_outside_the_window() {
+    let job = two_light_job(1);
+    let mut cat = cat();
+    // A Z frame 72 wide whose wing laps the wall 22 outside the window: it takes 50 from the
+    // window, as the hand-checked window's 50 mm L frame does.
+    let frame = cat.series[0].profiles.iter_mut().find(|p| p.code == "D70-100").unwrap();
+    (frame.face, frame.wing) = (72.0, 22.0);
+    cat.validate().unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    // The frame is cut round the window grown by the wings: 1244 × 1444, mitred.
+    let frame: Vec<_> = b.members.iter().filter(|m| m.role == Role::Frame).collect();
+    assert_eq!(frame.iter().map(|m| m.length).collect::<Vec<_>>(), [1244.0, 1444.0, 1244.0, 1444.0]);
+    assert_eq!((frame[0].outline[0].x, frame[0].outline[0].y, frame[0].outline[3].y), (-22.0, -22.0, 50.0));
+    // Inside, the window is the hand-checked one: the same mullion, lights, sash and glass.
+    let mullion = b.members.iter().find(|m| m.role == Role::Mullion).unwrap();
+    assert_eq!((mullion.length, mullion.outline[0].y, mullion.outline[2].y), (1300.0, 50.0, 1350.0));
+    assert_rect(b.lights[0].rect, 50.0, 50.0, 560.0, 1350.0);
+    assert_rect(b.lights[0].pane, 36.0, 36.0, 574.0, 1364.0);
+    assert_rect(b.lights[1].sash.unwrap(), 632.0, 42.0, 1158.0, 1358.0);
+    assert_rect(b.lights[1].pane, 678.0, 88.0, 1112.0, 1312.0);
+    // The window's size is still what the frame's rules and the thermal area are measured on.
+    assert_close(b.thermal.area, 1.2 * 1.4);
+    // A wing as wide as the frame leaves it nothing inside the window.
+    let mut cat = cat.clone();
+    cat.series[0].profiles.iter_mut().find(|p| p.code == "D70-100").unwrap().wing = 72.0;
+    assert!(cat.validate().unwrap_err().to_string().contains("wing must be smaller than the face"));
+}
+
+#[test]
 fn a_flush_sash_is_cut_smaller_than_its_light() {
     let job = two_light_job(1);
     let mut cat = cat();

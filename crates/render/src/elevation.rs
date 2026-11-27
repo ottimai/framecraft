@@ -124,11 +124,18 @@ pub fn elevation(style: &Style, bom: Option<&Bom>, view: &View) -> Result<Elevat
     let margin = |levels: usize| if levels == 0 { pad } else { first + gap * (levels - 1) as f64 + t * 0.8 };
     let (mb, mr) = (margin(levels(xs.len())), margin(levels(ys.len())));
     let (aw, ah) = (view.width - pad - mr, view.height - pad - mb);
-    let scale = (aw / w).min(ah / h);
+    // What is drawn: the window's size, and a Z frame's wings outside it.
+    let drawn = bom
+        .into_iter()
+        .flat_map(|b| b.members.iter().flat_map(|m| m.outline))
+        .filter(|p| p.x.is_finite() && p.y.is_finite())
+        .fold(Rect::new(0.0, 0.0, w, h), |r, p| r.union_pt(p));
+    let scale = (aw / drawn.width()).min(ah / drawn.height());
     if !(scale.is_finite() && scale > 0.0) {
         return Err(RenderError::Invalid(format!("a {:.0} × {:.0} view is too small for the drawing", view.width, view.height)));
     }
-    let fit = Fit { scale, offset: Vec2::new(pad + (aw - w * scale) / 2.0, pad + (ah - h * scale) / 2.0) };
+    let offset = Vec2::new(pad + (aw - drawn.width() * scale) / 2.0 - drawn.x0 * scale, pad + (ah - drawn.height() * scale) / 2.0 - drawn.y0 * scale);
+    let fit = Fit { scale, offset };
     let mut scene = Scene::new(view.width, view.height);
     let pal = &view.palette;
     match bom {
@@ -147,8 +154,8 @@ pub fn elevation(style: &Style, bom: Option<&Bom>, view: &View) -> Result<Elevat
         }
     }
     if view.dimensions {
-        let bottom = fit.to_view(Point::new(0.0, h)).y;
-        let right = fit.to_view(Point::new(w, 0.0)).x;
+        let bottom = fit.to_view(Point::new(0.0, drawn.y1)).y;
+        let right = fit.to_view(Point::new(drawn.x1, 0.0)).x;
         let dims = Dims { fit: &fit, t, line, color: pal.dimension };
         let ends = [0.0, w];
         if xs.len() > 2 {

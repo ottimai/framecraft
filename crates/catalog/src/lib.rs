@@ -107,6 +107,12 @@ pub struct Profile {
     pub role: Role,
     /// Width in the elevation (mm): outer edge to inner edge, overlap included.
     pub face: f64,
+    /// Frame and threshold only: how far the outer edge lies outside the window's size (mm), the
+    /// wing of a Z frame lapping the wall round the opening. The window is measured where the
+    /// wing starts, so the frame is cut that much longer at each end and takes `face − wing` from
+    /// the window's size.
+    #[serde(default)]
+    pub wing: f64,
     /// Depth through the wall (mm).
     #[serde(default)]
     pub depth: f64,
@@ -988,6 +994,7 @@ impl Catalog {
             text("profile code", &p.code, true)?;
             text("profile description", &p.description, false)?;
             check_range(&w("face"), p.face, 1.0, 1000.0)?;
+            check_range(&w("wing"), p.wing, 0.0, 200.0)?;
             check_range(&w("depth"), p.depth, 0.0, 1000.0)?;
             check_range(&w("glass bite"), p.glass_bite, -200.0, 200.0)?;
             check_range(&w("overlap"), p.overlap, -200.0, 200.0)?;
@@ -1004,6 +1011,9 @@ impl Catalog {
             }
             if p.role == Role::Sash && p.overlap >= p.face {
                 return Err(CatalogError::Invalid(w("overlap must be smaller than the face")));
+            }
+            if p.wing > 0.0 && p.wing >= p.face {
+                return Err(CatalogError::Invalid(w("wing must be smaller than the face")));
             }
         }
         let d = &s.defaults;

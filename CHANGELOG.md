@@ -7,6 +7,19 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Fixed
+
+- Supplier catalogs measure a window where its frame's wing starts, as FP Pro does. A Z frame
+  laps the wall round the opening with a wing outside the window's size. The archives' drawings
+  mark where the wing starts with their end line, and FP Pro measures the window's width and
+  height there. The frame was cut to the window's size and took its whole face from the light,
+  so the glass came out the wing's width too small on each side: Ponzio's PNT75TTH casement at
+  1000 × 1500 mm cut its glass 797 × 1297 mm instead of FP Pro's 841 × 1341 (M1.as). The frame is
+  now cut that much longer at each end and drawn outside the window's size. Checked against FP
+  Pro's saved glass sizes in 169 styles, with each piece defined as the style draws it, 58 now
+  match where 11 did, and with the series' defaults 44 where 37 did. Import the archives again
+  to get the wings.
+
 ## [0.3.0] - 2026-11-27
 
 Supplier catalogs cut closer to FP Pro: faces, overlaps, glass bites, mullion reach and

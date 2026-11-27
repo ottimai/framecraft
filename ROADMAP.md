@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.ar: per-piece profiles) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** patch (M1.as: frame wings) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -84,6 +84,20 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-11-27** · M1.as: frame wings. FP Pro measures a window at its frame's end line, the
+  calculation line where a Z frame's wing, lapping the wall round the opening, starts. Over the
+  archives' one-light styles the size is the frame's section box less both end lines for Z
+  frames (145 of 149 in seven archives) and the box itself for L frames, whose end line is their
+  outer edge (215 of 215). The import gives a frame or threshold whose end line lies off its
+  outer edge (0.5 to 150 mm in, and at least 1 mm short of its face) that much wing; the
+  calculation cuts the frame round the window grown by its wings and takes the face less the
+  wing from the light, and the elevation draws the wings outside the window's size. Over the 20
+  public archives 2,944 profiles take a wing. Checked against FP Pro's own glass sizes in 169
+  styles: with each piece defined as drawn 58 exact and 7 within 1 mm (11 and 6 before), with the
+  series' defaults 44 and 4 (37 and 4); 74 styles closer, 9 further off. The Twin Z frames, the
+  Gastaldello EL series, Ponzio's PNT65TT and PNT75TTH and Domal's TOP55 now cut as FP Pro does.
+  Further off, each already wrong before: Alexia's 74MAGNUM doors and hidden sash, Edilsider's
+  AL_NAT70 door and Twin's slide-in glass (`VI`) styles, whose sash had offset the frame's error.
 - **2026-11-27** · M1.ar: per-piece profiles. As FP Pro's Define profiles (Design ▸ Piece) does,
   `style.defineProfiles` picks the profile a piece takes from its series' profiles: one side of
   the frame or of a sash, every side at once, or the mullions and transoms of a split; an empty

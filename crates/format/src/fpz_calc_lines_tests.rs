@@ -203,7 +203,8 @@ fn calculation_lines_and_nodes_set_faces_and_overlaps() {
     assert_eq!(p("S300").overlap, -5.0);
     assert_eq!(p("Z10").overlap, 4.0);
     let c = import.report.calc;
-    assert_eq!((c.drawings, c.turned, c.faces), (9, 1, 7));
+    assert_eq!((c.drawings, c.turned, c.faces, c.wings), (9, 1, 7, 1));
+    assert_eq!(p("F100").wing, 3.0);
     assert_eq!((c.node_files, c.joints, c.overlaps, c.overlaps_default), (1, 10, 3, 3));
     assert!(import.report.skipped.iter().any(|s| s == "Profili/ACME/S70/nod/JUNK.nod: not a node file"), "{:?}", import.report.skipped);
     assert!(import.report.notes.iter().any(|n| n.contains("7 profiles take their face") && n.contains("gave 3 sashes")), "{:?}", import.report.notes);
@@ -232,6 +233,36 @@ fn a_sash_without_nodes_on_the_default_frame_takes_the_most_common_overlap() {
     let sash = s.profiles.iter().find(|p| p.code == "S200").unwrap();
     assert_eq!((sash.role, sash.overlap), (Role::Sash, 6.0));
     assert_eq!((import.report.calc.overlaps, import.report.calc.overlaps_default), (1, 0));
+}
+
+#[test]
+fn a_frames_end_line_off_its_edge_is_its_wing() {
+    let zip = zip_of(&[
+        // A Z frame: the light starts 50 from the edge, the window is measured 22 in.
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio Z", &[("VC_START", [10.0, 50.0]), ("VC_END", [10.0, 22.0])])),
+        // An L frame's end line is its edge, within half a millimetre.
+        dxf("S70", "S70", "F050", drawn(70.0, 30.0, false, "Telaio L", &[("VC_START", [10.0, 28.0]), ("VC_END", [10.0, 0.2])])),
+        // An end line at the start is not a wing.
+        dxf("S70", "S70", "F070", drawn(70.0, 40.0, false, "Telaio", &[("VC_START", [10.0, 30.0]), ("VC_END", [10.0, 29.5])])),
+        dxf("S70", "S70", "SG1", drawn(70.0, 20.0, false, "Soglia", &[("VC_START", [10.0, 18.0]), ("VC_END", [10.0, 4.0])])),
+        // A sash's and a mullion's end lines are not where the window is measured.
+        dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 48.0]), ("VC_END", [10.0, 17.5])])),
+        dxf("S70", "S70", "M30", drawn(70.0, 84.0, false, "Montante", &[("VC_START", [10.0, 74.0]), ("VC_END", [10.0, 10.0])])),
+        (
+            "Accessori/ACME/Acme.pru".into(),
+            b"S70;F100;8050\r\nS70;F050;8050\r\nS70;F070;8050\r\nS70;SG1;8130\r\nS70;S200;8090\r\nS70;M30;8060".to_vec(),
+        ),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let got: Vec<(&str, f64, f64)> = ["F100", "F050", "F070", "SG1", "S200", "M30"]
+        .iter()
+        .map(|c| s.profiles.iter().find(|p| p.code == *c).map(|p| (*c, p.face, p.wing)).unwrap())
+        .collect();
+    assert_eq!(got, [("F100", 50.0, 22.0), ("F050", 28.0, 0.0), ("F070", 30.0, 0.0), ("SG1", 18.0, 4.0), ("S200", 48.0, 0.0), ("M30", 64.0, 0.0)]);
+    assert_eq!(import.report.calc.wings, 2);
+    assert!(import.report.notes.iter().any(|n| n.contains("2 frames and thresholds have their end line off")), "{:?}", import.report.notes);
+    import.catalog.validate().unwrap();
 }
 
 #[test]
