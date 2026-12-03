@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-03
+
 ### Fixed
 
 - A sash that holds its glass with no bead (slide-in glazing) places each glass where its own
