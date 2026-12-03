@@ -7,6 +7,10 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+The glass is cut to where its bead seats that glass.
+
 ### Changed
 
 - A light's glass sits where its glazing bead seats that glass, as FP PRO's node files draw each
