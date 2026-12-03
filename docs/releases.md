@@ -42,8 +42,9 @@ push started nothing is still released.
 - A tag that is not `v<the version in its Cargo.toml>`: its executables would report another
   version, and Check for updates would offer it again and again.
 - A tag on a commit that `main` does not contain: every release is code `main` has.
-- A tag that already has a release: it is left as it is, because people may have installed its
-  files. Raise the version for a new release.
+- A file a release already has: it is never replaced, because people may have installed it.
+  Raise the version for a new release. A release made by hand before the workflow existed
+  (v0.2.0) gets the package it lacks from a manual run with its `tag`.
 
 A tag whose build or tests fail gets no release, and its run fails. The daily run tries it again
 until a higher version is released; after that only a manual run with `tag` does.

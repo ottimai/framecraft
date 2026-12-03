@@ -16,11 +16,12 @@ name: Release (Windows)
 # - In case a push starts nothing (none did in this repository until December 2026), a run once a
 #   day, and a manual run without `tag`, release every tag of main above the highest version
 #   released. A tag below it whose build failed is not tried again every day.
-# - A manual run with `tag` releases that tag.
+# - A manual run with `tag` releases that tag. If the tag has a release without the package (one
+#   made before this workflow, as v0.2.0 was), it adds the files that release lacks.
 #
 # A tag that is not v<the version in its Cargo.toml>, or that names a commit main does not contain,
-# is refused: every release is a commit of main. An existing release is never changed, because
-# users may already have installed its files.
+# is refused: every release is a commit of main. A file a release already has is never replaced,
+# because users may already have installed it.
 #
 # This workflow is the exception to "CI stays shared" (AGENTS.md). The suite's shared release
 # workflow (storytold/craft-common-actions release.yml) builds every platform from packaging/
@@ -77,19 +78,25 @@ jobs:
                ((.pre // "") | split(".") | map(if test("^[0-9]+$") then [0, tonumber] else [1, .] end))];
           def semver: test("^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$");
           ($released | map(select(semver and (contains("-") | not))) | max_by(key)) as $highest
-          | $tags | map(select(semver) | select(. as $t | any($released[]; . == $t) | not))
+          | $tags | map(select(semver) | select(. as $t | any($packaged[]; . == $t) | not))
           | if $all then map(select($highest == null or key > ($highest | key))) else . end
           | sort_by(key) | .[]
           JQ
           )
-          released=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name' | lines)
+          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | {tag: .tag_name, assets: [.assets[].name]}' | jq -sc .)
+          released=$(jq -c 'map(.tag)' <<<"$releases")
+          # The releases that carry their package. A tag whose release lacks it gets the package
+          # when it is asked for by name.
+          packaged=$(jq -c 'map(select(.tag as $t | any(.assets[]; . == "framecraft-\($t | ltrimstr("v"))-windows-x64.zip")) | .tag)' <<<"$releases")
           if [ -n "$TAG" ]; then
             if ! [[ "$TAG" =~ $semver ]]; then
               echo "::error::tag '$TAG' is not v<version>"
               exit 1
             fi
-            if jq -e --arg t "$TAG" 'any(.[]; . == $t)' <<<"$released" >/dev/null; then
+            if jq -e --arg t "$TAG" 'any(.[]; . == $t)' <<<"$packaged" >/dev/null; then
               echo "::notice::$TAG is already released"
+            elif jq -e --arg t "$TAG" 'any(.[]; . == $t)' <<<"$released" >/dev/null; then
+              echo "::notice::$TAG has a release without its package; the files it lacks will be added"
             fi
             tags=$(jq -nc --arg t "$TAG" '[$t]')
             all=false
@@ -99,8 +106,8 @@ jobs:
             tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --paginate --jq '.[].ref | ltrimstr("refs/tags/")' | lines)
             all=true
           fi
-          echo "$(jq length <<<"$tags") tags, $(jq length <<<"$released") releases"
-          todo=$(jq -nr --argjson released "$released" --argjson tags "$tags" --argjson all "$all" "$pick")
+          echo "$(jq length <<<"$tags") tags, $(jq length <<<"$released") releases, $(jq length <<<"$packaged") with their package"
+          todo=$(jq -nr --argjson released "$released" --argjson packaged "$packaged" --argjson tags "$tags" --argjson all "$all" "$pick")
           plan='[]'
           for tag in $todo; do
             sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha) || {
@@ -254,9 +261,20 @@ jobs:
         run: |
           set -euo pipefail
           version=${TAG#v}
-          # Another run may have released it since this one listed it.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::notice::$TAG is already released"
+          # A release that exists already (made before this workflow, or by another run since this
+          # one listed it) only gets the files it lacks. A file it has is never replaced: users may
+          # have installed it.
+          if have=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null); then
+            missing=()
+            for file in dist/*; do
+              grep -qxF "$(basename "$file")" <<<"$have" || missing+=("$file")
+            done
+            if [ ${#missing[@]} -eq 0 ]; then
+              echo "::notice::$TAG is already released"
+              exit 0
+            fi
+            gh release upload "$TAG" "${missing[@]}"
+            echo "Added to $TAG: ${missing[*]##*/}" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           flags=(--title "FrameCraft $version" --verify-tag)
