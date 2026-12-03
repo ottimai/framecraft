@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-03
+
 ### Fixed
 
 - The estimate's commission and expenses follow FP PRO's estimate (M1.bi). Commission is now a
