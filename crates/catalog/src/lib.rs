@@ -127,8 +127,9 @@ pub struct Profile {
     /// closely than `glass_bite`, which serves without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bead_places: Vec<BeadPlace>,
-    /// A glazing bead: where the glass's edge is from the bead's start line (mm), glass by glass,
-    /// in the order the incumbent's node files give them.
+    /// A glazing bead, or a profile holding its glass with no bead (a slide-in sash): where the
+    /// glass's edge is from its start line (mm), glass by glass, in the order the incumbent's
+    /// node files give them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub glass_seats: Vec<GlassSeat>,
     /// The depth of the profile's glazing rebate (mm), the seat the glass, its gaskets and the
@@ -220,14 +221,17 @@ impl Profile {
 
     /// How far glass `glass` enters this profile, held by `bead`: from where the bead's nodes
     /// place the bead on it and the glass in the bead when both are known and plausible, else
+    /// where the profile's own nodes hold that glass (a slide-in sash, whose start line may be
+    /// its sightline, so the glass may run into it as far as its outer edge), else
     /// [`Profile::glass_bite`].
     pub fn bite_with(&self, bead: Option<&Profile>, glass: &Glass) -> f64 {
-        let place = bead.and_then(|b| {
+        let by_bead = bead.and_then(|b| {
             let at = self.bead_places.iter().find(|p| p.bead.eq_ignore_ascii_case(&b.code))?.at;
             let place = ((at + b.seat_for(&glass.code, glass.thickness)?) * 100.0).round() / 100.0;
             BEAD_GLASS_PLACE.contains(&place).then_some(place)
         });
-        place.map_or(self.glass_bite, |p| -p)
+        let own = || self.seat_for(&glass.code, glass.thickness).filter(|v| *v >= -self.face && *v <= *BEAD_GLASS_PLACE.end());
+        by_bead.or_else(own).map_or(self.glass_bite, |p| -p)
     }
 }
 

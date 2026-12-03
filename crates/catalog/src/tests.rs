@@ -642,3 +642,27 @@ fn a_bead_seats_a_glass_by_its_code_else_by_its_thickness() {
     s.series[0].profiles.iter_mut().find(|p| p.code == "D70-100").unwrap().bead_places = vec![BeadPlace { bead: "".into(), at: 1.0 }];
     assert!(s.validate().is_err(), "a bead place names its bead");
 }
+
+#[test]
+fn a_profile_holding_its_glass_places_it_as_its_own_nodes_do_when_no_bead_does() {
+    use crate::{BeadPlace, GlassSeat};
+    let s = demo70().unwrap();
+    let mut holder = s.series[0].profiles.iter().find(|p| p.code == "D70-200").unwrap().clone();
+    let bead = s.series[0].profiles.iter().find(|p| p.code == "D70-B24").unwrap().clone();
+    holder.glass_bite = -5.0;
+    holder.glass_seats =
+        vec![GlassSeat { glass: "28MM".into(), thickness: 28.0, seat: 4.0 }, GlassSeat { glass: "S".into(), thickness: 20.0, seat: -16.75 }];
+    let glass = |code: &str, thickness: f64| crate::Glass { code: code.into(), thickness, ..s.glass[0].clone() };
+    // No bead, or a bead it has no place for: its own place for the glass.
+    assert_eq!(holder.bite_with(None, &glass("28MM", 28.0)), -4.0);
+    assert_eq!(holder.bite_with(Some(&bead), &glass("G", 28.0)), -4.0);
+    // Its start line at its sightline: the glass runs into it.
+    assert_eq!(holder.bite_with(None, &glass("S", 20.0)), 16.75);
+    // A glass it has no place for: its bite.
+    assert_eq!(holder.bite_with(None, &glass("G", 40.0)), -5.0);
+    // A bead it places, with a seat for the glass, wins.
+    holder.bead_places = vec![BeadPlace { bead: bead.code.clone(), at: 17.0 }];
+    let mut bead = bead;
+    bead.glass_seats = vec![GlassSeat { glass: "28MM".into(), thickness: 28.0, seat: -15.0 }];
+    assert_eq!(holder.bite_with(Some(&bead), &glass("28MM", 28.0)), -2.0);
+}

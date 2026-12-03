@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ay: the glass's seat in its bead, glass by glass) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.az: a slide-in sash's glass placed glass by glass) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -121,6 +121,11 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-03: M1.az, a slide-in sash's glass glass by glass: a profile holding its glass with no
+  bead keeps where its own nodes hold each glass, and the light's glass takes that place when no
+  bead the profile places gives one. Against FP Pro's glass sizes in 169 public styles with each
+  piece defined as drawn, 98 match (92 before), 64 off (70); 7 closer, none further (with the
+  archive's glass codes). Scores unchanged.
 - 2026-12-03: M1.ay, the glass's seat in its bead, glass by glass: each bead keeps where its
   nodes seat every glass, each profile holding glass where its beads start on it, and a light's
   glass is placed by its bead's seat for that glass (its code first, else its thickness, a

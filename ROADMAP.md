@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ay: the glass's seat in its bead, glass by glass) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.az: a slide-in sash's glass placed glass by glass) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -85,6 +85,14 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.az: a slide-in sash's glass placed glass by glass. A sash that holds its
+  glass with no bead takes its glass bite from its own glass nodes (M1.at), and those place each
+  glass separately too (Twin's WX7123F: a 28 mm unit 4 mm short of its start line, a 6_12_6 one
+  5), where FrameCraft kept the most common. Such a profile now keeps its place for every glass,
+  and the light's glass takes it when no bead the profile places seats it. Against FP Pro's glass
+  sizes in 169 styles with each piece defined as drawn: 98 exact (92), 64 off (70), 7 styles
+  closer and none further (Twin's WX710 slide-in windows 2.1 mm → 0, CX450 F2A_VI 9.5 → 0).
+  Import version 32.
 - **2026-12-03** · M1.ay: the glass's seat in its bead, glass by glass. FP Pro's node files seat
   each glass in a bead separately, and the seat changes with the glass (Alumil's S60431: a 6_12_6
   unit 14.8 mm in front of its start line, 6_20_6 13.2, 48 mm 12), while FrameCraft kept one

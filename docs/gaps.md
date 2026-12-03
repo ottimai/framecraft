@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ay: the glass's seat in its bead, glass by glass) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.az: a slide-in sash's glass placed glass by glass) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -437,10 +437,8 @@ far as its outer edge. Over the 20 public archives 3,441 profiles take a glass b
 nodes (2,832 before). Against FP Pro's glass sizes in the same 169 styles, with each piece
 defined as drawn, 76 match (58 before) and 8 more are within 1 mm; 19 are closer and none
 further off. Twin's slide-in glass styles (`VI`) and its CX700 styles now cut as FP Pro does,
-the two-sash ones at the meeting side too. Still off: Twin's CX450 F2A_VI, 9.5 mm each way. Its
-sash's nodes place a 33_9_33 glass 5.25 mm and a 20 mm panel 10 mm short of its start line, and
-a profile keeps one place, the most common, where FP Pro takes the one of the glass fitted.
-Import the archives again to get them (import version 28).
+the two-sash ones at the meeting side too. Twin's CX450 F2A_VI, 9.5 mm off each way, came right
+with M1.az below. Import the archives again to get them (import version 28).
 
 A light takes the bead for its holder's glazing rebate (M1.au): every imported profile keeps its
 rebate (`Sede vetro`), the bead rules come from the glazing rows of every rebate, each with its
@@ -479,6 +477,18 @@ or nearly to off: Alumil's S77 single fixed window (2.3 mm, its frame's nodes gi
 FP Pro cuts 9.8), Gastaldello's EL50N and EL76E two-sash windows (1.6 and 1.3) and Rabel's 720-F
 (9, its bead's nodes giving 11.5 mm where FP Pro cuts 7). Import the archives again to get the
 seats (import version 31).
+
+A profile holding its glass with no bead keeps where it holds each glass the same way (M1.az):
+a slide-in sash's own nodes with the glass place each glass separately (Twin's CX45203 a 33_9_33
+unit 5.25 mm short of its start line, a 20 mm panel 10; its WX7123F a 28 mm unit 4, a 6_12_6 one
+5), where it kept the most common. The light's glass is placed by its bead's seat when the
+profile places that bead, else by the profile's own place for the glass (by code, else
+thickness, as for beads), else by its one bite. Against FP Pro's glass sizes in the same 169
+styles, with each piece defined as drawn, 98 match (92 before) and 64 are off (70) with the
+archive's glass codes, 7 styles closer and none further: Twin's WX710 slide-in casements and
+two-sash windows (2.1 mm → 0) and CX450 F2A_VI (9.5 → 0). With a glass known by its thickness
+alone 95 match, Twin's RX600 `VI` styles moving 1.4 mm off, their sash holding two glasses of a
+thickness differently. Import the archives again (import version 32).
 
 ### 2. Comparison with the manuals
 
