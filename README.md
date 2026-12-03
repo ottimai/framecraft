@@ -38,6 +38,12 @@ it stands and [`docs/gaps.md`](docs/gaps.md) for what is missing.
   control channel all run the same commands an agent or a test would, and file access can be
   confined to chosen folders.
 
+## Download
+
+Each release on the repository's Releases page carries FrameCraft for Windows x64:
+`framecraft-<version>-windows-x64.zip` holds the desktop app and the command line, ready to run
+with nothing to install. See [`docs/releases.md`](docs/releases.md).
+
 ## Build and run
 
 FrameCraft needs Rust 1.95 or newer.

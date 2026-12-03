@@ -1,0 +1,264 @@
+name: Release (Windows)
+
+# Every tag v<version> on main becomes a GitHub release of FrameCraft for Windows x64:
+#
+# - framecraft-<version>-windows-x64.zip, the package: the desktop app (framecraft.exe), the
+#   command line (framecraft-cli.exe), the read-me, the changelog and the licences, in one folder;
+# - framecraft-windows-x64.exe, the desktop app alone: the file Application ▸ Check for updates…
+#   downloads (docs/updates.md);
+# - a .sha256 file for each.
+#
+# The executables link the C runtime in, so nothing has to be installed first. docs/releases.md
+# says how a release is made.
+#
+# When it runs:
+# - Pushing the tag starts it.
+# - Pushes have started no run in this repository so far (only manual runs have), so a run once a
+#   day, and a manual run without `tag`, release every tag of main above the highest version
+#   released. A tag below it whose build failed is not tried again every day.
+# - A manual run with `tag` releases that tag.
+#
+# A tag that is not v<the version in its Cargo.toml>, or that names a commit main does not contain,
+# is refused: every release is a commit of main. An existing release is never changed, because
+# users may already have installed its files.
+#
+# This workflow is the exception to "CI stays shared" (AGENTS.md). The suite's shared release
+# workflow (storytold/craft-common-actions release.yml) builds every platform from packaging/
+# scripts and needs signing secrets, and FrameCraft has neither yet. So this one builds only
+# Windows, unsigned.
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag v<version> of main to release (empty: every tag of main above the highest release)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Runs that look for unreleased tags queue behind each other, and so do runs for the same tag. Two
+# at once would build the same tags twice.
+concurrency:
+  group: release-windows-${{ github.ref_type == 'tag' && github.ref_name || inputs.tag || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Tags to release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tags: ${{ steps.plan.outputs.tags }}
+      newest: ${{ steps.plan.outputs.newest }}
+    steps:
+      - name: List them
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # The tag pushed or asked for. Empty: every tag above the highest release.
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag || '' }}
+        run: |
+          set -euo pipefail
+          semver='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          # Version order: a pre-release (1.0.0-rc.1) comes before its release (1.0.0). sort -V puts
+          # `~` before everything, the end of the text included; a tag can't contain one.
+          by_version() { sed 's/-/~/' | sort -V | sed 's/~/-/'; }
+          released=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name')
+          if [ -n "$TAG" ]; then
+            if ! [[ "$TAG" =~ $semver ]]; then
+              echo "::error::tag '$TAG' is not v<version>"
+              exit 1
+            fi
+            candidates=$TAG
+          else
+            candidates=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --paginate --jq '.[].ref | ltrimstr("refs/tags/")' | grep -E "$semver" || true)
+            # Only the tags above the highest version released. One below it is a tag whose build
+            # failed, or a version released after a newer one; a manual run with `tag` releases it.
+            highest=$(grep -E "$semver" <<<"$released" | grep -v -e - | by_version | tail -n 1 || true)
+            if [ -n "$highest" ]; then
+              candidates=$(printf '%s\n' $candidates "$highest" | by_version | uniq | sed "1,/^$highest\$/d")
+            fi
+          fi
+          plan='[]'
+          for tag in $(printf '%s\n' $candidates | by_version); do
+            if grep -qxF "$tag" <<<"$released"; then
+              echo "::notice::$tag is already released"
+              continue
+            fi
+            sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha) || {
+              echo "::error::no tag $tag"
+              exit 1
+            }
+            # main...SHA is `behind` when main contains the commit, `identical` when it is main's head.
+            status=$(gh api "repos/$GH_REPO/compare/main...$sha" --jq .status)
+            if [ "$status" != "behind" ] && [ "$status" != "identical" ]; then
+              if [ -n "$TAG" ]; then
+                echo "::error::$tag ($sha) is not on main (main...$sha is $status); release only commits of main"
+                exit 1
+              fi
+              echo "::notice::$tag is not on main; skipped"
+              continue
+            fi
+            plan=$(jq -c --arg tag "$tag" --arg sha "$sha" '. + [{tag: $tag, sha: $sha}]' <<<"$plan")
+          done
+          echo "tags=$plan" >> "$GITHUB_OUTPUT"
+          echo "newest=$(jq -r 'last.tag // ""' <<<"$plan")" >> "$GITHUB_OUTPUT"
+          echo "To release: $(jq -r 'map(.tag) | join(", ") | if . == "" then "nothing" else . end' <<<"$plan")" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build ${{ matrix.tag }}
+    needs: plan
+    if: needs.plan.outputs.tags != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tags) }}
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      TARGET: x86_64-pc-windows-msvc
+      # The repository Check for updates asks for releases: this one, so a fork's builds update
+      # from the fork.
+      FRAMECRAFT_UPDATE_REPO: ${{ github.repository }}
+      # Link the C runtime in: the executables then run on a machine without the Visual C++
+      # redistributable.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      # rustup comes with the runner image. StepSecurity's maintained actions stop a private
+      # repository's run unless it has a StepSecurity subscription.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ env.TARGET }}
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-windows-x64
+          # Only the newest tag's build saves the cache, the one the next release starts from.
+          # Older tags released in the same run would each store a cache of their own and push it
+          # out.
+          save-if: ${{ matrix.tag == needs.plan.outputs.newest }}
+      - name: Read the version
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          $meta = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object { $_.name -eq 'framecraft' }).version
+          if (-not $version) { throw "the framecraft package has no version" }
+          # A tag that disagrees with Cargo.toml would publish executables that report another
+          # version, and Check for updates would offer the release again and again.
+          if ($env:TAG -ne "v$version") { throw "tag $env:TAG does not match the workspace version $version (expected v$version)" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Test the updater on Windows
+        # The swap of a running executable is Windows-specific; the shared gate runs on Linux.
+        run: cargo test --release --locked -p framecraft-update --target ${{ env.TARGET }}
+      - name: Build
+        run: cargo build --release --locked -p framecraft -p framecraft-cli --target ${{ env.TARGET }}
+      - name: Check and package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $bin = "target/$env:TARGET/release"
+          foreach ($exe in 'framecraft.exe', 'framecraft-cli.exe') {
+            # The import table names the DLLs it needs; the C runtime must not be one of them.
+            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin/$exe"))
+            foreach ($dll in 'VCRUNTIME140.dll', 'MSVCP140.dll', 'ucrtbase.dll') {
+              if ($text.IndexOf($dll, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$exe still needs $dll" }
+            }
+          }
+          $said = (& "$bin/framecraft.exe" --version | Out-String).Trim()
+          if ($said -ne "FrameCraft $env:VERSION") { throw "framecraft.exe --version said '$said', expected 'FrameCraft $env:VERSION'" }
+          $said = (& "$bin/framecraft-cli.exe" --version | Out-String).Trim()
+          if ($said -ne "framecraft-cli $env:VERSION") { throw "framecraft-cli.exe --version said '$said', expected 'framecraft-cli $env:VERSION'" }
+
+          # The package unzips into a folder of its own.
+          $name = "framecraft-$env:VERSION-windows-x64"
+          New-Item -ItemType Directory -Force "stage/$name", dist | Out-Null
+          Copy-Item "$bin/framecraft.exe", "$bin/framecraft-cli.exe" "stage/$name"
+          Copy-Item README.md, CHANGELOG.md, LICENSE-APACHE, LICENSE-MIT, NOTICE, ATTRIBUTION.md "stage/$name"
+          Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
+          Copy-Item "$bin/framecraft.exe" dist/framecraft-windows-x64.exe
+          foreach ($file in "$name.zip", 'framecraft-windows-x64.exe') {
+            $hash = (Get-FileHash "dist/$file" -Algorithm SHA256).Hash.ToLower()
+            # `<sha256>  <name>`, as sha256sum writes it; the updater reads the first word.
+            [IO.File]::WriteAllText("$PWD/dist/$file.sha256", "$hash  $file`n")
+            "$file $((Get-Item "dist/$file").Length) bytes, sha256 $hash" >> $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
+        with:
+          name: framecraft-windows-x64-${{ matrix.tag }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Release ${{ matrix.tag }}
+    needs: [plan, build]
+    # Each tag on its own: a tag whose build failed has no files, so its release fails and the
+    # others still go out.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tags != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      # Oldest first, one at a time, so the releases are made in version order.
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tags) }}
+    steps:
+      # Only the changelog: its section for the version is the release's notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: framecraft-windows-x64-${{ matrix.tag }}
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          # Another run may have released it since this one listed it.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::$TAG is already released"
+            exit 0
+          fi
+          flags=(--title "FrameCraft $version" --verify-tag)
+          # The changelog's section `## [<version>] ...`; without one, GitHub's generated notes.
+          awk -v want="[$version]" 'index($0, "## ") == 1 { if (on) exit; on = index($0, want) > 0; next } on' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then flags+=(--notes-file notes.md); else flags+=(--generate-notes); fi
+          if [[ "$version" == *-* ]]; then
+            flags+=(--prerelease)
+          else
+            # Check for updates installs the release marked latest. That is the highest version, not
+            # the newest release: an older tag released later must not take the mark.
+            highest=$( { gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName'; echo "$TAG"; } | sort -V | tail -n 1)
+            if [ "$highest" = "$TAG" ]; then flags+=(--latest); else flags+=(--latest=false); fi
+          fi
+          gh release create "$TAG" dist/* "${flags[@]}"
+          echo "Released $TAG: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
