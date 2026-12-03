@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bb: glazing bead families and a bead per side of a light) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.bc: the incumbent runs in the dev VM and is compared directly) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -15,7 +15,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite, each bead's seat for each glass and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
-| 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
+| 2 | Compared side by side for the main window only, though the incumbent now runs in the dev VM and every screen can be; numbers checked against FP PRO's glass sizes in 169 saved supplier styles, but no cutting list or estimate compared with the incumbent's number for number (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | Members are one profile each: no multi-joints, couplings, compound profiles or georgian bars, and no corner rule of a light's own for its beads | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -507,24 +507,33 @@ windows (1.6, 0.6 and 1.3 → 0), Alexia's 74MAGNUM two-sash window (4.0 → 0.6
 hidden-sash window, Alumil's S77 narrow tilt-and-turn and Ponzio's PNT52TT closer. Import the
 archives again (import version 33).
 
-### 2. Comparison with the manuals
+### 2. Comparison with the incumbent and its manuals
 
-The incumbent can't be observed. It is installed in the dev VM, but without a licence it stops
-at its first screen (the hardware key is missing) and exits. Its licence agreement also restricts
-using it to develop or test similar software. The reference is the published manuals and the
-screenshots printed in them.
+The incumbent can be used: FP PRO 9.7.1 runs in the dev VM to its main window, and its commands,
+dialogs and screens can be compared with FrameCraft's side by side. Its licence agreement
+restricts using it to develop or test similar software; it is used at the owner's decision. No
+supplier series is installed in it yet, so its numbers come from the results saved in the
+supplier archives' styles (the glass sizes FP PRO worked out, gap 1) and the manuals' worked
+examples. Where the VM can't show something (a module not installed, a supplier series), the
+published manuals and their screenshots remain the reference.
+
+Checked in the VM so far: Macro Panes (`style.panes`, not yet in FrameCraft) asks the kind of
+filling (glazing bead and glass, panel bead and panel, glass, panel), then the beads' insertion
+rule (mitred, the horizontals long, the verticals long), then the lights to fill, the glass and
+bead combination coming from the series' glazing table; Glazing bead and Define profiles set a
+light's beads, which FrameCraft now does with `style.glazingBead` and the `bead` piece (M1.bb).
 
 Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
 Design tab. The Home tab has the same groups and items in the same order. The differences found
 are listed under gap 17, and the defects fixed (window placement, a missing glyph, wrong and
 placeholder icons, cut-off labels).
 
-Next: the same side-by-side for the screens the manuals show (the style designer's sections, the
-job and estimate dialogs, the database tables, the printouts), and the manuals' worked numbers
-(the sliding-door kit counts, the facade static check) as tests once those features exist. The
-cutting list and estimate are checked against values worked out by hand; repeat that on an
-imported supplier series once gap 1 lands. Screenshots stay in the local notebook and are never
-committed.
+Next: the same side-by-side, now in the running incumbent, for every screen (the style designer's
+sections, the job and estimate dialogs, the database tables, the printouts), each feature's
+behaviour checked there before it is built; one supplier series installed in the VM's FP PRO so
+that a cutting list, glass list and estimate can be compared with FrameCraft's number for number;
+and the manuals' worked numbers (the sliding-door kit counts, the facade static check) as tests
+once those features exist. Screenshots stay in the local notebook and are never committed.
 
 ### 3. Non-rectangular shapes
 

@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bb: glazing bead families and a bead per side of a light) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.bc: the incumbent runs in the dev VM and is compared directly) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -25,11 +25,12 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 - **Feature breadth and depth** are graded by hand against the behaviour the English manuals
   describe. Each area below is scored on what a fabricator can do with it in FrameCraft today,
   compared with the incumbent. When unsure, the lower grade is taken.
-- **The incumbent can't be observed.** Its installer's licence agreement restricts using the
-  program to develop or test software with the same function. At the owner's decision it was
-  installed in the dev VM anyway. Without a licence it stops at its first screen, a message that
-  the hardware key is missing, and exits; its offer tool also exits at once. Behaviour comes from
-  the manuals alone.
+- **The incumbent runs in the dev VM.** Its installer's licence agreement restricts using the
+  program to develop or test software with the same function; at the owner's decision it is
+  installed in the dev VM and used. FP PRO 9.7.1 opens to its main window there, so its commands
+  and dialogs can be checked directly ([gap 2](gaps.md#2-comparison-with-the-incumbent-and-its-manuals)).
+  No supplier series is installed in it, so numbers come from the results saved in the supplier
+  archives' styles and from the manuals.
 - **The main window was compared side by side with the manuals' screenshots** (the 8.0 user
   manual's main window, Home ribbon and Design tab) at 1440 × 900. The Home tab has the same
   groups and items in the same order, and the window has the same four regions. The differences
@@ -121,6 +122,10 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-03: M1.bc, the incumbent runs in the dev VM: FP PRO 9.7.1 opens to its main window
+  there and is used at the owner's decision, so its commands and dialogs are compared with
+  FrameCraft's directly (gap 2 reworded, its next steps now in the running incumbent, a supplier
+  series to install in it for number-for-number cutting lists and estimates). Scores unchanged.
 - 2026-12-03: M1.bb, glazing bead families and a bead per side of a light: the glazing table's
   families are imported with their bottom beads, a light picks its family (`style.glazingBead`,
   the incumbent's Glazing bead) and Define profiles sets each side's bead; a bead's seat for a
