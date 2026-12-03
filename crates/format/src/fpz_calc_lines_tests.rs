@@ -735,3 +735,44 @@ fn a_bead_seats_each_glass_by_its_own_nodes_and_its_holder_knows_where_the_bead_
     assert_eq!(p("S200").bite_with(None, &glass("G24", 24.0)), p("S200").glass_bite);
     import.catalog.validate().unwrap();
 }
+
+#[test]
+fn a_profile_holding_its_glass_keeps_where_it_holds_each_glass() {
+    use framecraft_catalog::{Glass, GlassSeat};
+    let glass = |holder: &str, glass: &str, v: f64| seated(&[(holder, 8090), (glass, 8510)], 0.0, v);
+    let records = [
+        // A slide-in sash: a 33_9_33 unit 5.25 short of its start line, a 20 mm pane 10 short
+        // (once 0, a node never calculated), and one beyond its outer edge, of another face.
+        glass("S70\\S203.DXF", "GLASSES\\33_9_33.DXF", 5.25),
+        glass("S70\\S203.DXF", "GLASSES\\20MM.DXF", 0.0),
+        glass("S70\\S203.DXF", "GLASSES\\20MM.DXF", 10.0),
+        glass("S70\\S203.DXF", "GLASSES\\20MM.DXF", 7.0),
+        glass("S70\\S203.DXF", "GLASSES\\40MM.DXF", -60.0),
+    ];
+    let zip = zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+        dxf("S70", "S70", "S203", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 43.0])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        ("Accessori/ACME/Acme.pru".into(), b"S70;F100;8050\r\nS70;S203;8090".to_vec()),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let p = s.profiles.iter().find(|p| p.code == "S203").unwrap();
+    let g = |glass: &str, thickness: f64, seat: f64| GlassSeat { glass: glass.into(), thickness, seat };
+    assert_eq!(p.glass_seats, vec![g("33_9_33", 21.0, 5.25), g("20MM", 20.0, 10.0)]);
+    // Its one bite stays the most common place; a glass it holds is placed as it holds it.
+    let pane = |code: &str, thickness: f64| Glass {
+        code: code.into(),
+        description: String::new(),
+        thickness,
+        price_m2: 0.0,
+        kg_m2: 0.0,
+        min_area_m2: 0.0,
+        ug: 0.0,
+        psi: 0.0,
+    };
+    assert_eq!(p.bite_with(None, &pane("20MM", 20.0)), -10.0);
+    assert_eq!(p.bite_with(None, &pane("G21", 21.0)), -5.25);
+    assert_eq!(p.bite_with(None, &pane("G30", 30.0)), p.glass_bite);
+    import.catalog.validate().unwrap();
+}

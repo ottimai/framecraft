@@ -7,6 +7,13 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Fixed
+
+- A sash that holds its glass with no bead (slide-in glazing) places each glass where its own
+  node files hold that glass, not at the most common place over all its glasses (M1.az): Twin's
+  WX710 slide-in windows and CX450 F2A_VI now cut their glass as FP PRO does. Against FP PRO's
+  glass sizes in 169 saved styles, 98 now match (92 before). Import supplier archives again.
+
 ## [0.7.0] - 2026-12-03
 
 The glass is cut to where its bead seats that glass.

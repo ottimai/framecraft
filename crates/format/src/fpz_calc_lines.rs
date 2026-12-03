@@ -233,9 +233,9 @@ pub(super) struct Nodes {
     /// By bead: the glass (its code), and where the glass's edge is from the bead's start line,
     /// in file order.
     seats: BTreeMap<Key, Vec<(String, f64)>>,
-    /// By profile holding its glass with no bead (a slide-in sash): where the glass's edge is
-    /// from the profile's start line.
-    glazed: BTreeMap<Key, Vec<f64>>,
+    /// By profile holding its glass with no bead (a slide-in sash): the glass (its code), and
+    /// where the glass's edge is from the profile's start line, in file order.
+    glazed: BTreeMap<Key, Vec<(String, f64)>>,
     /// By sash: the cover closing the gap between two of its leaves, and the gap.
     covers: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By sash: the rebated meeting stile it closes against, and the gap between them.
@@ -308,7 +308,7 @@ impl Nodes {
                 self.glass_nodes += 1;
             }
             (_, Some(v)) if HOLDERS.contains(&ua) && INFILLS.contains(&ub) => {
-                self.glazed.entry(a).or_default().push(v);
+                self.glazed.entry(a).or_default().push((b.1, v));
                 self.glass_nodes += 1;
             }
             _ => {}
@@ -545,9 +545,19 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
             // putting the glass beyond that edge is of another face.
             let face = p.face;
             let glazed = || {
-                let places = nodes.glazed.get(&key)?.iter().map(|v| round2(*v)).filter(|v| (-face..=GLASS_SHORT).contains(v));
+                let places = nodes.glazed.get(&key)?.iter().map(|(_, v)| round2(*v)).filter(|v| (-face..=GLASS_SHORT).contains(v));
                 mode(&tally(places))
             };
+            // Holding the glass itself, where it holds each glass (the first node of a glass
+            // that gives a place in reach).
+            let mut own: Vec<GlassSeat> = Vec::new();
+            for (glass, v) in nodes.glazed.get(&key).into_iter().flatten() {
+                let v = round2(*v);
+                if v != 0.0 && (-face..=GLASS_SHORT).contains(&v) && own.len() < MAX_GLASS_SEATS && !own.iter().any(|g| &g.glass == glass) {
+                    own.push(GlassSeat { glass: glass.clone(), thickness: glass_thickness(glass), seat: v });
+                }
+            }
+            p.glass_seats = own;
             // With each bead its nodes draw on it, the bead's start line from the profile's: the
             // glass's place once the bead's seat for the light's glass is known. The first node
             // of a pair counts, as the incumbent reads them (a later one may draw the bead on
