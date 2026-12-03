@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-03
+
 ### Fixed
 
 - Profiles imported from DXF drawings can be used straight away (M1.ba): the import added the
