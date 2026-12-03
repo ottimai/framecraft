@@ -57,7 +57,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 34;
+pub const IMPORT_VERSION: u32 = 35;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -276,8 +276,8 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
         counts.kit_group_rules, counts.kit_alternatives, counts.optional_series, counts.optional_groups, counts.optional_kits, counts.kit_groups_left_out
     ));
     report.notes.push(format!(
-        "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them.",
-        counts.priced_finishes, counts.unpriced_finishes, counts.treatments, counts.grouped_colours
+        "From the profile prices per finish and colour group: {} finishes priced per kg on top of the mill finish (the median over the profiles priced both ways), {} left unpriced; {} colour groups made surface treatments, with {} colours made with them; {} prices of a profile in a finish kept, which price that finish on the profile in place of the rate per kg.",
+        counts.priced_finishes, counts.unpriced_finishes, counts.treatments, counts.grouped_colours, counts.finish_prices
     ));
     if counts.hardware_tables > 0 {
         report.notes.push(format!(
@@ -646,6 +646,7 @@ fn profile_of(code: &str, d: &dxf::Drawing, turn: bool) -> Result<(Profile, Opti
             bar_length,
             price_m: 0.0,
             kg_m,
+            finish_prices: Vec::new(),
             section,
         },
         calc,

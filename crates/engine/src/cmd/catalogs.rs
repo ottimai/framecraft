@@ -202,6 +202,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "hardware_rows_left_out": report.tables.hardware_rows_left_out,
         "treatments": catalog.treatments.len(),
         "priced_finishes": report.tables.priced_finishes,
+        "finish_prices": report.tables.finish_prices,
         "skipped": report.skipped,
         "ignored": report.ignored,
         "notes": report.notes,

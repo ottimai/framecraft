@@ -158,6 +158,11 @@ pub struct Profile {
     /// Weight per metre (kg).
     #[serde(default)]
     pub kg_m: f64,
+    /// The profile's own price per metre in a finish, as a supplier's price list gives it, the
+    /// mill price included: it prices that finish on this profile in place of the finish's rate
+    /// per kg. Optional; see [`Profile::finish_price`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finish_prices: Vec<FinishPrice>,
     /// The cross-section drawing, for printouts: polylines in mm, x along the face from the outer
     /// edge, y through the depth from the outside. A path whose last point repeats its first is
     /// closed. Optional.
@@ -178,6 +183,19 @@ pub struct BeadPlace {
     /// From the holder's start line (mm), positive short of it.
     pub at: f64,
 }
+
+/// A profile's price in one finish: see [`Profile::finish_prices`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinishPrice {
+    /// The code of the colour or surface treatment it prices.
+    pub finish: String,
+    /// The price per metre in that finish, the mill price included.
+    pub price_m: f64,
+}
+
+/// The most finishes one profile lists its own price in.
+pub const MAX_FINISH_PRICES: usize = 1000;
 
 /// Where a glass sits in a glazing bead: see [`Profile::glass_seats`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +220,12 @@ const SEAT_THICKNESS_TOLERANCE_MM: f64 = 1.0;
 pub const MAX_GLASS_SEATS: usize = 500;
 
 impl Profile {
+    /// The profile's own price per metre in finish `code` (a colour's or a surface treatment's),
+    /// if its price list gives one.
+    pub fn finish_price(&self, code: &str) -> Option<f64> {
+        self.finish_prices.iter().find(|f| f.finish == code).map(|f| f.price_m)
+    }
+
     /// The seat this bead gives glass `code`, `thickness` mm thick: the glass's own, else the
     /// one of the nearest thickness within a millimetre, a glass coded by its panes (`6_12_6`)
     /// before one coded by its thickness alone (`24MM`), as most of the incumbent's saved styles
@@ -1152,6 +1176,14 @@ impl Catalog {
             check_range(&w("bar length"), p.bar_length, 100.0, limits::MAX_LENGTH_MM)?;
             price(&w("price"), p.price_m)?;
             price(&w("weight"), p.kg_m)?;
+            if p.finish_prices.len() > MAX_FINISH_PRICES {
+                return Err(CatalogError::Invalid(format!("profile {} lists a price in more than {MAX_FINISH_PRICES} finishes", p.code)));
+            }
+            unique(&w("finish price"), p.finish_prices.iter().map(|f| f.finish.as_str()))?;
+            for f in &p.finish_prices {
+                text("finish price's finish", &f.finish, true)?;
+                price(&w("price in a finish"), f.price_m)?;
+            }
             if p.section.len() > MAX_SECTION_PATHS || p.section.iter().map(Vec::len).sum::<usize>() > MAX_SECTION_POINTS {
                 return Err(CatalogError::Invalid(w("section has too many paths or points")));
             }
