@@ -582,7 +582,8 @@ fn meeting_rules_are_looked_up_and_validated() {
 #[test]
 fn the_bead_follows_the_holders_rebate_and_the_holder_its_bead() {
     let mut c = demo70().unwrap();
-    let rule = |profile: &str, rebate: f64| BeadRule { min: 20.0, max: 30.0, profile: profile.into(), rebate };
+    let rule =
+        |profile: &str, rebate: f64| BeadRule { min: 20.0, max: 30.0, profile: profile.into(), rebate, family: String::new(), bottom: String::new() };
     // B24 for a 20 mm rebate, B28 for any, B24 again for a 30 mm one; no rule for 25 mm.
     c.series[0].beads = vec![rule("D70-B24", 20.0), rule("D70-B28", 0.0), rule("D70-B24", 30.0)];
     let s = c.series("D70").unwrap();
@@ -665,4 +666,39 @@ fn a_profile_holding_its_glass_places_it_as_its_own_nodes_do_when_no_bead_does()
     let mut bead = bead;
     bead.glass_seats = vec![GlassSeat { glass: "28MM".into(), thickness: 28.0, seat: -15.0 }];
     assert_eq!(holder.bite_with(Some(&bead), &glass("28MM", 28.0)), -2.0);
+}
+
+#[test]
+fn a_bead_family_picks_its_own_beads_and_may_put_another_at_the_bottom() {
+    use framecraft_geom::Side;
+    let mut c = demo70().unwrap();
+    let rule = |profile: &str, family: &str, bottom: &str| BeadRule {
+        min: 20.0,
+        max: 30.0,
+        profile: profile.into(),
+        rebate: 0.0,
+        family: family.into(),
+        bottom: bottom.into(),
+    };
+    // A square bead all round; three rounded beads over a clipped one at the bottom.
+    c.series[0].beads = vec![rule("D70-B24", "Square", ""), rule("D70-B28", "Rounded 3+1", "D70-B24"), rule("D70-B24", "Square", "")];
+    c.validate().unwrap();
+    let s = c.series("D70").unwrap();
+    assert_eq!(s.bead_families(), ["Square", "Rounded 3+1"], "each once, in the rules' order");
+    let on = |family: &str, side: Side| s.bead_rule(24.0, 0.0, family).map(|r| r.bead_on(side).to_string());
+    assert_eq!(on("", Side::Top).as_deref(), Some("D70-B24"), "no family: the first rule");
+    assert_eq!(on("rounded 3+1", Side::Top).as_deref(), Some("D70-B28"), "a family by name, in any case");
+    assert_eq!(on("Rounded 3+1", Side::Bottom).as_deref(), Some("D70-B24"), "its bottom bead at the bottom");
+    assert_eq!(on("Square", Side::Bottom).as_deref(), Some("D70-B24"));
+    assert_eq!(on("Unknown", Side::Top).as_deref(), Some("D70-B24"), "a family with no rule for the glass: any family's");
+    assert!(s.bead_rule(40.0, 0.0, "Square").is_none());
+    let text = c.to_toml().unwrap();
+    assert!(text.contains("family = \"Rounded 3+1\"") && text.contains("bottom = \"D70-B24\""));
+    assert_eq!(Catalog::from_toml(&text).unwrap(), c);
+    // The bottom bead is a bead of the series.
+    let mut bad = c.clone();
+    bad.series[0].beads[1].bottom = "D70-100".into();
+    assert!(bad.validate().is_err());
+    bad.series[0].beads[1].bottom = "NOPE".into();
+    assert!(bad.validate().is_err());
 }

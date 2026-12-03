@@ -172,7 +172,8 @@ fn each_light_takes_the_bead_for_its_holders_rebate() {
     let s = &mut cat.series[0];
     // The frame and mullion have a 30 mm rebate, the sash a 40 mm one; 24 mm glass takes B24 in
     // the one, B28 in the other.
-    let rule = |profile: &str, rebate: f64| BeadRule { min: 22.0, max: 26.0, profile: profile.into(), rebate };
+    let rule =
+        |profile: &str, rebate: f64| BeadRule { min: 22.0, max: 26.0, profile: profile.into(), rebate, family: String::new(), bottom: String::new() };
     s.beads = vec![rule("D70-B24", 30.0), rule("D70-B28", 40.0)];
     for p in s.profiles.iter_mut() {
         match p.code.as_str() {
@@ -215,7 +216,14 @@ fn the_glass_sits_where_its_bead_seats_that_glass() {
     let mut cat = cat();
     let thickness = cat.glass.first().unwrap().thickness;
     let s = &mut cat.series[0];
-    let rule = |profile: &str, rebate: f64| BeadRule { min: thickness - 2.0, max: thickness + 2.0, profile: profile.into(), rebate };
+    let rule = |profile: &str, rebate: f64| BeadRule {
+        min: thickness - 2.0,
+        max: thickness + 2.0,
+        profile: profile.into(),
+        rebate,
+        family: String::new(),
+        bottom: String::new(),
+    };
     s.beads = vec![rule("D70-B24", 30.0), rule("D70-B28", 40.0)];
     let at = |bead: &str, at: f64| vec![BeadPlace { bead: bead.into(), at }];
     let seats = |seat: f64| {
@@ -248,6 +256,81 @@ fn the_glass_sits_where_its_bead_seats_that_glass() {
     let b = bom(job.positions.front().unwrap(), &cat).unwrap();
     assert_rect(b.lights[0].pane, 57.0, 57.0, 553.0, 1343.0);
     assert_rect(b.lights[1].pane, 697.0, 107.0, 1093.0, 1293.0);
+}
+
+/// A bead family whose bottom bead differs (the incumbent's three-plus-one glazing rows): each side
+/// of the light takes its own bead, and its glass sits where that side's bead seats it. A bead
+/// chosen for a side wins over the family's.
+#[test]
+fn each_side_of_a_light_takes_its_own_bead_and_sits_where_it_seats_the_glass() {
+    use framecraft_catalog::{BeadPlace, BeadRule, GlassSeat};
+    use framecraft_geom::Side;
+    let mut job = two_light_job(1);
+    let mut cat = cat();
+    let thickness = cat.glass.first().unwrap().thickness;
+    let s = &mut cat.series[0];
+    let rule = |family: &str, profile: &str, bottom: &str| BeadRule {
+        min: thickness - 2.0,
+        max: thickness + 2.0,
+        profile: profile.into(),
+        rebate: 0.0,
+        family: family.into(),
+        bottom: bottom.into(),
+    };
+    s.beads = vec![rule("Plain", "D70-B28", ""), rule("Clip 3+1", "D70-B28", "D70-B24")];
+    let seat = |seat: f64| vec![GlassSeat { glass: "G".into(), thickness, seat }];
+    for p in s.profiles.iter_mut() {
+        match p.code.as_str() {
+            // The sash holds B28 12 in front of its start line, B24 17: B28 seats this glass 10
+            // further back (2 short of the start line), B24 12 (5 short).
+            "D70-200" => {
+                (p.glass_bite, p.bead_places) =
+                    (-5.0, vec![BeadPlace { bead: "D70-B28".into(), at: 12.0 }, BeadPlace { bead: "D70-B24".into(), at: 17.0 }])
+            }
+            "D70-B28" => p.glass_seats = seat(-10.0),
+            "D70-B24" => p.glass_seats = seat(-12.0),
+            _ => {}
+        }
+    }
+    cat.validate().unwrap();
+    let id = job.positions.front().unwrap().id;
+    let set = |job: &mut Job, f: &dyn Fn(&mut framecraft_doc::Light)| {
+        job.update_position(id, |pos| {
+            let mut light = pos.style.light(&p("1"))?.clone();
+            f(&mut light);
+            pos.style.set_light(&p("1"), light)
+        })
+        .unwrap();
+    };
+    let beads = |b: &crate::Bom| -> Vec<(Side, String)> {
+        b.members.iter().filter(|m| m.role == Role::Bead && m.light == Some(p("1"))).map(|m| (m.side.unwrap(), m.profile.clone())).collect()
+    };
+    // No family: the first, B28 all round, 2 short on every side of 692..1098 × 102..1298.
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_rect(b.lights[1].pane, 694.0, 104.0, 1096.0, 1296.0);
+    assert!(beads(&b).iter().all(|(_, code)| code == "D70-B28"), "{:?}", beads(&b));
+    // The clipped family: B24 at the bottom, where the glass stops 5 short.
+    set(&mut job, &|l| l.bead_family = "clip 3+1".into());
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_rect(b.lights[1].pane, 694.0, 104.0, 1096.0, 1293.0);
+    let got = beads(&b);
+    assert!(got.contains(&(Side::Bottom, "D70-B24".into())) && got.iter().filter(|(_, c)| c == "D70-B28").count() == 3, "{got:?}");
+    assert_eq!(b.lights[1].bead, "D70-B28", "the light's bead is its top one");
+    // B32 chosen on the left: no place for it on the sash, so the sash's bite (5 short) there.
+    set(&mut job, &|l| l.beads.set(Side::Left, "D70-B32".into()));
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert_rect(b.lights[1].pane, 697.0, 104.0, 1096.0, 1293.0);
+    assert!(beads(&b).contains(&(Side::Left, "D70-B32".into())));
+    // A family the series lacks: the first holding the glass, warned.
+    set(&mut job, &|l| {
+        l.bead_family = "Square".into();
+        l.beads = Default::default();
+    });
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert_rect(b.lights[1].pane, 694.0, 104.0, 1096.0, 1296.0);
+    assert!(b.warnings.iter().any(|w| w.contains("no bead of family `Square`")), "{:?}", b.warnings);
 }
 
 #[test]

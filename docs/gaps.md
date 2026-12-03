@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.ba: a job draws at once with the profiles it imports from DXF) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bb: glazing bead families and a bead per side of a light) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -18,7 +18,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
-| 5 | Members are one profile each: no multi-joints, couplings, compound profiles, separate beads or georgian bars | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 5 | Members are one profile each: no multi-joints, couplings, compound profiles or georgian bars, and no corner rule of a light's own for its beads | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
 | 7 | Estimate depth: revisions, alternatives, pricing a job from a price list; the offer's per-job texts and its alternative layouts | Feature | 9–18 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 8 | Printouts: 6 of about 20; no preview or printer setup, the company header only on the customer offer, and page numbers restart in each printout | Feature | 13–22 | [cli](cli.md#export) |
@@ -490,6 +490,23 @@ two-sash windows (2.1 mm → 0) and CX450 F2A_VI (9.5 → 0). With a glass known
 alone 95 match, Twin's RX600 `VI` styles moving 1.4 mm off, their sash holding two glasses of a
 thickness differently. Import the archives again (import version 32).
 
+Bead families (M1.bb): a series' glazing table names a bead family on each row (Domal's TOP65 has
+eight: rounded or square, snap-in or clipped, with corners, a 3+1 with a clipped bottom bead under
+three snap-in ones), and FP Pro's styles pick the family's beads, a style's light keeping its
+own per side. The import keeps each family's rules with its name and, for a 3+1 row, its bottom
+bead; a light picks its family (`style.glazingBead`, the incumbent's Glazing bead command) and
+Define profiles may set each side's bead. Each side's glass is placed by that side's bead. The
+seat of a bead for a glass is the first record of the pair in the node files read in the order of
+their paths, as FP Pro meets them listing its series folders (Domal's DOMA_COM.nod seating 6_15_44
+at −12.0 before GLASSES.nod's −10.696; Ponzio's GLASSES.nod seating 6_15_5 at −12.5 before
+PNT_COM.nod's −15.0); the importer had read them in the archive's order. Against FP Pro's glass
+sizes in the same 169 styles, each piece (beads now included) defined as drawn, 112 match (98
+before), 2 within a millimetre (5) and 53 off (64), 13 styles closer and none further: Domal's
+TOP65 one- and two-sash windows (3.0 mm → 0.1), Gastaldello's EL50N, EL65P and EL76E two-sash
+windows (1.6, 0.6 and 1.3 → 0), Alexia's 74MAGNUM two-sash window (4.0 → 0.6) and its doors and
+hidden-sash window, Alumil's S77 narrow tilt-and-turn and Ponzio's PNT52TT closer. Import the
+archives again (import version 33).
+
 ### 2. Comparison with the manuals
 
 The incumbent can't be observed. It is installed in the dev VM, but without a licence it stops
@@ -529,10 +546,14 @@ hardware rules.
 ### 5. Joints and compound members
 
 Each member is one profile, mitred or butted; Define profiles (`style.defineProfiles`, M1.ar)
-picks it per piece: each side of the frame and of each sash, and each mullion or transom.
+picks it per piece: each side of the frame, of each sash and of each light's glazing beads
+(M1.bb), and each mullion or transom. A light's beads come from a bead family of the series'
+glazing table (`style.glazingBead`, M1.bb), whose bottom bead may differ from the other three.
 Missing: picking the pieces on the drawing as the incumbent does (Ctrl+click), a joint choice per corner and per
-mullion end (the incumbent's multi-joints), couplings between frames, reinforcements and compound
-profiles, beads as separate cut pieces, and georgian bars.
+mullion end (the incumbent's multi-joints), the corner rule a light's beads are inserted with (the
+incumbent's insertion rules: mitred, the horizontals long or the verticals long; FrameCraft cuts
+them as the bead profile's joint says), couplings between frames, reinforcements and compound
+profiles, and georgian bars.
 
 ### 6. Style library and job tools
 

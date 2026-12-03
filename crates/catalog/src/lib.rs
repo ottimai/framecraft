@@ -7,7 +7,7 @@
 //! [`Catalog::validate`] before use: a catalog file is hostile input like any other.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-use framecraft_geom::{Joint, MeetingKind, check_mm, check_range, limits};
+use framecraft_geom::{Joint, MeetingKind, Side, check_mm, check_range, limits};
 use serde::{Deserialize, Serialize};
 
 mod demo;
@@ -344,6 +344,21 @@ pub struct BeadRule {
     /// The holding profile's glazing rebate ([`Profile::rebate`], mm) the rule is for; 0: any.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rebate: f64,
+    /// The bead family the rule belongs to (the incumbent's glazing table names one per row, such
+    /// as a rounded or a square bead); empty: none named.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub family: String,
+    /// The bead at a light's bottom, when the family puts another one there (a clipped bottom bead
+    /// under three snap-in ones); empty: `profile` all round.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bottom: String,
+}
+
+impl BeadRule {
+    /// The bead on `side` of a light: the bottom bead at the bottom, when there is one.
+    pub fn bead_on(&self, side: Side) -> &str {
+        if side == Side::Bottom && !self.bottom.is_empty() { &self.bottom } else { &self.profile }
+    }
 }
 
 /// How the two leaves of a two-sash window of one leaf profile meet, with no mullion between
@@ -705,6 +720,17 @@ impl Series {
     /// known): the first rule for that rebate, else the first for any profile, else the first
     /// that holds the glass.
     pub fn bead_for(&self, thickness: f64, rebate: f64) -> Result<&Profile, CatalogError> {
+        let rule = self
+            .bead_rule(thickness, rebate, "")
+            .ok_or_else(|| CatalogError::Missing { kind: "bead for glass thickness", code: format!("{thickness} mm") })?;
+        self.profile(&rule.profile)
+    }
+
+    /// The bead rule for glass `thickness` mm thick in a profile of glazing rebate `rebate` mm (0:
+    /// not known), of bead family `family` when that family has one (empty, or a family with no
+    /// rule for the glass: any family): the first for that rebate, else the first for any
+    /// profile, else the first that holds the glass.
+    pub fn bead_rule(&self, thickness: f64, rebate: f64, family: &str) -> Option<&BeadRule> {
         let rank = |b: &&BeadRule| {
             if rebate > 0.0 && (b.rebate - rebate).abs() < REBATE_TOLERANCE_MM {
                 0
@@ -714,13 +740,16 @@ impl Series {
                 2
             }
         };
-        let rule = self
-            .beads
-            .iter()
-            .filter(|b| thickness >= b.min && thickness <= b.max)
-            .min_by_key(rank)
-            .ok_or_else(|| CatalogError::Missing { kind: "bead for glass thickness", code: format!("{thickness} mm") })?;
-        self.profile(&rule.profile)
+        let holds = |b: &&BeadRule| thickness >= b.min && thickness <= b.max;
+        let family = family.trim();
+        let of_family = |b: &&BeadRule| family.is_empty() || b.family.eq_ignore_ascii_case(family);
+        self.beads.iter().filter(holds).filter(of_family).min_by_key(rank).or_else(|| self.beads.iter().filter(holds).min_by_key(rank))
+    }
+
+    /// The bead families the series' rules name, each once, in the rules' order.
+    pub fn bead_families(&self) -> Vec<&str> {
+        let mut seen = std::collections::HashSet::new();
+        self.beads.iter().filter(|b| !b.family.is_empty() && seen.insert(b.family.to_lowercase())).map(|b| b.family.as_str()).collect()
     }
 }
 
@@ -1157,9 +1186,15 @@ impl Catalog {
             check_mm("bead rule min", b.min)?;
             check_mm("bead rule max", b.max)?;
             check_range("bead rule rebate", b.rebate, 0.0, 1000.0)?;
-            let p = s.profile(&b.profile)?;
-            if p.role != Role::Bead {
-                return Err(CatalogError::Invalid(format!("series {}: bead rule names `{}`, a {}", s.code, p.code, p.role.name())));
+            if b.family.len() > limits::MAX_TEXT {
+                return Err(CatalogError::Invalid(format!("series {}: a bead family's name is too long", s.code)));
+            }
+            let named = if b.bottom.is_empty() { vec![&b.profile] } else { vec![&b.profile, &b.bottom] };
+            for code in named {
+                let p = s.profile(code)?;
+                if p.role != Role::Bead {
+                    return Err(CatalogError::Invalid(format!("series {}: bead rule names `{}`, a {}", s.code, p.code, p.role.name())));
+                }
             }
         }
         let mut meetings = std::collections::BTreeSet::new();

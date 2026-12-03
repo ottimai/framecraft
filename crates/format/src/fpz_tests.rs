@@ -401,6 +401,33 @@ fn the_use_and_glazing_tables_set_a_series_up() {
 }
 
 #[test]
+fn each_bead_family_keeps_its_rules_and_a_three_plus_one_row_its_bottom_bead() {
+    use framecraft_geom::Side;
+    let mut members = members_with_rules();
+    let (_, pns) = members.iter_mut().find(|(name, _)| name.ends_with(".pns")).unwrap();
+    // A clipped family: CB20 at the bottom (the first bead) under B24 (the second) on the other
+    // sides, kind 2. A second bead on a row of another kind is not a bottom bead; of a row's two
+    // beads, the one the archive has goes all round when it lacks the other.
+    pns.extend_from_slice(
+        b"\r\nA6;Clip 3+1;F.IRD;0.5;S70;24;41.6;COM|CB20;S70|B24;0;0;2\r\nA7;Square;F.IRD;0.5;S70;24;41.6;S70|B24;COM|CB20;0;0;0\r\n\
+          A8;Lost;F.IRD;0.5;S70;24;41.6;S70|B24;COM|NOPE;0;0;2",
+    );
+    let import = import("acme.fpz", &zip_of(&members)).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    assert_eq!(s.bead_families(), ["Bead", "Clip 3+1", "Square", "Lost"], "in the table's order");
+    let on = |family: &str, side: Side| s.bead_rule(24.0, 41.6, family).unwrap().bead_on(side).to_string();
+    assert_eq!((on("", Side::Top), on("", Side::Bottom)), ("CB20".into(), "CB20".into()), "no family: the first family's");
+    assert_eq!((on("Clip 3+1", Side::Top), on("Clip 3+1", Side::Bottom)), ("B24".into(), "CB20".into()));
+    assert_eq!((on("Square", Side::Top), on("Square", Side::Bottom)), ("B24".into(), "B24".into()));
+    assert_eq!((on("Lost", Side::Top), on("Lost", Side::Bottom)), ("B24".into(), "B24".into()));
+    let clip = s.beads.iter().find(|b| b.family == "Clip 3+1").unwrap();
+    assert_eq!((clip.min, clip.max, clip.rebate), (23.5, 24.49, 41.6));
+    let text = import.catalog.to_toml().unwrap();
+    assert_eq!(framecraft_catalog::Catalog::from_toml(&text).unwrap(), import.catalog);
+    import.catalog.validate().unwrap();
+}
+
+#[test]
 fn every_rebate_keeps_its_bead_rules_and_every_profile_its_rebate() {
     let mut members = members_with_rules();
     let (_, pns) = members.iter_mut().find(|(name, _)| name.ends_with(".pns")).unwrap();

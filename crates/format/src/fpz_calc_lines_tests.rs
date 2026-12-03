@@ -692,7 +692,7 @@ fn a_bead_seats_each_glass_by_its_own_nodes_and_its_holder_knows_where_the_bead_
         seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180)], 0.0, -4.0),
         seated(&[("S70\\S200.DXF", 8090), ("COM\\B30.DXF", 8180)], 0.0, 1.0),
     ];
-    let zip = zip_of(&[
+    let mut members = vec![
         dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
         dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
         dxf("COM", "COM", "B24", drawn(20.0, 20.0, false, "Fermavetro", &[("VC_START", [5.0, 18.0]), ("VC_END", [5.0, 2.5])])),
@@ -701,8 +701,8 @@ fn a_bead_seats_each_glass_by_its_own_nodes_and_its_holder_knows_where_the_bead_
         ("Accessori/ACME/Acme.pru".into(), b"S70;F100;8050\r\nS70;S200;8090\r\nCOM;B24;8180\r\nCOM;B30;8180".to_vec()),
         ("Accessori/ACME/Acme.prt".into(), b"S70;S200;Anta;1;0;41.6;0".to_vec()),
         ("Accessori/ACME/Acme.pns".into(), b"A1;Bead;F.IRD;0.5;S70;24;41.6;COM|B24;;0\r\nA2;Bead;F.IRD;0.5;S70;32;41.6;COM|B30;;0".to_vec()),
-    ]);
-    let import = import("acme.fpz", &zip).unwrap();
+    ];
+    let import = import("acme.fpz", &zip_of(&members)).unwrap();
     let s = import.catalog.series("S70").unwrap();
     // The beads are copied into the series from the common one, their seats with them.
     let p = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap();
@@ -734,6 +734,12 @@ fn a_bead_seats_each_glass_by_its_own_nodes_and_its_holder_knows_where_the_bead_
     assert_eq!(bite("B24", &glass("G40", 40.0)), p("S200").glass_bite);
     assert_eq!(p("S200").bite_with(None, &glass("G24", 24.0)), p("S200").glass_bite);
     import.catalog.validate().unwrap();
+    // Node files go in the order of their paths, as the incumbent meets them listing its series
+    // folders: COM's seat for 6/12/6 wins over S70's, though the archive packs S70's first.
+    members.push(("Profili/ACME/COM/Nod/COM.NOD".into(), node_file(&[seat("GLASSES\\6_12_6.DXF", -11.5)])));
+    let again = super::import("acme.fpz", &zip_of(&members)).unwrap();
+    let b24 = again.catalog.series("S70").unwrap().profiles.iter().find(|p| p.code == "B24").unwrap().clone();
+    assert_eq!(b24.glass_seats, vec![g("6_12_6", 24.0, -11.5), g("32MM", 32.0, -15.0), g("33_12_33", 24.0, -13.0)]);
 }
 
 #[test]

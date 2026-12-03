@@ -445,8 +445,30 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
                             }
                         });
                         ui.end_row();
+                        // The bead family (the incumbent's glazing-bead and glass combination),
+                        // when the series' glazing table names more than one.
+                        let families = catalog.series(&p.series).map(|s| s.bead_families()).unwrap_or_default();
+                        if families.len() > 1 || !light.bead_family.is_empty() {
+                            ui.label(RichText::new(tr("Glazing bead")).color(muted));
+                            let first = format!("({})", tr("the first for the glass"));
+                            let shown = if light.bead_family.is_empty() { first.clone() } else { light.bead_family.clone() };
+                            craft_ui::ComboBox::from_id_salt("props-bead-family").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+                                let choices =
+                                    std::iter::once((String::new(), first)).chain(families.iter().map(|f| ((*f).to_string(), (*f).to_string())));
+                                for (family, text) in choices {
+                                    if ui.selectable_label(light.bead_family == family, text).clicked() && light.bead_family != family {
+                                        action =
+                                            Some(Action::Run("style.glazingBead", json!({"id": p.id, "cell": cell.to_string(), "family": family})));
+                                    }
+                                }
+                            });
+                            ui.end_row();
+                        }
                         if light.opening.has_sash() {
                             row(ui, muted, tr("Sash profiles"), profiles_text(&light.sash));
+                        }
+                        if !light.beads.is_empty() {
+                            row(ui, muted, tr("Glazing beads"), profiles_text(&light.beads));
                         }
                         if let Some((at, split)) = meeting_at(p, cell)
                             && let Some(a) = meeting(ui, muted, p.id, &at, split)

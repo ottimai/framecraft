@@ -287,6 +287,7 @@ fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
                 .unwrap_or_default(),
         ),
         "profile" if cmd == "style.defineProfiles" => Kind::Choice(series_profiles(s)),
+        "family" if cmd == "style.glazingBead" => Kind::Choice(bead_families(s)),
         "side" if cmd == "style.defineProfiles" => {
             Kind::Choice(Side::ALL.iter().map(|&x| (x.name().to_string(), side_label(x).to_string())).collect())
         }
@@ -330,6 +331,18 @@ fn series_profiles(s: &Session) -> Vec<(String, String)> {
             (p.code.clone(), text)
         })
         .collect()
+}
+
+/// The bead families of the selected position's series, after the choice of none (the first
+/// holding the glass).
+fn bead_families(s: &Session) -> Vec<(String, String)> {
+    let mut out = vec![(String::new(), format!("({})", tr("the first for the glass")))];
+    let Some(code) = selected(s).map(|p| p.series.clone()) else { return out };
+    let Ok(doc) = s.doc() else { return out };
+    if let Some(series) = doc.catalog.series.iter().find(|x| x.code == code) {
+        out.extend(series.bead_families().into_iter().map(|f| (f.to_string(), f.to_string())));
+    }
+    out
 }
 
 /// How a side of a frame or sash reads.
@@ -441,6 +454,7 @@ pub fn label(name: &str) -> &str {
         "installation" => tr("Installation"),
         "direction" => tr("Direction"),
         "piece" => tr("Piece"),
+        "family" => tr("Bead family"),
         "side" => tr("Side"),
         "divider" => tr("Divider"),
         "profile" => tr("Profile"),
@@ -600,6 +614,9 @@ fn style_initial(cmd: &str, name: &str, pos: Option<&Position>, cell: &CellPath)
         "style.setOpening" if name == "opening" => pos?.style.light(cell).ok().map(|l| l.opening.name()).or_else(|| Some(Opening::Fixed.name())),
         "style.threshold" if name == "threshold" => Some(pos?.style.threshold_name().into()),
         "style.setGlass" if name == "glass" => Some(pos.and_then(|p| p.style.light(cell).ok()).map(|l| l.glass.clone()).unwrap_or_default()),
+        "style.glazingBead" if name == "family" => {
+            Some(pos.and_then(|p| p.style.light(cell).ok()).map(|l| l.bead_family.clone()).unwrap_or_default())
+        }
         "style.setPartSize" if name == "size" => Some(shown(part_size(pos?, cell).unwrap_or(0.0))),
         "style.setMeeting" => {
             let meeting = meeting_of(pos?, cell);

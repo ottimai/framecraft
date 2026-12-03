@@ -568,7 +568,7 @@ fn pieces_take_the_profiles_defined_for_them() {
         json!({"piece": "divider", "side": "top", "profile": "D70-300"}),
         json!({"piece": "frame", "divider": 0, "profile": "D70-100"}),
         json!({"piece": "divider", "cell": "", "divider": 1, "profile": "D70-300"}),
-        json!({"piece": "bead", "profile": "D70-B24"}),
+        json!({"piece": "bead", "divider": 0, "profile": "D70-B24"}),
         json!({"piece": "frame", "side": "middle", "profile": "D70-100"}),
         json!({"piece": "frame"}),
     ] {
@@ -583,6 +583,62 @@ fn pieces_take_the_profiles_defined_for_them() {
     assert!(matches!(e, EngineError::Disabled(..)) && e.to_string().contains("meeting stiles"), "{e}");
     ex(&mut s, "style.reset", json!({}));
     assert!(matches!(s.execute("style.defineProfiles", &json!({"piece": "divider", "profile": ""})), Err(EngineError::Disabled(..))));
+}
+
+/// Glazing beads: a light's bead family (the incumbent's glazing-bead and glass combination) and a
+/// bead chosen for a side, each one undo step, shown by `style.info` and cut by the calculation.
+#[test]
+fn a_light_takes_its_bead_family_and_the_beads_defined_for_its_sides() {
+    let mut s = Session::new();
+    window(&mut s);
+    {
+        let doc = s.doc_mut().unwrap();
+        let mut c = (*doc.catalog).clone();
+        let beads = &mut c.series[0].beads;
+        let mut clip = beads[0].clone();
+        beads[0].family = "Plain".into();
+        (clip.family, clip.profile, clip.bottom) = ("Clip 3+1".into(), "D70-B28".into(), "D70-B24".into());
+        beads.insert(1, clip);
+        c.validate().unwrap();
+        doc.catalog = std::sync::Arc::new(c);
+    }
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!(info["beadFamilies"], json!(["Plain", "Clip 3+1"]));
+    // The bead pieces cut, by profile.
+    let beads = |s: &mut Session| -> Vec<(String, u64)> {
+        let b = ex(s, "calc.position", json!({}));
+        let mut by: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        for c in b["cuts"].as_array().unwrap().iter().filter(|c| c["role"] == "bead") {
+            *by.entry(c["profile"].as_str().unwrap().to_string()).or_default() += c["qty"].as_u64().unwrap();
+        }
+        by.into_iter().collect()
+    };
+    let n = |v: &[(&str, u64)]| v.iter().map(|(c, q)| ((*c).to_string(), *q)).collect::<Vec<_>>();
+    assert_eq!(beads(&mut s), n(&[("D70-B24", 4)]), "the first family's");
+    let r = ex(&mut s, "style.glazingBead", json!({"family": " clip 3+1 "}));
+    assert_eq!(r["family"], "Clip 3+1", "named as the series names it");
+    assert_eq!(beads(&mut s), n(&[("D70-B24", 1), ("D70-B28", 3)]), "its bottom bead at the bottom");
+    let r = ex(&mut s, "style.defineProfiles", json!({"piece": "bead", "side": "left", "profile": "D70-B32"}));
+    assert_eq!((r["piece"].as_str(), r["side"].as_str(), r["role"].as_str()), (Some("bead"), Some("left"), Some("bead")));
+    assert_eq!(beads(&mut s), n(&[("D70-B24", 1), ("D70-B28", 2), ("D70-B32", 1)]));
+    let info = ex(&mut s, "style.info", json!({}));
+    assert_eq!((&info["lights"][0]["beadFamily"], &info["lights"][0]["beads"]), (&json!("Clip 3+1"), &json!({"left": "D70-B32"})));
+    // The window and two choices; "" is the default again.
+    assert_eq!(s.undo_depth(), (3, 0));
+    ex(&mut s, "style.defineProfiles", json!({"piece": "bead", "profile": ""}));
+    ex(&mut s, "style.glazingBead", json!({"family": ""}));
+    assert_eq!(beads(&mut s), n(&[("D70-B24", 4)]));
+    // Refused, and nothing changed: a family the series lacks, no family, a split's beads.
+    let before = state(&s);
+    assert!(s.execute("style.glazingBead", &json!({"family": "Square"})).unwrap_err().to_string().contains("Plain, Clip 3+1"));
+    assert!(s.execute("style.glazingBead", &json!({})).is_err());
+    ex(&mut s, "style.addMullion", json!({}));
+    let before_split = state(&s);
+    assert!(s.execute("style.glazingBead", &json!({"cell": "", "family": "Plain"})).is_err(), "a split has no beads");
+    assert!(s.execute("style.defineProfiles", &json!({"piece": "bead", "cell": "", "profile": "D70-B24"})).is_err());
+    assert_eq!(state(&s), before_split);
+    ex(&mut s, "edit.undo", json!({}));
+    assert_eq!(state(&s), before);
 }
 
 #[test]

@@ -96,6 +96,14 @@ pub enum Cell {
     Number,
     /// A number that may be left out at the end of the line (the record's default then stands).
     Optional,
+    /// Text that may be left out, as an optional number may.
+    OptionalText,
+}
+
+impl Cell {
+    fn optional(self) -> bool {
+        matches!(self, Cell::Optional | Cell::OptionalText)
+    }
 }
 
 /// The list fields of the tables and how each is written.
@@ -108,7 +116,17 @@ const SHAPES: &[(&str, Shape)] = &[
     ("labour", Shape::Codes),
     ("expenses", Shape::Codes),
     ("items", Shape::Rows(&[("accessory", Cell::Text), ("qty", Cell::Number), ("width", Cell::Optional), ("height", Cell::Optional)])),
-    ("beads", Shape::Rows(&[("profile", Cell::Text), ("min", Cell::Number), ("max", Cell::Number), ("rebate", Cell::Optional)])),
+    (
+        "beads",
+        Shape::Rows(&[
+            ("profile", Cell::Text),
+            ("min", Cell::Number),
+            ("max", Cell::Number),
+            ("rebate", Cell::Optional),
+            ("family", Cell::OptionalText),
+            ("bottom", Cell::OptionalText),
+        ]),
+    ),
     ("prices", Shape::Grid),
     ("defaults", Shape::Pairs),
 ];
@@ -137,7 +155,7 @@ fn list_text(shape: Shape, v: &Value) -> Option<String> {
                 let cells: Option<Vec<String>> = keys
                     .iter()
                     .map(|(k, c)| match c {
-                        Cell::Text => Some(o.get(*k).and_then(code).unwrap_or_default()),
+                        Cell::Text | Cell::OptionalText => Some(o.get(*k).and_then(code).unwrap_or_default()),
                         Cell::Number | Cell::Optional => o.get(*k).map_or(Some(String::new()), num),
                     })
                     .collect();
@@ -193,10 +211,10 @@ fn list_value(shape: Shape, name: &str, text: &str) -> Result<Value, String> {
                 }
                 let mut o = Map::new();
                 for ((k, kind), cell) in keys.iter().zip(cells) {
-                    if *kind == Cell::Optional && cell.is_empty() {
+                    if kind.optional() && cell.is_empty() {
                         continue;
                     }
-                    let v = if *kind != Cell::Text {
+                    let v = if !matches!(kind, Cell::Text | Cell::OptionalText) {
                         Value::from(
                             fmt::parse_num(cell)
                                 .ok_or_else(|| trf("`{field}`: `{value}` is not a number", &[("field", &field), ("value", &cell)]))?,
@@ -223,12 +241,12 @@ fn list_value(shape: Shape, name: &str, text: &str) -> Result<Value, String> {
 
 /// How many fields a [`Shape::Rows`] line needs: up to the last that isn't optional.
 fn required(keys: &[(&str, Cell)]) -> usize {
-    keys.iter().rposition(|(_, c)| *c != Cell::Optional).map_or(0, |i| i + 1)
+    keys.iter().rposition(|(_, c)| !c.optional()).map_or(0, |i| i + 1)
 }
 
 /// The fields of a [`Shape::Rows`] line as a hint writes them, optional ones in brackets.
 fn row_heads(keys: &[(&str, Cell)]) -> String {
-    keys.iter().map(|(k, c)| if *c == Cell::Optional { format!("[{}]", column(k)) } else { column(k) }).collect::<Vec<_>>().join("; ")
+    keys.iter().map(|(k, c)| if c.optional() { format!("[{}]", column(k)) } else { column(k) }).collect::<Vec<_>>().join("; ")
 }
 
 /// What to write in a list field, shown while it is empty and on hover.
@@ -553,6 +571,8 @@ pub fn column(name: &str) -> String {
         "height" => tr("Height factor"),
         "profile" => tr("Profile"),
         "min" => tr("Glass from (mm)"),
+        "family" => tr("Bead family"),
+        "bottom" => tr("Bottom bead"),
         "max" => tr("Glass to (mm)"),
         other => return other.replace('_', " "),
     };

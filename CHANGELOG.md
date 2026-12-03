@@ -7,6 +7,23 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+### Added
+
+- Glazing bead families (M1.bb): a supplier's glazing table names several families of beads for
+  a series (rounded or square, snap-in or clipped, a 3+1 with a different bottom bead), and the
+  import now keeps them all. Glazing bead (`style.glazingBead`, also in the Selection panel)
+  picks a light's family; Define profiles can set the bead of each side of a light; the Database
+  shows each bead rule's family and bottom bead. Each side's glass is placed by its own bead.
+
+### Fixed
+
+- A glazing bead's seat for a glass is taken from the node files in the order FP PRO reads them
+  (by folder name), not the archive's order: Domal's TOP65 windows now cut their glass as FP PRO
+  does (3 mm off before). Against FP PRO's glass sizes in 169 saved styles, 112 now match (98
+  before). Import supplier archives again.
+
 ## [0.7.2] - 2026-12-03
 
 ### Fixed

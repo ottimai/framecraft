@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.ba: a job draws at once with the profiles it imports from DXF) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bb: glazing bead families and a bead per side of a light) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -10,7 +10,7 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 
 | Number | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **42.7%** (56 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-11-27) |
+| Menu/command breadth | **43.5%** (57 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-12-03) |
 | Feature breadth (does each feature exist, weighted) | **~37%** | estimated from the area table below |
 | Ready for real work | **~35%** | estimated (dimension table below) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
@@ -121,6 +121,12 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-03: M1.bb, glazing bead families and a bead per side of a light: the glazing table's
+  families are imported with their bottom beads, a light picks its family (`style.glazingBead`,
+  the incumbent's Glazing bead) and Define profiles sets each side's bead; a bead's seat for a
+  glass is the first record in the node files taken in path order. Against FP Pro's glass sizes
+  in 169 public styles with each piece defined as drawn, 112 match (98 before), 53 off (64); 13
+  closer, none further. Menu breadth 42.7 → 43.5% (measured); other scores unchanged.
 - 2026-12-03: M1.ba, a job draws at once with the profiles it imports from DXF: the import went
   into the job's catalog but the job kept its old copy, so a new item could not take the new
   series until Use in the active job. Found on Windows, importing the USB stick's folder through
