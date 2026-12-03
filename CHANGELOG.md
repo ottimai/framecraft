@@ -7,6 +7,24 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
+### Added
+
+- 3D view (M1.bf): the selected item's window in 3D, in the canvas in place of its elevation
+  (Design ▸ Section ▸ 3D view, or 3D view in the View menu). Each profile is its section drawing drawn along its piece, its
+  ends cut as the piece's joints are; sashes stand proud of the frame on the inside, glazing beads
+  sit on the inner face, the glass sits against its bead (a double-glazed unit as two panes and
+  the spacer between them) and each sash has a handle on the side away from its hinges. A profile
+  without a drawing shows as a block of its face and depth. Drag to turn the window round,
+  right-drag (or middle-drag) to move it, scroll to zoom and double-click for the starting view;
+  buttons look straight at the inside or the outside or from the corner, hide the glass, and go
+  back to the elevation. The camera is kept while the program runs, so a script gets the same
+  picture: `view.3d` sets it, `export.png` with `view: 3d` draws through it and `ui.inspect`
+  reports it.
+- Export 3D model… (`export.stl`, Job ▸ Print ▸ Item 3D model as STL…): the item as a binary STL
+  in millimetres, with or without its glass, for a CAD program or a 3D printer.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added

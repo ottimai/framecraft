@@ -37,3 +37,5 @@ mod library_tests;
 mod offer_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view3d_tests;

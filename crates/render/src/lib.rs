@@ -5,18 +5,24 @@
 //! calculated members, or as a schematic) with its opening symbols and dimensions; [`rasterize`]
 //! and [`png`] turn a scene into pixels on tiny-skia, and the `pdf` crate writes the same scene to
 //! paper. Labels use the built-in stroke [`font`], so they measure and look the same everywhere.
+//! [`model3d`] builds a position's window in 3D from its members' section drawings, and
+//! [`view3d`] draws it through a camera turning round it, or writes it as an STL file.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod elevation;
 pub mod font;
+pub mod model3d;
 mod picture;
 mod raster;
 mod scene;
+pub mod view3d;
 
 pub use elevation::{Elevation, Fit, Palette, View, elevation, light_at};
+pub use model3d::{Model, model};
 pub use picture::{MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, Picture, PictureKind};
 pub use raster::{MAX_PIXELS, MAX_SIDE, png, rasterize};
 pub use scene::{Align, Color, Dash, Item, MAX_ITEMS, Scene, polygon, polyline};
+pub use view3d::{Camera, Look};
 
 /// Why a drawing could not be made.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

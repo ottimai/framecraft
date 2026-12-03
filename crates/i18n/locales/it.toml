@@ -307,6 +307,15 @@ name = "Italiano"
 "Width (mm)" = "Larghezza (mm)"
 "Yield" = "Resa"
 "job" = "commessa"
+"Elevation" = "Prospetto"
+"Back to the elevation" = "Torna al prospetto"
+"Show or hide the glass" = "Mostra o nascondi il vetro"
+"Inside" = "Interno"
+"Outside" = "Esterno"
+"Corner" = "Angolo"
+"Drag to turn, right-drag to move, scroll to zoom, double-click for the starting view" = "Trascina per ruotare, trascina col tasto destro per spostare, rotella per lo zoom, doppio clic per la vista iniziale"
+"The 3D view needs the item calculated" = "La vista 3D richiede la posizione calcolata"
+
 # Key names in shortcuts, as Italian keyboards label them.
 "Shift key" = "Maiusc"
 "Delete key" = "Canc"
@@ -427,6 +436,12 @@ name = "Italiano"
 "The download is not the file the release describes, so it was not installed." = "Il file scaricato non è quello descritto dalla versione, quindi non è stato installato."
 "The download is not an executable, so it was not installed." = "Il file scaricato non è un eseguibile, quindi non è stato installato."
 "This copy was built from source: build the new version instead." = "Questa copia è stata compilata dai sorgenti: compila invece la nuova versione."
+"What to draw" = "Cosa disegnare"
+"in front of the inside" = "di fronte, dall'interno"
+"in front of the outside" = "di fronte, dall'esterno"
+"from a corner, inside" = "d'angolo, dall'interno"
+"the elevation drawing" = "il disegno in prospetto"
+"the window in 3D, through the 3D view's camera" = "il serramento in 3D, come nella vista 3D"
 
 # The customer offer setup form.
 "Company" = "Azienda"
@@ -651,6 +666,9 @@ name = "Italiano"
 "each kit's own" = "quella di ogni kit"
 "Item fittings" = "Ferramenta posizione"
 "Kit groups" = "Gruppi kit"
+"3D view" = "Vista 3D"
+"Export 3D model…" = "Esporta modello 3D…"
+"Item 3D model as STL…" = "Modello 3D della posizione in STL…"
 
 # Errors the window shows. The engine writes them in English (the control channel, the CLI and
 # the logs read that); these are matched by their fixed text and filled with the same values.

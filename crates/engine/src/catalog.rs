@@ -110,6 +110,9 @@ pub static MENU: &[MenuItem] = &[
     m!("Design/Piece/Other", "Hot/Cold", "style.hotCold"),
     m!("Design/Management", "Define Multi-joint", "style.multiJoint"),
     m!("Design/Management", "Fittings/Kit", "style.fittings"),
+    // FrameCraft's own (in `OWN`): the incumbent opens its 3D preview (a program of its own, when
+    // the installation has it switched on) from the structure list, not from a ribbon.
+    m!("Design/Section", "3D view", "view.3d"),
     m!("Design/Section", "Horizontal sections", "view.sectionsHorizontal"),
     m!("Design/Section", "Vertical sections", "view.sectionsVertical"),
     // The new estimate/job dialog of the Store in Job wizard.
@@ -183,6 +186,7 @@ pub static MENU: &[MenuItem] = &[
     // FrameCraft's own (in `OWN`): a picture of one item.
     m!("Job/Print", SEP, ""),
     m!("Job/Print", "Item drawing as PNG…", "export.png"),
+    m!("Job/Print", "Item 3D model as STL…", "export.stl"),
     // The thermal transmittance dialog.
     m!("Job/Thermal", "Print current item", "print.thermalItem"),
     m!("Job/Thermal", "Print whole job", "print.thermalJob"),
@@ -250,7 +254,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 38] = [
+const OWN: [&str; 40] = [
     "file.saveAs",
     "app.setLanguage",
     "app.checkForUpdates",
@@ -274,6 +278,8 @@ const OWN: [&str; 38] = [
     "style.info",
     "calc.position",
     "export.png",
+    "export.stl",
+    "view.3d",
     "catalog.info",
     "catalog.import",
     "catalog.importDxf",

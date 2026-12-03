@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.be: catalogue sheets, several profiles from one DXF drawing) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bf: the 3D view of an item, and its STL export) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -18,7 +18,7 @@ channel. This page is the one-page summary; agents choosing work start with
 | Feature breadth | **~37%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~35%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~269–541 h** one agent | estimated |
+| Remaining to full parity | **~271–546 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -84,6 +84,15 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
+
+- **2026-12-03** · M1.bf: the 3D view. The selected item's window is drawn in 3D in the canvas
+  (`view.3d`): each profile's section drawing drawn along its piece, sashes proud of the frame,
+  beads, glass against its bead, a handle; drag turns it, right-drag moves it, scroll zooms.
+  Drawn in software by the renderer, so `export.png` with `view: 3d` gives the same picture,
+  and `export.stl` writes the model. Checked on Windows 11 in the dev VM: a two-light DOMAL
+  BREAK52 window turned, zoomed and seen from inside and outside, its real section drawings
+  drawn. The incumbent's 3D preview (its separate View3D program) cannot be compared: the VM's
+  installation has no series with section drawings.
 
 - **2026-12-03** · M1.be: catalogue sheets from DXF. A drawing of several sections imports as
   one profile per section, named by the code in the label beside each (the reader now keeps

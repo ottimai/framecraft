@@ -88,6 +88,7 @@ fn good(cmd: &str, name: &str, f: &Fixture, pos: u64) -> Option<Value> {
             "catalog.import" => f.p("demo.toml"),
             "catalog.export" => f.p("out.toml"),
             "export.png" => f.p("out.png"),
+            "export.stl" => f.p("out.stl"),
             "file.saveAs" => f.p("saved.framecraft"),
             _ => f.p("out.pdf"),
         }),

@@ -215,6 +215,8 @@ fn notes_parse() {
     assert_eq!(list_of("a list of a|b-c|d; default: all"), ["a", "b-c", "d"]);
     assert_eq!(choices_of("estimate|order"), Some(vec![("estimate", ""), ("order", "")]));
     assert_eq!(choices_of("mm"), None);
+    assert_eq!(choices_of("elevation | 3d: in 3D"), Some(vec![("elevation", ""), ("3d", "in 3D")]));
+    assert_eq!(choices_of("0|90|180"), None);
     assert_eq!(choices_of("a list of x|y"), None);
     assert_eq!(empty_label("\"\": the series' default"), "(the series' default)");
     assert_eq!(unit("YYYY-MM-DD, \"\" for none"), "YYYY-MM-DD");

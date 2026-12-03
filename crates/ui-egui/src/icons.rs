@@ -42,6 +42,8 @@ pub enum Glyph {
     DropDown,
     /// An arrow down into a tray: a download (the update check).
     Download,
+    /// A box seen from a corner: the 3D view and the 3D model.
+    Cube,
     Dot,
 }
 
@@ -74,6 +76,7 @@ pub fn glyph(id: &str) -> Glyph {
         "edit.redo" | "edit.repeat" => Glyph::Redo,
         "calc.optimize" => Glyph::Bars,
         "export.png" => Glyph::Picture,
+        "view.3d" | "export.stl" => Glyph::Cube,
         "export.pdf" => Glyph::Printer,
         "catalog.list" => Glyph::Database,
         "app.quit" => Glyph::Exit,
@@ -217,6 +220,12 @@ pub fn draw(painter: &Painter, rect: Rect, glyph: Glyph, color: Color32) {
             frame(0.0, 0.35, 1.0, 0.8);
             frame(0.2, 0.0, 0.8, 0.35);
             frame(0.2, 0.65, 0.8, 1.0);
+        }
+        Glyph::Cube => {
+            // The front face, the back face up and to the right, and the edges joining them.
+            frame(0.0, 0.3, 0.7, 1.0);
+            painter.line(vec![at(0.0, 0.3), at(0.3, 0.0), at(1.0, 0.0), at(1.0, 0.7), at(0.7, 1.0)], s);
+            line((0.7, 0.3), (1.0, 0.0));
         }
         Glyph::Picture => {
             frame(0.0, 0.1, 1.0, 0.9);

@@ -383,7 +383,8 @@ pub fn list_of(note: &'static str) -> Vec<&'static str> {
 /// The choices of a `a|b|c` note, each value with what follows its `:` (`vertical: side by side
 /// | horizontal: stacked`); `None` when the note is not such a list.
 pub fn choices_of(note: &'static str) -> Option<Vec<(&'static str, &'static str)>> {
-    let is_value = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    // A value is a lowercase word, digits allowed (`3d`), not a bare number.
+    let is_value = |v: &str| v.chars().any(|c| c.is_ascii_lowercase()) && v.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
     let choices: Vec<_> = note
         .split('|')
         .map(|part| match part.split_once(':') {
@@ -442,6 +443,7 @@ pub fn label(name: &str) -> &str {
         "colour" => tr("Colour"),
         "colourIn" => tr("Inside colour"),
         "glass" => tr("Glass"),
+        "view" => tr("What to draw"),
         "meeting" => tr("Meeting"),
         "main" => tr("Main leaf"),
         "description" => tr("Description"),
