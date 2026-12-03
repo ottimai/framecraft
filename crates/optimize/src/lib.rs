@@ -2,6 +2,8 @@
 //!
 //! One-dimensional cutting stock, solved by best-fit decreasing: pieces are taken longest first,
 //! and each goes into the open bar it leaves the least room in, or a new bar when none has room.
+//! When that takes more bars than the pieces' length could need, a bounded exhaustive search looks
+//! for a plan with fewer (best-fit takes one bar too many in about one small job in fifty).
 //! A bar loses its head trim (squaring the end) and its end trim (the clamp) to waste, and every
 //! cut takes the saw's kerf. What is left after the last cut is an offcut worth keeping when it is
 //! at least the minimum offcut length, and waste otherwise.
@@ -18,6 +20,12 @@ use serde::{Deserialize, Serialize};
 pub const MAX_PIECES: u64 = 1_000_000;
 /// The longest stock bar or piece (mm).
 pub const MAX_LENGTH: f64 = 50_000.0;
+/// The most pieces of one optimisation the search for fewer bars takes on; above it best-fit's
+/// plan stands.
+pub const MAX_SEARCH_PIECES: usize = 200;
+/// How many placements the search for fewer bars tries before it settles for what it has: it keeps
+/// an optimisation well under a second and the plan the same on every machine.
+pub const SEARCH_BUDGET: u64 = 100_000;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum OptimizeError {
@@ -110,8 +118,152 @@ struct Open {
     cuts: Vec<Cut>,
 }
 
+/// A search for a plan of `bars` bars: each piece (`len` with its kerf, longest first) goes into a
+/// bar with room, bars with the same room tried once; a branch stops when the room left in the
+/// bars cannot take the pieces left.
+struct Search<'a> {
+    lens: &'a [i64],
+    budget: u64,
+    /// What is left of the pieces' lengths from piece `i` on.
+    rest: Vec<i64>,
+    capacity: i64,
+    nodes: u64,
+}
+
+impl Search<'_> {
+    /// The bar each piece goes into, in at most `bars` bars; `None` when there is no such plan or
+    /// the budget ran out.
+    fn plan(&mut self, bars: usize) -> Option<Vec<usize>> {
+        let mut fill: Vec<i64> = Vec::with_capacity(bars);
+        let mut into = vec![0usize; self.lens.len()];
+        self.go(0, bars, &mut fill, &mut into).then_some(into)
+    }
+
+    fn go(&mut self, i: usize, bars: usize, fill: &mut Vec<i64>, into: &mut [usize]) -> bool {
+        let Some(&len) = self.lens.get(i) else { return true };
+        self.nodes += 1;
+        if self.nodes > self.budget {
+            return false;
+        }
+        let room: i64 = fill.iter().map(|f| self.capacity - f).sum::<i64>() + (bars - fill.len()) as i64 * self.capacity;
+        if room < self.rest.get(i).copied().unwrap_or(0) {
+            return false;
+        }
+        let mut tried: Vec<i64> = Vec::new();
+        for b in 0..fill.len() {
+            let Some(f) = fill.get(b).copied() else { continue };
+            if f + len > self.capacity || tried.contains(&f) {
+                continue;
+            }
+            tried.push(f);
+            if let Some(slot) = fill.get_mut(b) {
+                *slot += len;
+            }
+            if let Some(slot) = into.get_mut(i) {
+                *slot = b;
+            }
+            if self.go(i + 1, bars, fill, into) {
+                return true;
+            }
+            if let Some(slot) = fill.get_mut(b) {
+                *slot -= len;
+            }
+            if self.nodes > self.budget {
+                return false;
+            }
+        }
+        if fill.len() < bars {
+            fill.push(len);
+            if let Some(slot) = into.get_mut(i) {
+                *slot = fill.len() - 1;
+            }
+            if self.go(i + 1, bars, fill, into) {
+                return true;
+            }
+            fill.pop();
+        }
+        false
+    }
+}
+
+/// The fewest bars `lens` (each with its kerf) could fit in, by Martello and Toth's bound: for each
+/// size `a` up to half a bar, the pieces longer than a bar less `a` need a bar each, as do those
+/// longer than half a bar, and the pieces from `a` to half a bar fill what those leave and more.
+fn lower_bound(lens: &[i64], capacity: i64) -> usize {
+    let total: i64 = lens.iter().sum();
+    let simple = usize::try_from((total + capacity - 1) / capacity).unwrap_or(0);
+    let mut sizes: Vec<i64> = lens.iter().copied().filter(|&l| 2 * l <= capacity).collect();
+    sizes.push(0);
+    sizes.sort_unstable();
+    sizes.dedup();
+    let mut best = simple;
+    for a in sizes {
+        let (mut big, mut half, mut half_sum, mut small_sum) = (0usize, 0usize, 0i64, 0i64);
+        for &l in lens {
+            if l > capacity - a {
+                big += 1;
+            } else if 2 * l > capacity {
+                half += 1;
+                half_sum += l;
+            } else if l >= a {
+                small_sum += l;
+            }
+        }
+        let left = half as i64 * capacity - half_sum;
+        let more = usize::try_from(((small_sum - left).max(0) + capacity - 1) / capacity).unwrap_or(0);
+        best = best.max(big + half + more);
+    }
+    best
+}
+
+/// Fewer bars than best-fit's `bars` for `items` ((length, piece) longest first), if the search
+/// finds a plan: each bar's pieces in cutting order, longest first.
+fn fewer_bars(items: &[(i64, usize)], bars: usize, usable: i64, kerf: i64, budget: u64) -> Option<Vec<Vec<(i64, usize)>>> {
+    if items.len() > MAX_SEARCH_PIECES {
+        return None;
+    }
+    // A bar takes its usable length plus one kerf of pieces each with its kerf: the last cut's
+    // kerf may fall in the end trim.
+    let capacity = usable + kerf;
+    let lens: Vec<i64> = items.iter().map(|(len, _)| len + kerf).collect();
+    let fewest = lower_bound(&lens, capacity);
+    if bars <= fewest {
+        return None;
+    }
+    let mut rest = vec![0i64; lens.len() + 1];
+    for i in (0..lens.len()).rev() {
+        let (Some(&len), Some(&next)) = (lens.get(i), rest.get(i + 1)) else { return None };
+        if let Some(slot) = rest.get_mut(i) {
+            *slot = next + len;
+        }
+    }
+    let mut search = Search { lens: &lens, budget, rest, capacity, nodes: 0 };
+    let mut best: Option<Vec<usize>> = None;
+    let mut target = bars;
+    while target > fewest.max(1) {
+        match search.plan(target - 1) {
+            Some(into) => {
+                best = Some(into);
+                target -= 1;
+            }
+            None => break,
+        }
+    }
+    let into = best?;
+    let mut out: Vec<Vec<(i64, usize)>> = vec![Vec::new(); target];
+    for (&item, &b) in items.iter().zip(&into) {
+        out.get_mut(b)?.push(item);
+    }
+    Some(out)
+}
+
 /// Cuts `pieces` from bars of `stock`.
 pub fn optimize(pieces: &[Piece], stock: &Stock) -> Result<Plan, OptimizeError> {
+    optimize_within(pieces, stock, SEARCH_BUDGET)
+}
+
+/// [`optimize`], the search for fewer bars trying at most `budget` placements (0: best-fit alone).
+fn optimize_within(pieces: &[Piece], stock: &Stock, budget: u64) -> Result<Plan, OptimizeError> {
     let bar = units("bar length", stock.bar_length)?;
     let kerf = units("kerf", stock.kerf)?;
     let head = units("head trim", stock.head_trim)?;
@@ -141,11 +293,16 @@ pub fn optimize(pieces: &[Piece], stock: &Stock) -> Result<Plan, OptimizeError> 
     let mut room: BTreeSet<(i64, usize)> = BTreeSet::new();
     let mut unplaced = Vec::new();
     let mut net = 0i64;
+    // Every piece placed, longest first, for the search for fewer bars.
+    let mut items: Vec<(i64, usize)> = Vec::new();
     for (len, i) in order {
         let qty = pieces.get(i).map_or(0, |p| p.qty);
         if len > usable {
             unplaced.push((i, qty));
             continue;
+        }
+        if items.len() <= MAX_SEARCH_PIECES {
+            items.extend(std::iter::repeat_n((len, i), qty as usize).take(MAX_SEARCH_PIECES + 1 - items.len()));
         }
         for _ in 0..qty {
             let fit = room.range((len, 0)..).next().copied();
@@ -170,6 +327,20 @@ pub fn optimize(pieces: &[Piece], stock: &Stock) -> Result<Plan, OptimizeError> 
         }
     }
 
+    if let Some(fewer) = fewer_bars(&items, bars.len(), usable, kerf, budget).filter(|_| budget > 0) {
+        bars = fewer
+            .into_iter()
+            .map(|cuts| {
+                let mut open = Open { used: 0, cuts: Vec::with_capacity(cuts.len()) };
+                for (len, i) in cuts {
+                    open.cuts.push(Cut { at: mm(head + open.used), length: mm(len), piece: i });
+                    open.used += len + kerf;
+                }
+                open
+            })
+            .collect();
+    }
+
     let mut offcuts = 0i64;
     let bars: Vec<Bar> = bars
         .into_iter()
@@ -189,3 +360,6 @@ pub fn optimize(pieces: &[Piece], stock: &Stock) -> Result<Plan, OptimizeError> 
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod verify_tests;

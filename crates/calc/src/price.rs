@@ -289,15 +289,16 @@ fn bar_groups(job: &Job, catalog: &Catalog, boms: &[Bom], warnings: &mut Vec<Str
         let gross_m = gross / 1000.0;
         let raw = gross_m * profile.kg_m * series.price_kg + gross_m * profile.price_m;
         let treated = gross_m * profile.kg_m * rate;
-        // What is charged is net + scrap: the kept offcuts go back to stock.
-        let charged = gross - scrap;
+        // What is charged is net + scrap: the kept offcuts go back to stock at their own length,
+        // and all the scrap (trims, kerfs, short remnants) is the pieces' to pay, shared by their
+        // net length.
         for &(i, n) in &g.shares {
-            if gross <= 0.0 || charged <= 0.0 {
+            if gross <= 0.0 || net <= 0.0 {
                 continue;
             }
             let f = n / gross;
             let (r, t) = (raw * f, treated * f);
-            shares.insert((i, code.clone()), (r, t, (r + t) * scrap / charged));
+            shares.insert((i, code.clone()), (r, t, (r + t) * scrap / net));
         }
         groups.push(BarGroup {
             series: series_code,
