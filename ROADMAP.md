@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bf: the 3D view of an item, and its STL export) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bg: cuts and estimates checked; the optimiser looks for fewer bars) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -15,15 +15,15 @@ channel. This page is the one-page summary; agents choosing work start with
 | | Value | Kind |
 |---|---|---|
 | Menu/command breadth | **43.5%** (57 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
-| Feature breadth | **~37%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
+| Feature breadth | **~38%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~35%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
 | Remaining to full parity | **~271–546 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
-come from the published manuals. The incumbent is installed in the dev VM but stops at its
-hardware-key check without a licence, so nothing of it can be observed.
+come from the published manuals and from the incumbent itself, which runs in the dev VM (no
+supplier series is installed in it yet).
 
 ## Stage
 
@@ -61,7 +61,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Style designer | 30% | 65–122 | 3, 4, 5 |
 | Jobs | 50% | 10–20 | 6 |
 | Calculation | 45% | 15–30 | 9 |
-| Bar optimisation | 55% | part of 12 | 12 |
+| Bar optimisation | 60% | part of 12 | 12 |
 | Estimate | 40% | 11–22 | 7 |
 | Printouts | 30% | 13–22 | 8 |
 | Thermal transmittance | 35% | 4–7 | 10 |
@@ -79,12 +79,21 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 1. Correct cuts from supplier catalogs: the two-sash meetings still off (Domal's rebated
    stiles, hidden sashes, dummy mullions), the bead a light takes by its glass, and a door of one
    real series checked by hand: 1–3 h (in gap 1).
-2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
+2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, each profile's own price in each finish (the rate per kg is 4.8% off at the median), and one real series checked by hand end to end: 2–5 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-12-03** · M1.bg: cuts and estimates checked. A test independent of the optimiser checks
+  every bar plan of 3,000 random jobs (each piece placed once, cuts, kerfs and trims within the
+  bar to the hundredth, offcuts and scrap adding up). Against an exhaustive count, best-fit
+  decreasing took a bar too many in 26 of 1,500 small jobs. A bounded search for fewer bars now
+  follows it and none of those jobs is over; over 5,000 mixed jobs it saves 88 of 67,396 bars.
+  Whole-bar pricing now charges all the scrap to the pieces. The estimate's line formulas agree
+  with FP PRO's own estimate of its demo job, read from its database in the VM: profiles to the
+  rounding of the stored values, glass and accessories exactly. The finish rate per kg is 4.8%
+  off the archives' per-profile finish prices at the median, so those prices come next.
 - **2026-12-03** · M1.bf: the 3D view. The selected item's window is drawn in 3D in the canvas
   (`view.3d`): each profile's section drawing drawn along its piece, sashes proud of the frame,
   beads, glass against its bead, a handle; drag turns it, right-drag moves it, scroll zooms.

@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bf: the 3D view of an item, and its STL export) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bg: cuts and estimates checked; the optimiser looks for fewer bars) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -11,7 +11,7 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Number | Value | Kind |
 |---|---|---|
 | Menu/command breadth | **43.5%** (57 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-12-03) |
-| Feature breadth (does each feature exist, weighted) | **~37%** | estimated from the area table below |
+| Feature breadth (does each feature exist, weighted) | **~38%** | estimated from the area table below |
 | Ready for real work | **~35%** | estimated (dimension table below) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
 | Remaining to full parity | **~271–546 h** one agent | estimated |
@@ -39,7 +39,10 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 - **Numbers are checked by tests.** The calculation and optimiser tests compare with values
   worked out by hand for a 1200 × 1400 mm two-light window (one fixed light, one casement) in the
   Demo 70 series. An end-to-end run drove the desktop app in Windows 11 over the control channel,
-  took screenshots and exported the PDF printouts with the CLI.
+  took screenshots and exported the PDF printouts with the CLI. Bar plans are checked by a test
+  independent of the optimiser, and small jobs against an exhaustive count of the fewest bars.
+  The estimate's line formulas agree with FP PRO's own estimate of its demo job, read from its
+  database in the VM ([gap 2](gaps.md#2-comparison-with-the-incumbent-and-its-manuals)).
 
 ## By feature area
 
@@ -52,7 +55,7 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 | 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Two leaves meeting with no mullion, rebated or closed by a cover on the secondary leaf, with a main leaf. A profile per piece (each side of a frame or sash, each mullion or transom). Glass per light, part sizes, resize, merge, undo. A 3D view of the item from its profiles' section drawings, with beads, glass and a handle, turned and zoomed with the pointer and exported as STL | Polygonal and template openings; sliding and folding sashes; side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; picking pieces on the drawing; corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
 | 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice; the optional kits an item ticks; the hardware set it takes, by each sash's size, hand and handle height), weights, per item and per job | The store-in-job wizard's optional kits and fittings pages (an item picks them in Properties instead), fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
-| 5 | Bar optimisation | 8 | 55% | Best-fit decreasing across the job, kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre | Bar search, offcut stock kept between jobs, the optimiser's finer settings |
+| 5 | Bar optimisation | 8 | 60% | Best-fit decreasing across the job, then a bounded search for a plan with fewer bars (up to 200 pieces of a profile and colour), kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre; every plan checked by an independent test | Offcut stock kept between jobs, the optimiser's finer settings, a search over larger jobs |
 | 6 | Estimate | 10 | 40% | The cost cascade from material through overheads and margins to the selling price, with labour and expenses from the catalog's tables, estimate presets, and its printout. Price lists: a window priced across a grid of sizes, kept in the catalog, for every customer or one with a discount. The offer to the customer: the positions and totals in one of the six theme colours or any colour, with the logo, a cover with a title and photo, a covering letter, a page about the company, a closing text, the terms of sale and a back cover, each optional, set up once per user | Pricing a job from a price list, the offer's texts per job and its other layouts, revisions, alternatives, zero-cost items |
 | 7 | Printouts | 8 | 30% | Style sheets, materials, cutting list, bar plan, estimate and the offer to the customer as A4 PDF, the offer with the company's logo and details on each page | About 14 more (item list, sections, assembly, glass, panel and fitting lists, bar summary, machining, thermal); preview; printer setup; the company header on the other printouts; page numbers across a whole print run |
 | 8 | Thermal transmittance | 4 | 35% | Uw per item by the area method, with per-profile Uf and per-glass Ug and Ψ from the catalog | The thermal printouts |
@@ -60,7 +63,7 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 | 10 | Production and machining | 4 | 5% | Production times stored per item | Machining, CNC output, carts, the production schedule |
 | 11 | Facade module | 2 | 0% | — | Facade parameters, the facade wizard, static calculation, joints and floors |
 
-Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 4 + 2.4 + 1.4 + 0.4 + 0.2 + 0 = **37.3 of 100, ~37%**.
+Weighted: 6.75 + 6 + 5 + 6.75 + 4.8 + 4 + 2.4 + 1.4 + 0.4 + 0.2 + 0 = **37.7 of 100, ~38%**.
 
 ## By dimension (ready for real work)
 
@@ -122,6 +125,14 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-03: M1.bg, cuts and estimates checked. Bar plans are checked by a test independent of
+  the optimiser over 3,000 random jobs. Best-fit decreasing took a bar too many in 26 of 1,500
+  small jobs, so a bounded search now looks for fewer bars, and none of those jobs takes more than
+  the fewest possible. Whole-bar pricing now charges all the scrap to the pieces. The estimate's
+  line formulas agree with FP PRO's own estimate of its demo job, read from its database:
+  profiles, glass and accessories. The finish rate per kg was measured against the archives'
+  per-profile finish prices: 4.8% off at the median (next work, gap 1). Bar optimisation
+  55 → 60%, feature breadth ~37 → ~38%; hours unchanged.
 - 2026-12-03: M1.bf, the 3D view: the selected item drawn in 3D in the canvas from its profiles'
   section drawings, with beads, glass and a handle; turned, moved and zoomed with the pointer;
   `export.png` draws it and `export.stl` writes it. Checked on Windows 11 with a real series.

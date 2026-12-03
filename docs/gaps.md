@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bf: the 3D view, gap 19) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bg: cuts and estimates checked; fewer bars; gaps 1, 2) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -15,7 +15,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads with what their glazing takes (glass gaskets round the glass, corner pieces), kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite, each bead's seat for each glass and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the glazing accessories that are optional, on size ranges or with a length offset, the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
-| 2 | Compared side by side for the main window only, though the incumbent now runs in the dev VM and every screen can be; numbers checked against FP PRO's glass sizes in 169 saved supplier styles, but no cutting list or estimate compared with the incumbent's number for number (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
+| 2 | Compared side by side for the main window only, though the incumbent now runs in the dev VM and every screen can be; numbers checked against FP PRO's glass sizes in 169 saved supplier styles and against its demo job's estimate lines (profiles, glass, accessories), but no cutting list and no estimate of a supplier series compared with the incumbent's number for number (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | Members are one profile each: no multi-joints, couplings, compound profiles or georgian bars, and no corner rule of a light's own for its beads | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -85,7 +85,11 @@ series' code as long fits them; a kit named by the code itself comes first. The 
 colour group (`.CCP`, with the groups in `.cls`) give each finish a price per kg over the mill
 finish, the median over the profiles priced both ways: a colour group becomes a surface treatment
 its colours are made with, and a finish named like a colour prices it. Profiles without a weight
-can't price a finish per kg, so some archives' finishes stay unpriced. An item picks a group's other
+can't price a finish per kg, so some archives' finishes stay unpriced. A rate per kg only
+approximates the archives' own price of each profile in each finish: over 9,130 such prices in 31
+archives, the mill price plus the weight times the finish's rate is off by 4.8% at the median and
+35% at the 90th percentile (measured in M1.bg). Keeping each profile's listed price in a finish,
+and using it before the rate, is the next step for estimates of real series. An item picks a group's other
 alternatives itself (`position.pickKit`, the Optional fittings section of Properties: a list for
 a group of one, ticks for a group of any, and a way back to the kit's defaults); a pick the kit
 no longer allows is warned about and the group takes its defaults. The incumbent asks for these
@@ -553,6 +557,28 @@ FP Pro's database (read in the VM) keeps the glazing-table accessories in `Acces
 with the `.PNF` table's columns in its order, and its DEMO series' rows give an inner and an outer
 glass gasket measured on the perimeter; FrameCraft now imports them with each bead rule (M1.bd).
 The DEMO series has no drawings, so FP Pro can't draw a window of it to show the amounts.
+
+FP PRO's database also keeps the estimate of its demo job (`DEMOJOB`, four items of the DEMO
+series): a line per profile, glass and accessory with the quantities, prices and costs FP PRO
+worked out, and the job's estimate settings. Recomputed with FrameCraft's formulas (M1.bg), all of
+them agree.
+- Profiles: 176 values agree to the rounding of the stored values (weight = metres × kg per
+  metre; raw = weight × price per kg + metres × price per metre; treated = weight × the outside
+  treatment's rate, plus the inside's when it differs).
+- Glass: 24 values agree exactly (area = width × height; cost = count × area × price per m²).
+- Accessories: 31 lines agree exactly. FP PRO keeps the price per sale unit (a pack of 250
+  pieces, a 200 m roll) and divides it by the unit. The supplier archives' `.fit` rows already give
+  the price per piece or metre, the pack being a separate field, so FrameCraft is right not to
+  divide.
+
+FP PRO optimises a profile's bars across the job as FrameCraft does: the same profile and colour
+shares bars between items. Its whole bars are then handed to items, so one item can carry more
+bars than it uses and another fewer. FrameCraft shares each bar's cost by the pieces' net length
+instead. FP PRO's totals are within one bar of the net length's lower bound (3231: 11 bars of
+6500 mm for 62.4 m; 3266: 17 of 6000 mm for 91.7 m), but the database keeps no cutting list, so
+its plans can't be compared bar for bar. The estimate's totals aren't stored either; they are
+worked out when the estimate is printed. FP PRO's job window stops at a database error in the VM
+(`dalGetJobList_first`), so its printed estimate can't be compared yet.
 
 Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
 Design tab. The Home tab has the same groups and items in the same order. The differences found

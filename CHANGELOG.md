@@ -7,7 +7,33 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-03
+## [0.12.0] - 2026-12-03
+
+### Added
+
+- Bar optimisation looks for fewer bars (M1.bg). After best-fit decreasing, a bounded search
+  tries to cut a profile's pieces from fewer bars. It covers up to 200 pieces of one profile and
+  colour, takes at most 100,000 steps and keeps best-fit's plan when it finds nothing better. In
+  1,500 random small jobs best-fit took a bar too many 26 times and the search none. Over 5,000
+  mixed jobs it saved 88 of 67,396 bars.
+
+### Fixed
+
+- Priced by whole bars, an item now pays for all the scrap of its bars (trims, kerfs, remnants
+  too short to keep), shared by the pieces' net length. Before, part of it went back to stock
+  with the kept offcuts: on a 6500 mm bar of 5200 mm of pieces that leaves a 1264 mm offcut, the
+  job paid for 5229 mm instead of 5236 mm.
+
+### Checked
+
+- Every bar plan is checked by a test that works independently of the optimiser, over 3,000
+  random jobs. It checks that each piece is placed once, that each bar's cuts, kerfs and trims fit
+  its length to the hundredth of a millimetre, and that offcuts and scrap add up. A further test
+  checks small jobs against an exhaustive count of the fewest bars possible.
+- The estimate's line formulas match FP PRO's own estimate of its demo job, read from its
+  database in the dev VM. Profiles match to the rounding of the stored values (176 values: weight,
+  raw and treated cost, each line's net cost). Glass matches exactly (24 values: area and cost);
+  so do accessories (31 lines), whose price is per piece or metre as in the supplier archives.
 
 ### Added
 
