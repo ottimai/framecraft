@@ -17,7 +17,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
   The Release (Windows) workflow builds them for every tag `v<version>` on `main`: when the tag
   is pushed, once a day for a newer tag still without a release, or by hand
   ([releases](docs/releases.md)). It refuses a tag that disagrees with `Cargo.toml` or is not on
-  `main`, and never changes an existing release.
+  `main`, and never replaces a file a release already has. Every earlier tag on `main` now has its
+  release and package too.
 
 ## [0.13.1] - 2026-12-03
 
