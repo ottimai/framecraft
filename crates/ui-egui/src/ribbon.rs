@@ -217,6 +217,11 @@ fn view_toggles(app: &mut FrameApp, ui: &mut egui::Ui) {
     ui.checkbox(&mut app.ui.show_tree, tr("Tree"));
     ui.checkbox(&mut app.ui.show_properties, tr("Properties"));
     ui.checkbox(&mut app.ui.show_tables, tr("Tables"));
+    // The 3D view, here too: the Design tab's last panel is off the edge of a narrow window.
+    let mut three_d = app.session.view3d.show;
+    if ui.checkbox(&mut three_d, tr("3D view")).changed() {
+        let _ = app.run("view.3d", serde_json::json!({"show": three_d}));
+    }
     ui.separator();
     let theme = if app.tokens.dark { tr("Light theme") } else { tr("Dark theme") };
     if ui.button(theme).clicked() {

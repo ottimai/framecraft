@@ -110,11 +110,11 @@ pub static MENU: &[MenuItem] = &[
     m!("Design/Piece/Other", "Hot/Cold", "style.hotCold"),
     m!("Design/Management", "Define Multi-joint", "style.multiJoint"),
     m!("Design/Management", "Fittings/Kit", "style.fittings"),
-    m!("Design/Section", "Horizontal sections", "view.sectionsHorizontal"),
-    m!("Design/Section", "Vertical sections", "view.sectionsVertical"),
     // FrameCraft's own (in `OWN`): the incumbent opens its 3D preview (a program of its own, when
     // the installation has it switched on) from the structure list, not from a ribbon.
     m!("Design/Section", "3D view", "view.3d"),
+    m!("Design/Section", "Horizontal sections", "view.sectionsHorizontal"),
+    m!("Design/Section", "Vertical sections", "view.sectionsVertical"),
     // The new estimate/job dialog of the Store in Job wizard.
     m!("Job/New", "New estimate/job", "file.new"),
     m!("Job/New", "Customer", "job.setCustomer"),

@@ -10,7 +10,7 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 ### Added
 
 - 3D view (M1.bf): the selected item's window in 3D, in the canvas in place of its elevation
-  (Design ▸ Section ▸ 3D view). Each profile is its section drawing drawn along its piece, its
+  (Design ▸ Section ▸ 3D view, or 3D view in the View menu). Each profile is its section drawing drawn along its piece, its
   ends cut as the piece's joints are; sashes stand proud of the frame on the inside, glazing beads
   sit on the inner face, the glass sits against its bead (a double-glazed unit as two panes and
   the spacer between them) and each sash has a handle on the side away from its hinges. A profile
