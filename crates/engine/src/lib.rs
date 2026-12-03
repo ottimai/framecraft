@@ -30,6 +30,8 @@ pub use session::{Doc, DocState, History, HistoryEntry, MAX_CATALOGS, MAX_DOCS, 
 #[cfg(test)]
 mod database_tests;
 #[cfg(test)]
+mod dxf_profiles_tests;
+#[cfg(test)]
 mod library_tests;
 #[cfg(test)]
 mod offer_tests;

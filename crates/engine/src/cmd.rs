@@ -4,6 +4,7 @@ pub mod app;
 pub mod calc;
 pub mod catalogs;
 pub mod database;
+pub mod dxf_profiles;
 pub mod edit;
 pub mod export;
 pub mod file;
@@ -70,6 +71,7 @@ fn registry() -> &'static Registry {
         list.extend(position::specs());
         list.extend(style::specs());
         list.extend(catalogs::specs());
+        list.extend(dxf_profiles::specs());
         list.extend(database::specs());
         list.extend(price_lists::specs());
         list.extend(calc::specs());

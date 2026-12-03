@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-11-27 · **Change:** minor (M1.av: the customer offer) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.aw: profiles from DXF drawings) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -16,9 +16,9 @@ channel. This page is the one-page summary; agents choosing work start with
 |---|---|---|
 | Menu/command breadth | **42.7%** (56 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~37%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
-| Ready for real work | **~34%** | estimated, same doc (dimension weights and scores) |
+| Ready for real work | **~35%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~268–540 h** one agent | estimated |
+| Remaining to full parity | **~270–544 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -32,7 +32,7 @@ series, design rectangular windows and doors from fixed lights, hinged sashes an
 calculate the cuts, glass, accessories, weights and costs, optimise the bars, and print style
 sheets, materials, a cutting list, a bar plan, an estimate and the offer to the customer in a
 colour theme with the company's logo and texts. It works on the invented Demo 70
-series. A catalog's tables are edited in the Database window. A real supplier's series imports with
+series. A catalog's tables are edited in the Database window. A folder of profile section drawings (`.dxf`, a USB stick's for one) imports as a series. A real supplier's series imports with
 its profile prices, accessories, glass, colours, picked defaults, glazing beads, accessory kits (sized rows, choice groups and the profiles they cut to length included), the hardware makers' fittings tables, colour prices and door profiles and kits, and calculates as imported, one-leaf doors included. The main window has been compared side by side with
 the manuals' screenshots; the other screens have not.
 
@@ -48,7 +48,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Features (depth) | 29% | 229–448 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
 | Supplier data | 55% | 1–3 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
-| File exchange | 15% | in supplier data | [architecture](docs/architecture.md#files-and-data) |
+| File exchange | 18% | 2–4 (DXF drawings) | [gaps](docs/gaps.md#18-profiles-from-dxf-drawings) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
 | Platforms | 35% | with stability | [gaps](docs/gaps.md#13-platforms-and-stability) |
 | Localization | 50% | 8–16 | [gaps](docs/gaps.md#14-localization) |
@@ -85,6 +85,17 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.aw: profiles from DXF drawings. Database ▸ Catalogs ▸ Import profiles from
+  DXF… (`catalog.importDxf`) reads a folder of profile section drawings (a system's drawing
+  folder, a supplier's DXF set, a USB stick), its subfolders' included, or single drawings, into
+  a series named after the folder, in the job's catalog or a new one that takes the job's
+  catalog's glass and colours. The incumbent's drawings read in full (role from the description,
+  face and a frame's wing from the calculation lines, weight and bar length from the attributes;
+  its additional drawings with an `.ADD` record are left out), plain ones by their extent; the
+  series' empty defaults are filled so a window calculates at once, and one catalog undo takes the
+  import back. A real 79-drawing folder from a USB stick gave 74 profiles and a two-light window
+  that calculates. File exchange 15 → 18%, ready ~34 → ~35%; gap 18 (blocks, splines, ellipses,
+  units) 2–4 h; total 270–544 h.
 - **2026-11-27** · M1.av: the customer offer. `print.offer` prints the job's positions and totals
   for the customer as the incumbent's offer program does, from the manual's screenshots of it: a
   block per position with its drawing, description, size, pieces, variants and prices, in the

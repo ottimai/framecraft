@@ -591,3 +591,43 @@ fn a_sash_takes_its_meeting_rules_from_its_own_series_first() {
     assert!(import.report.notes.iter().any(|n| n.contains("8 sash–sash nodes gave 2 meeting rules")), "{:?}", import.report.notes);
     import.catalog.validate().unwrap();
 }
+
+#[test]
+fn a_drawing_of_its_own_takes_its_role_and_face_from_its_description_and_calc_lines() {
+    use super::{DxfOptions, profile_from_dxf};
+    // A Z frame: 59 deep, 49.1 across, measured from its start line 40 in; its wing is the 18
+    // outside the end line.
+    let frame = drawn(59.0, 49.1, false, "Telaio Z", &[("VC_START", [10.0, 40.0]), ("VC_END", [10.0, 18.0]), ("BL01:6000.0,,1", [0.0, 0.0])]);
+    let r = profile_from_dxf(" TR5901 ", &frame, DxfOptions::default()).unwrap();
+    assert!(r.calc_lines);
+    let p = &r.profile;
+    assert_eq!((p.code.as_str(), p.description.as_str(), p.role), ("TR5901", "Telaio Z", Role::Frame));
+    assert_eq!((p.face, p.wing, p.depth, p.bar_length), (40.0, 18.0, 59.0, 6000.0));
+    assert_eq!(p.section.len(), 1, "the outline");
+
+    // A drawing with no markers: its extent, either way round, with the role it is given.
+    let plain = drawn(60.0, 45.0, false, "", &[]);
+    let r = profile_from_dxf("P1", &plain, DxfOptions::default()).unwrap();
+    assert!(!r.calc_lines);
+    assert_eq!((r.profile.role, r.profile.face, r.profile.depth), (Role::Other, 45.0, 60.0));
+    let r = profile_from_dxf("P1", &plain, DxfOptions { role: Some(Role::Sash), turned: true }).unwrap();
+    assert_eq!((r.profile.role, r.profile.face, r.profile.depth), (Role::Sash, 60.0, 45.0));
+    // Turned only applies to a drawing without calculation lines: the frame says how it is drawn.
+    let r = profile_from_dxf("TR5901", &frame, DxfOptions { role: None, turned: true }).unwrap();
+    assert_eq!((r.profile.face, r.profile.depth), (40.0, 59.0));
+}
+
+#[test]
+fn a_drawing_without_a_code_or_lines_is_refused_never_panicking() {
+    use super::{DxfOptions, profile_from_dxf};
+    use crate::FormatError;
+    let frame = drawn(59.0, 49.1, false, "Telaio", &[]);
+    assert!(matches!(profile_from_dxf("  ", &frame, DxfOptions::default()), Err(FormatError::Drawing(_))));
+    for junk in [&b""[..], b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n", b"\xff\xfe garbage", b"AutoCAD Binary DXF\r\n\x1a\x00"] {
+        assert!(matches!(profile_from_dxf("X", junk, DxfOptions::default()), Err(FormatError::Drawing(_))), "{junk:?}");
+    }
+    // Cut short anywhere: an error or a profile, never a panic.
+    for n in (0..frame.len()).step_by(7) {
+        let _ = profile_from_dxf("X", frame.get(..n).unwrap_or_default(), DxfOptions::default());
+    }
+}

@@ -43,6 +43,10 @@ pub trait Dialogs {
     fn open(&mut self, title: &str, extensions: &[&str]) -> Option<String>;
     /// A file to write, suggesting `name`.
     fn save(&mut self, title: &str, extensions: &[&str], name: &str) -> Option<String>;
+    /// A folder to read, or `None` when cancelled (or no dialog is available).
+    fn folder(&mut self, _title: &str) -> Option<String> {
+        None
+    }
 }
 
 /// No dialogs: every picker answers "cancelled".

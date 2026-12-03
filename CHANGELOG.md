@@ -7,6 +7,24 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+Profiles from DXF drawings: point FrameCraft at a folder of section drawings, a USB stick's for
+one, and it becomes a series you can draw and calculate windows with.
+
+### Added
+
+- Import profiles from DXF (Database ▸ Catalogs ▸ Import profiles from DXF…,
+  `catalog.importDxf`): a folder of profile section drawings, its subfolders' included, or single
+  `.dxf` files, read into a series named after the folder (M1.aw). The form's Folder… button picks
+  the folder. Into the job's catalog, or a new catalog that takes the job's catalog's glass and
+  colours; a job on the bundled demo gets a new catalog named after the series. Each drawing is a
+  profile named after its file: FP Pro's drawings give its role (from the description), its face
+  and a frame's wing (from the calculation lines), its weight and bar length, and other drawings
+  their extent. FP Pro's additional drawings (an `.ADD` file beside the drawing) are left out,
+  profiles already in the series kept unless `replace` is given, and the series' empty defaults
+  filled, so a window calculates straight away. One catalog undo takes it back.
+
 ## [0.4.0] - 2026-11-27
 
 The offer to the customer: the job's positions and totals as a PDF in your colours, with your

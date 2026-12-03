@@ -372,7 +372,7 @@ fn read_series(
             }
             Err(Budget::Total(err)) => return Err(err),
         };
-        match profile(&e.code, &bytes) {
+        match profile(&e.code, &bytes, false) {
             Ok((p, calc, note)) => {
                 if let Some(n) = note {
                     report.skip(format!("{}: {n}", e.path));
@@ -415,15 +415,58 @@ fn pick_dir<'a>(series: &str, dirs: impl Iterator<Item = &'a String>) -> Option<
     dirs.first().map(|d| d.to_string())
 }
 
+/// How [`profile_from_dxf`] reads a drawing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DxfOptions {
+    /// The profile's role; `None`: the one its description names, else [`Role::Other`].
+    pub role: Option<Role>,
+    /// The section is drawn with its face (the width seen from outside) along x. A drawing with
+    /// calculation lines says which way it is drawn itself.
+    pub turned: bool,
+}
+
+/// A profile read from a DXF drawing of its section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DxfProfile {
+    pub profile: Profile,
+    /// The drawing marks its calculation lines, as profile archives' drawings do: the face is
+    /// where they put it. Without them it is the drawing's extent across the face.
+    pub calc_lines: bool,
+    /// What was left out of it.
+    pub note: Option<String>,
+}
+
+/// Profile `code` from a DXF drawing of its section alone: a supplier's CAD file, or a drawing
+/// taken out of a profile archive. Its face and depth are the drawing's extent (the face from
+/// the calculation lines when the drawing marks them), its section the drawing's outline, its
+/// description, bar length and weight from the drawing's attributes when it has them. Everything
+/// a node file or a series' tables would give (glass bites, overlaps, prices) is left at zero,
+/// to be filled in like any other profile.
+pub fn profile_from_dxf(code: &str, bytes: &[u8], options: DxfOptions) -> Result<DxfProfile, FormatError> {
+    let code = code.trim();
+    if code.is_empty() {
+        return Err(FormatError::Drawing("the profile needs a code".into()));
+    }
+    let (mut profile, calc, note) = profile(code, bytes, options.turned).map_err(FormatError::Drawing)?;
+    if let Some(role) = options.role {
+        profile.role = role;
+    }
+    if let Some(c) = &calc {
+        calc_lines::face_from(&mut profile, c);
+    }
+    Ok(DxfProfile { profile, calc_lines: calc.is_some(), note })
+}
+
 /// A profile from its section drawing: the profile with its face from the drawing's extent, its
-/// calculation lines, and a remark when part of it was left out.
-fn profile(code: &str, bytes: &[u8]) -> Result<(Profile, Option<Calc>, Option<String>), String> {
+/// calculation lines, and a remark when part of it was left out. A drawing without calculation
+/// lines is read with its face along x when `turn`.
+fn profile(code: &str, bytes: &[u8], turn: bool) -> Result<(Profile, Option<Calc>, Option<String>), String> {
     let d = dxf::parse(bytes).map_err(|e| e.to_string())?;
     let Some(bbox) = d.bbox() else { return Err("the drawing has no lines or arcs".into()) };
     let calc = calc_lines::calc_of(&d, bbox);
     // A turned drawing has its face along x: swap the axes, then read it like any other, each axis
     // from the side the drawing's local frame starts it at.
-    let turned = calc.is_some_and(|c| c.turned);
+    let turned = calc.map_or(turn, |c| c.turned);
     let [x0, y0, x1, y1] = if turned { [bbox[1], bbox[0], bbox[3], bbox[2]] } else { bbox };
     let (face_from_max, depth_from_max) = calc.map_or((false, false), |c| (c.face_from_max, c.depth_from_max));
     let face = round2(y1 - y0);

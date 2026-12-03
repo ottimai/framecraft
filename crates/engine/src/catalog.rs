@@ -221,6 +221,7 @@ pub static MENU: &[MenuItem] = &[
     // FrameCraft's own (in `OWN`): catalogs are files it imports, switches between and writes.
     m!("Database/Catalogs", "Catalog details", "catalog.info"),
     m!("Database/Catalogs", "Import catalog…", "catalog.import"),
+    m!("Database/Catalogs", "Import profiles from DXF…", "catalog.importDxf"),
     m!("Database/Catalogs", "Use catalog", "catalog.use"),
     m!("Database/Catalogs", "Export catalog…", "catalog.export"),
     m!("Database/Catalogs", "Duplicate catalog", "catalog.duplicate"),
@@ -249,7 +250,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 37] = [
+const OWN: [&str; 38] = [
     "file.saveAs",
     "app.setLanguage",
     "app.checkForUpdates",
@@ -275,6 +276,7 @@ const OWN: [&str; 37] = [
     "export.png",
     "catalog.info",
     "catalog.import",
+    "catalog.importDxf",
     "catalog.use",
     "catalog.export",
     "database.series",

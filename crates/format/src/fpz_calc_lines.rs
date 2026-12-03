@@ -421,6 +421,21 @@ fn extended(b: &[u8], at: usize) -> Option<f64> {
     (v.is_finite() && v.abs() <= dxf::MAX_COORD).then_some(v)
 }
 
+/// Sets `p`'s face from its calculation lines `c`, by the role it has by now, and a frame's wing:
+/// whether each was set.
+pub(super) fn face_from(p: &mut Profile, c: &Calc) -> (bool, bool) {
+    let face = match p.role {
+        Role::Frame | Role::Threshold | Role::Sash | Role::BottomRail => Some(c.start),
+        Role::Mullion | Role::Transom => c.end.map(|e| round2((c.start - e).abs())),
+        Role::Bead | Role::Other => None,
+    };
+    let face = face.filter(|f| *f >= 1.0 && *f <= c.extent + 0.01).inspect(|f| p.face = f.min(c.extent)).is_some();
+    // A frame's end line is where the window is measured: a Z frame's wing lies outside it.
+    let wing = (matches!(p.role, Role::Frame | Role::Threshold)
+        && c.end.map(round2).filter(|e| WING.contains(e) && *e <= p.face - 1.0).inspect(|w| p.wing = *w).is_some());
+    (face, wing)
+}
+
 /// Sets faces from the calculation lines (by the roles the profiles have by now), then sash and
 /// bottom-rail overlaps, glass places and mullion and transom reaches from the nodes (on the
 /// series' defaults).
@@ -442,22 +457,9 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
         let sk = s.code.to_ascii_uppercase();
         for p in &mut s.profiles {
             let Some(c) = calcs.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };
-            let face = match p.role {
-                Role::Frame | Role::Threshold | Role::Sash | Role::BottomRail => Some(c.start),
-                Role::Mullion | Role::Transom => c.end.map(|e| round2((c.start - e).abs())),
-                Role::Bead | Role::Other => None,
-            };
-            if let Some(f) = face.filter(|f| *f >= 1.0 && *f <= c.extent + 0.01) {
-                p.face = f.min(c.extent);
-                counts.faces += 1;
-            }
-            // A frame's end line is where the window is measured: a Z frame's wing lies outside it.
-            if matches!(p.role, Role::Frame | Role::Threshold)
-                && let Some(wing) = c.end.map(round2).filter(|e| WING.contains(e) && *e <= p.face - 1.0)
-            {
-                p.wing = wing;
-                counts.wings += 1;
-            }
+            let (face, wing) = face_from(p, c);
+            counts.faces += usize::from(face);
+            counts.wings += usize::from(wing);
         }
         let frame = (sk.clone(), s.defaults.frame.to_ascii_uppercase());
         let threshold = (sk.clone(), s.defaults.threshold.to_ascii_uppercase());

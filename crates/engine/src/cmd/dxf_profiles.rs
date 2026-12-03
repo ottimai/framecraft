@@ -1,0 +1,366 @@
+//! Profiles from DXF drawings (`catalog.importDxf`): the section drawings of a profile system as
+//! a folder holds them — a supplier's DXF set, a system's drawing folder copied from another
+//! workstation, a USB stick — or single drawings, read into a series of a catalog.
+//!
+//! Each drawing becomes a profile named after its file. Its face and depth come from the drawing's
+//! extent, or from its calculation lines when it marks them; its role (unless `role` is given),
+//! description, bar length and weight from the drawing's attributes when it has them (see
+//! [`framecraft_format::profile_from_dxf`]). What a profile archive's node files and tables would
+//! add (glass bites, overlaps, prices) is left for the Database window. The series is made when
+//! the catalog has none by that code, and the catalog when no catalog has that id. A new catalog
+//! takes its glass, panels, colours and surface treatments from the catalog the job uses (the
+//! incumbent keeps them in archives every profile system shares). A series' default frame, sash,
+//! mullion, transom, threshold, bottom rail, colour and glass left empty are filled from what it
+//! has, so a window can be drawn and calculated with it straight away.
+//!
+//! The drawings are read only. A folder's drawing with an `.ADD` file of the same name beside it
+//! is an additional drawing of another profile (the profile with a fitting on it), not a profile,
+//! and is left out.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use framecraft_catalog::{Catalog, Material, Role, Series};
+use framecraft_format::{DxfOptions, profile_from_dxf};
+use framecraft_geom::limits;
+use serde_json::{Value, json};
+
+use crate::cmd::CommandSpec;
+use crate::params::{get, opt_bool, opt_string};
+use crate::{EngineError, MAX_CATALOGS, Result, Session, bad, file_access, spec};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![spec!(
+        "catalog.importDxf",
+        "Import profiles from DXF…",
+        "{path (a .dxf drawing or a folder of them, its subfolders' included; or a list of either), catalog? (default: the active job's, or a new one named after the series when that is the bundled demo; an id no catalog has makes a new catalog), series? (default: the folder's name; made when the catalog has no series by that code), series_name?, role? (frame | sash | mullion | transom | bead | threshold | bottom_rail | other), turned? (a drawing without calculation lines has its face along x), replace? (a profile the series has already is replaced; default: kept)}",
+        false,
+        import_dxf
+    )]
+}
+
+/// The most drawings one import reads.
+pub const MAX_DXF_FILES: usize = 5_000;
+/// The largest drawing read, in bytes.
+pub const MAX_DXF_BYTES: u64 = 64 * 1024 * 1024;
+/// How deep below a folder its subfolders are searched.
+const MAX_DEPTH: usize = 6;
+/// The series code when neither the params nor a folder name give one.
+const DEFAULT_SERIES: &str = "DXF";
+
+/// A drawing to read: its file, and why it is left out when it is.
+struct Found {
+    path: PathBuf,
+    skip: Option<String>,
+}
+
+fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "catalog.importDxf";
+    let roots = paths(cmd, p)?;
+    let role = match opt_string(cmd, p, "role")? {
+        Some(r) if !r.trim().is_empty() => Some(
+            serde_json::from_value::<Role>(Value::String(r.trim().to_ascii_lowercase()))
+                .map_err(|_| bad(cmd, "`role` must be one of frame, sash, mullion, transom, bead, threshold, bottom_rail, other"))?,
+        ),
+        _ => None,
+    };
+    let options = DxfOptions { role, turned: opt_bool(cmd, p, "turned")?.unwrap_or(false) };
+    let replace = opt_bool(cmd, p, "replace")?.unwrap_or(false);
+
+    let mut found = Vec::new();
+    for root in &roots {
+        if file_access::is_dir(root) {
+            walk(root, 0, &mut found)?;
+        } else if file_access::exists(root) {
+            found.push(Found { path: root.clone(), skip: None });
+        } else {
+            return Err(bad(cmd, format!("{}: no such file or folder", root.display())));
+        }
+        if found.len() > MAX_DXF_FILES {
+            return Err(bad(cmd, format!("more than {MAX_DXF_FILES} drawings: import fewer at a time")));
+        }
+    }
+    if found.is_empty() {
+        return Err(bad(cmd, "no .dxf drawings there"));
+    }
+
+    // The series: as given, else the (first) folder's name.
+    let series_code = match opt_string(cmd, p, "series")?.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()) {
+        Some(c) => c,
+        None => roots
+            .first()
+            .and_then(|r| if file_access::is_dir(r) { Some(r.as_path()) } else { r.parent() })
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| DEFAULT_SERIES.to_string()),
+    };
+    let series_code: String = series_code.chars().take(200).collect();
+    let series_name = opt_string(cmd, p, "series_name")?.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+
+    // The catalog: as given (a new one when no catalog has that id), else the active job's; the
+    // bundled demo is never changed, so its job's import makes a catalog named after the series.
+    let given = opt_string(cmd, p, "catalog")?.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+    let given = given.or_else(|| {
+        let active = s.doc().ok()?.catalog.clone();
+        Arc::ptr_eq(&active, &crate::demo_catalog()).then(|| crate::library::id_from_name(&series_code))
+    });
+    let (mut catalog, new_catalog) = match given {
+        Some(id) => match s.catalog(&id) {
+            Ok(c) => (editable(cmd, &c)?, false),
+            Err(_) => {
+                if s.library.is_some() && !crate::library::valid_id(&id) {
+                    return Err(bad(cmd, format!("catalog id `{id}`: use letters, digits, `-`, `_` and `.`, so it can be kept in the library")));
+                }
+                if s.catalogs.len() >= MAX_CATALOGS {
+                    return Err(EngineError::Other(format!("at most {MAX_CATALOGS} catalogs can be loaded at once")));
+                }
+                // Glass and colours are shared by every profile system, as the incumbent keeps
+                // them: a new catalog takes those of the catalog the job uses.
+                let base = s.doc().map(|d| d.catalog.clone()).unwrap_or_else(|_| crate::demo_catalog());
+                let c = Catalog {
+                    id: id.clone(),
+                    name: id,
+                    currency: base.currency.clone(),
+                    glass: base.glass.clone(),
+                    panels: base.panels.clone(),
+                    colours: base.colours.clone(),
+                    treatments: base.treatments.clone(),
+                    ..Catalog::default()
+                };
+                (c, true)
+            }
+        },
+        None => {
+            let c = s.doc().map(|d| d.catalog.clone()).map_err(|_| bad(cmd, "no job is open: give `catalog` (a new id makes a new catalog)"))?;
+            let c = s.catalog(&c.id).unwrap_or(c);
+            (editable(cmd, &c)?, false)
+        }
+    };
+    let new_series = !catalog.series.iter().any(|sr| sr.code == series_code);
+    if new_series {
+        catalog.series.push(Series {
+            code: series_code.clone(),
+            name: series_name.clone().unwrap_or_else(|| series_code.clone()),
+            material: Material::default(),
+            price_kg: 0.0,
+            uf: 0.0,
+            defaults: Default::default(),
+            profiles: Vec::new(),
+            beads: Vec::new(),
+            meetings: Vec::new(),
+            kits: Vec::new(),
+            optional_kits: Vec::new(),
+            sash_min: [0.0, 0.0],
+            sash_max: [limits::MAX_LENGTH_MM, limits::MAX_LENGTH_MM],
+        });
+    }
+    let catalog_colours: Vec<String> = catalog.colours.iter().map(|c| c.code.clone()).collect();
+    let catalog_glass: Vec<String> = catalog.glass.iter().map(|g| g.code.clone()).collect();
+    let series = catalog.series.iter_mut().find(|sr| sr.code == series_code).ok_or_else(|| EngineError::Other("the series went away".into()))?;
+    if let Some(name) = series_name {
+        series.name = name;
+    }
+
+    let (mut imported, mut replaced, mut kept, mut skipped, mut notes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut seen = BTreeSet::new();
+    for f in found {
+        let file = f.path.display().to_string();
+        if let Some(why) = f.skip {
+            skipped.push(json!({"file": file, "why": why}));
+            continue;
+        }
+        let code = f.path.file_stem().map(|n| n.to_string_lossy().trim().to_string()).unwrap_or_default();
+        if code.is_empty() {
+            skipped.push(json!({"file": file, "why": "the file has no name to take the profile's code from"}));
+            continue;
+        }
+        if !seen.insert(code.to_ascii_uppercase()) {
+            skipped.push(json!({"file": file, "why": format!("another drawing of this import is profile `{code}` already")}));
+            continue;
+        }
+        let bytes = match file_access::read_capped(&f.path, MAX_DXF_BYTES) {
+            Ok(b) => b,
+            Err(e) => {
+                skipped.push(json!({"file": file, "why": e.to_string()}));
+                continue;
+            }
+        };
+        let read = match profile_from_dxf(&code, &bytes, options) {
+            Ok(r) => r,
+            Err(e) => {
+                skipped.push(json!({"file": file, "why": e.to_string()}));
+                continue;
+            }
+        };
+        let pr = read.profile;
+        if let Some(n) = read.note {
+            notes.push(format!("{}: {n}", pr.code));
+        }
+        let row = json!({
+            "code": pr.code,
+            "description": pr.description,
+            "role": pr.role,
+            "face": pr.face,
+            "wing": pr.wing,
+            "depth": pr.depth,
+            "kg_m": pr.kg_m,
+            "bar_length": pr.bar_length,
+            "calc_lines": read.calc_lines,
+        });
+        match series.profiles.iter_mut().find(|q| q.code.eq_ignore_ascii_case(&pr.code)) {
+            Some(q) if replace => {
+                *q = pr;
+                replaced.push(row);
+            }
+            Some(q) => kept.push(q.code.clone()),
+            None => {
+                if series.profiles.len() >= limits::MAX_CATALOG_ITEMS {
+                    skipped.push(json!({"file": file, "why": "the series is full"}));
+                    continue;
+                }
+                series.profiles.push(pr);
+                imported.push(row);
+            }
+        }
+    }
+
+    // Defaults left empty: the first profile of each role.
+    let first = |role: Role| series.profiles.iter().find(|q| q.role == role).map(|q| q.code.clone()).unwrap_or_default();
+    let d = &series.defaults;
+    let fill = [
+        d.frame.is_empty().then(|| first(Role::Frame)),
+        d.sash.is_empty().then(|| first(Role::Sash)),
+        d.mullion.is_empty().then(|| first(Role::Mullion)),
+        d.transom.is_empty().then(|| first(Role::Transom)),
+        d.threshold.is_empty().then(|| first(Role::Threshold)),
+        d.bottom_rail.is_empty().then(|| first(Role::BottomRail)),
+    ];
+    let d = &mut series.defaults;
+    for (slot, v) in [&mut d.frame, &mut d.sash, &mut d.mullion, &mut d.transom, &mut d.threshold, &mut d.bottom_rail].into_iter().zip(fill) {
+        if let Some(v) = v {
+            *slot = v;
+        }
+    }
+    if d.colour.is_empty()
+        && let Some(c) = catalog_colours.first()
+    {
+        d.colour = c.clone();
+    }
+    if d.glass.is_empty()
+        && let Some(g) = catalog_glass.first()
+    {
+        d.glass = g.clone();
+    }
+    let defaults = serde_json::to_value(&series.defaults).map_err(|e| EngineError::Other(e.to_string()))?;
+    let profiles = series.profiles.len();
+
+    if imported.is_empty() && replaced.is_empty() {
+        let why = skipped.first().and_then(|v| v.get("why")).and_then(Value::as_str).map(str::to_string);
+        return Err(bad(
+            cmd,
+            match (kept.len(), why) {
+                (n, _) if n > 0 => format!("the series has every profile already ({n}); give `replace` to read them again"),
+                (_, Some(why)) => format!("no drawing could be read: {why}"),
+                _ => "no drawing could be read".to_string(),
+            },
+        ));
+    }
+    catalog.validate().map_err(|e| bad(cmd, e.to_string()))?;
+    let id = catalog.id.clone();
+    let catalog = Arc::new(catalog);
+    match s.catalogs.iter().position(|c| c.id == id) {
+        Some(i) => {
+            if let Some(slot) = s.catalogs.get_mut(i) {
+                *slot = catalog.clone();
+            }
+        }
+        None => s.catalogs.push(catalog.clone()),
+    }
+    // A new catalog is kept in the library, where its edits then go; an edit of one already there
+    // is written back with the others.
+    let saved = match s.library.as_mut() {
+        Some(lib) if new_catalog => {
+            lib.save(&catalog, None)?;
+            true
+        }
+        Some(lib) => lib.entry(&id).is_some(),
+        None => false,
+    };
+    Ok(json!({
+        "catalog": id,
+        "new_catalog": new_catalog,
+        "saved": saved,
+        "series": series_code,
+        "new_series": new_series,
+        "profiles": profiles,
+        "imported": imported,
+        "replaced": replaced,
+        "kept": kept,
+        "skipped": skipped,
+        "notes": notes,
+        "defaults": defaults,
+    }))
+}
+
+/// A copy of `c` to edit; the bundled demo is never edited.
+fn editable(cmd: &str, c: &Arc<Catalog>) -> Result<Catalog> {
+    if Arc::ptr_eq(c, &crate::demo_catalog()) {
+        return Err(bad(cmd, format!("catalog `{}` is the bundled demo and cannot be changed: give `catalog` (a new id makes a new catalog)", c.id)));
+    }
+    Ok((**c).clone())
+}
+
+/// `path` as one path or a list of them.
+fn paths(cmd: &str, p: &Value) -> Result<Vec<PathBuf>> {
+    let list: Vec<String> = match get(p, "path") {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(str::to_string).ok_or_else(|| bad(cmd, "`path` must be a path or a list of paths")))
+            .collect::<Result<_>>()?,
+        Some(_) => return Err(bad(cmd, "`path` must be a path or a list of paths")),
+        None => return Err(bad(cmd, "`path` is required")),
+    };
+    let list: Vec<PathBuf> = list.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).collect();
+    if list.is_empty() {
+        return Err(bad(cmd, "`path` is empty"));
+    }
+    if list.len() > MAX_DXF_FILES {
+        return Err(bad(cmd, format!("more than {MAX_DXF_FILES} paths")));
+    }
+    Ok(list)
+}
+
+/// The `.dxf` drawings of folder `dir` and its subfolders, by name; links are not followed.
+fn walk(dir: &Path, depth: usize, out: &mut Vec<Found>) -> Result<()> {
+    let mut entries = file_access::read_dir(dir)?;
+    entries.sort();
+    // The names (uppercase) of the additional-drawing records beside the drawings.
+    let adds: BTreeSet<String> = entries
+        .iter()
+        .filter(|e| e.extension().is_some_and(|x| x.eq_ignore_ascii_case("add")))
+        .filter_map(|e| e.file_stem().map(|n| n.to_string_lossy().to_ascii_uppercase()))
+        .collect();
+    let mut subdirs = Vec::new();
+    for e in entries {
+        let Ok(meta) = file_access::link_metadata(&e) else { continue };
+        if meta.is_dir() {
+            subdirs.push(e);
+        } else if meta.is_file() && e.extension().is_some_and(|x| x.eq_ignore_ascii_case("dxf")) {
+            let stem = e.file_stem().map(|n| n.to_string_lossy().to_ascii_uppercase()).unwrap_or_default();
+            let skip = adds.contains(&stem).then(|| "an additional drawing of another profile (it has an .ADD file), not a profile".to_string());
+            out.push(Found { path: e, skip });
+        }
+        if out.len() > MAX_DXF_FILES {
+            return Ok(());
+        }
+    }
+    if depth < MAX_DEPTH {
+        for d in subdirs {
+            walk(&d, depth + 1, out)?;
+        }
+    }
+    Ok(())
+}
