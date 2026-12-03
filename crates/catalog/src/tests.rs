@@ -610,3 +610,35 @@ fn the_bead_follows_the_holders_rebate_and_the_holder_its_bead() {
     let unknown = text.replacen("rebate = 20.0", "rebate = 20.0\nseat = 1.0", 1);
     assert!(Catalog::from_toml(&unknown).is_err(), "unknown keys are refused");
 }
+
+#[test]
+fn a_bead_seats_a_glass_by_its_code_else_by_its_thickness() {
+    use crate::{BeadPlace, GlassSeat};
+    let mut s = demo70().unwrap();
+    let series = &mut s.series[0];
+    let bead = series.profiles.iter_mut().find(|p| p.code == "D70-B24").unwrap();
+    let seat = |glass: &str, thickness: f64, seat: f64| GlassSeat { glass: glass.into(), thickness, seat };
+    bead.glass_seats =
+        vec![seat("24MM", 24.0, -11.0), seat("6_12_6", 24.0, -14.0), seat("4_16_4", 24.0, -13.0), seat("28MM", 28.0, -12.0), seat("X", 0.0, -9.0)];
+    let bead = bead.clone();
+    assert_eq!(bead.seat_for("24mm", 30.0), Some(-11.0), "its own code first, whatever its thickness");
+    assert_eq!(bead.seat_for("x", 24.0), Some(-9.0));
+    assert_eq!(bead.seat_for("G24", 24.0), Some(-14.0), "coded by its panes before by its thickness, then the first");
+    assert_eq!(bead.seat_for("G24", 24.76), Some(-14.0), "within a millimetre");
+    assert_eq!(bead.seat_for("G27", 27.4), Some(-12.0), "the nearest");
+    assert_eq!(bead.seat_for("G40", 40.0), None);
+    // A holder with the bead 17 in front of its start line: the glass 3 short of it; without a
+    // place for the bead, or a place out of range, its own bite.
+    let mut holder = series.profiles.iter().find(|p| p.code == "D70-100").unwrap().clone();
+    holder.glass_bite = -7.0;
+    let glass = s.glass[0].clone();
+    assert_eq!(holder.bite_with(Some(&bead), &glass), -7.0);
+    holder.bead_places = vec![BeadPlace { bead: "d70-b24".into(), at: 17.0 }];
+    let g24 = crate::Glass { thickness: 24.0, code: "G".into(), ..glass.clone() };
+    assert_eq!(holder.bite_with(Some(&bead), &g24), -3.0);
+    assert_eq!(holder.bite_with(None, &g24), -7.0);
+    holder.bead_places[0].at = 60.0;
+    assert_eq!(holder.bite_with(Some(&bead), &g24), -7.0);
+    s.series[0].profiles.iter_mut().find(|p| p.code == "D70-100").unwrap().bead_places = vec![BeadPlace { bead: "".into(), at: 1.0 }];
+    assert!(s.validate().is_err(), "a bead place names its bead");
+}

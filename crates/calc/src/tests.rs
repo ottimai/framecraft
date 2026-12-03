@@ -209,6 +209,48 @@ fn each_light_takes_the_bead_for_its_holders_rebate() {
 }
 
 #[test]
+fn the_glass_sits_where_its_bead_seats_that_glass() {
+    use framecraft_catalog::{BeadPlace, BeadRule, GlassSeat};
+    let job = two_light_job(1);
+    let mut cat = cat();
+    let thickness = cat.glass.first().unwrap().thickness;
+    let s = &mut cat.series[0];
+    let rule = |profile: &str, rebate: f64| BeadRule { min: thickness - 2.0, max: thickness + 2.0, profile: profile.into(), rebate };
+    s.beads = vec![rule("D70-B24", 30.0), rule("D70-B28", 40.0)];
+    let at = |bead: &str, at: f64| vec![BeadPlace { bead: bead.into(), at }];
+    let seats = |seat: f64| {
+        vec![GlassSeat { glass: "OTHER".into(), thickness: thickness + 8.0, seat: -1.0 }, GlassSeat { glass: "G".into(), thickness, seat }]
+    };
+    for p in s.profiles.iter_mut() {
+        match p.code.as_str() {
+            // The frame's bead starts 17 in front of its start line and seats this glass 12
+            // further back: the glass stops 5 short. The mullion's nodes say nothing: its bite.
+            "D70-100" => (p.rebate, p.glass_bite, p.bead_places) = (30.0, -7.0, at("D70-B24", 17.0)),
+            "D70-300" => (p.rebate, p.glass_bite) = (30.0, -7.0),
+            // The sash: 12 − 10, 2 short.
+            "D70-200" => (p.rebate, p.glass_bite, p.bead_places) = (40.0, -5.0, at("D70-B28", 12.0)),
+            "D70-B24" => p.glass_seats = seats(-12.0),
+            "D70-B28" => p.glass_seats = seats(-10.0),
+            _ => {}
+        }
+    }
+    cat.validate().unwrap();
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    // The fixed light (50..560 × 50..1350): 5 in from the frame, 7 from the mullion.
+    assert_rect(b.lights[0].pane, 55.0, 55.0, 553.0, 1345.0);
+    // The sash's glass space 692..1098 × 102..1298: 2 in all round.
+    assert_rect(b.lights[1].pane, 694.0, 104.0, 1096.0, 1296.0);
+    // A glass no seat is near takes the bites again.
+    for p in cat.series[0].profiles.iter_mut().filter(|p| p.code.starts_with("D70-B")) {
+        p.glass_seats.retain(|g| g.glass == "OTHER");
+    }
+    let b = bom(job.positions.front().unwrap(), &cat).unwrap();
+    assert_rect(b.lights[0].pane, 57.0, 57.0, 553.0, 1343.0);
+    assert_rect(b.lights[1].pane, 697.0, 107.0, 1093.0, 1293.0);
+}
+
+#[test]
 fn hand_checked_cutting_list_glass_and_hardware() {
     let job = two_light_job(1);
     let b = bom(job.positions.front().unwrap(), &cat()).unwrap();

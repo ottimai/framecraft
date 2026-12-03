@@ -126,7 +126,10 @@ does the same for every label the window builds from the engine's tables.
   a sash without a usable node as drawn,
   each profile's glass bite from the nodes of its beads and their glass, or of the profile and
   the glass it holds where no bead holds it (a slide-in sash): where the glass's edge is from the
-  line the face ends at, negative where it stops short of it, each mullion's and transom's engagement from
+  line the face ends at, negative where it stops short of it, each bead's seat for each glass its
+  nodes name and each holder's place for each of its beads (`catalog::Profile::glass_seats`,
+  `bead_places`: `calc` places a light's glass by its bead's seat for that glass, by code or
+  thickness, the glass bite serving without them), each mullion's and transom's engagement from
   the frame–mullion nodes, and each sash's meeting rules (`catalog::MeetingRule`: how two leaves
   of it meet with no mullion, rebated or with a cover, and the gap between their meeting edges)
   from the sash–sash nodes, one sash drawn mirrored (byte 147 or 173) and their places along

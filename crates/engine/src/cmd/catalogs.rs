@@ -220,6 +220,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         "overlaps_on_default_frame": report.calc.overlaps_default,
         "glass_nodes": report.calc.glass_nodes,
         "glass_bites_from_nodes": report.calc.glass_bites,
+        "glass_seats_from_nodes": report.calc.glass_seats,
         "frame_divider_nodes": report.calc.divider_nodes,
         "engagements_from_nodes": report.calc.engagements,
         "engagements_on_default_frame": report.calc.engagements_default,

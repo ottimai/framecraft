@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ax: DXF blocks, splines, ellipses and units) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ay: the glass's seat in its bead, glass by glass) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -85,6 +85,18 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.ay: the glass's seat in its bead, glass by glass. FP Pro's node files seat
+  each glass in a bead separately, and the seat changes with the glass (Alumil's S60431: a 6_12_6
+  unit 14.8 mm in front of its start line, 6_20_6 13.2, 48 mm 12), while FrameCraft kept one
+  place per profile, so Alumil's sashes were about 3 mm a side off. Each bead now keeps its seat
+  for every glass and each holder where its beads start on it, and a light's glass sits where
+  its bead seats it: by the glass's code (an imported catalog's glass table uses the nodes'
+  codes), else its thickness, a pane-coded glass first. Over the 20 public archives 2,062 beads
+  seat 26,433 glasses. Against FP Pro's glass sizes in 169 styles with each piece defined as
+  drawn: 92 exact (76), 5 within 1 mm (8), 70 off (83); with the defaults 46 exact (44). Four
+  styles went from right or nearly to off (Alumil's S77 fixed window, Gastaldello's EL50N and
+  EL76E two-sash, Rabel's 720-F), their nodes giving another place than FP Pro cuts. Import
+  version 31.
 - **2026-12-03** · M1.ax: DXF drawings from other CAD programs. The DXF reader now draws blocks
   where they are inserted (scaled, turned, mirrored, repeated, nested), splines (rational ones
   included) and ellipses, and reads the header's units: a profile drawing in centimetres, metres

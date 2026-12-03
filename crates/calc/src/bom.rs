@@ -4,7 +4,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
-    Applies, Catalog, Chosen, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, MeetingRule, Pick, Profile, Role, Series, Unit,
+    Applies, Catalog, Chosen, Glass, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, MeetingRule, Pick, Profile, Role, Series,
+    Unit,
 };
 use framecraft_doc::{CellPath, Edge, Hand, Layout, Light, Opening, Position, Region, SideProfiles};
 use framecraft_geom::{Joint, MeetingKind, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
@@ -850,7 +851,7 @@ fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<
     }
 }
 
-/// The sash of an opening light `rect` (`path`) glazed with glass `thickness` mm thick: its
+/// The sash of an opening light `rect` (`path`) glazed with `glass`: its
 /// members, and the sash's outer rect, the visible glass inside it, the pane and the glazing bead
 /// (none when the series has none for it). A door leaf has its own profile and a bottom rail; a
 /// window sash is the series' sash all round; a side with a profile chosen for it takes that one,
@@ -862,7 +863,7 @@ fn sash_ring<'a>(
     rect: Rect,
     path: &CellPath,
     light: &Light,
-    thickness: f64,
+    glass: &Glass,
     series: &'a Series,
     meet: Option<&Meet<'_>>,
     warnings: &mut Vec<String>,
@@ -885,7 +886,9 @@ fn sash_ring<'a>(
     if !has_room(inner) {
         return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
     }
-    let pane = grow(inner, per_side(&sides, |p| p.glass_bite));
+    // The bead first: where the glass sits is where its bead holds it.
+    let bead = series.bead_for(glass.thickness, leaf.rebate).ok();
+    let pane = grow(inner, per_side(&sides, |p| p.bite_with(bead, glass)));
     if !has_room(pane) {
         return Err(CalcError::Invalid(format!("{} is too small for its glass, set back from the sash", light_name(path))));
     }
@@ -893,7 +896,7 @@ fn sash_ring<'a>(
     if !opening.is_door() {
         sash_size_warnings(&light_name(path), so, series, warnings);
     }
-    Ok((so, inner, pane, series.bead_for(thickness, leaf.rebate).ok()))
+    Ok((so, inner, pane, bead))
 }
 
 /// The kit rules an opening sash of this kind takes, beside the ones every sash takes.
@@ -1044,7 +1047,8 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             Edge::Divider(j) => div.get(j).copied().flatten(),
         }
     };
-    let bite_for = |e: Edge, side: Side| holder_for(e, side).map_or(0.0, |p| p.glass_bite);
+    // How far a light's glass, held by `bead`, enters the profile on `side`.
+    let bite_for = |e: Edge, side: Side, bead: Option<&Profile>, glass: &Glass| holder_for(e, side).map_or(0.0, |p| p.bite_with(bead, glass));
     let mut kit_items: Vec<(Applies, Measures)> = Vec::new();
     for (i, d) in layout.dividers.iter().enumerate() {
         let Some(p) = div.get(i).copied().flatten() else { continue };
@@ -1096,7 +1100,7 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         // light's top.
         let (sash_rect, visible, pane, bead) = if opening.has_sash() {
             let meet = meet_for(&layout, r, series, &mut warnings)?;
-            let (so, inner, pane, bead) = sash_ring(&mut members, rect, &r.path, &r.light, glass.thickness, series, meet.as_ref(), &mut warnings)?;
+            let (so, inner, pane, bead) = sash_ring(&mut members, rect, &r.path, &r.light, &glass, series, meet.as_ref(), &mut warnings)?;
             if let Some(cover) = meet.as_ref().and_then(|m| m.cover.as_ref()) {
                 cover_member(&mut members, so, cover, opening.is_door(), &r.path)?;
             }
@@ -1105,10 +1109,10 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             let rebate = holder_for(r.edge(Side::Top), Side::Top).map_or(0.0, |p| p.rebate);
             let bead = series.bead_for(glass.thickness, rebate).ok();
             let bite = Sides {
-                top: bite_for(r.edge(Side::Top), Side::Top),
-                right: bite_for(r.edge(Side::Right), Side::Right),
-                bottom: bite_for(r.edge(Side::Bottom), Side::Bottom),
-                left: bite_for(r.edge(Side::Left), Side::Left),
+                top: bite_for(r.edge(Side::Top), Side::Top, bead, &glass),
+                right: bite_for(r.edge(Side::Right), Side::Right, bead, &glass),
+                bottom: bite_for(r.edge(Side::Bottom), Side::Bottom, bead, &glass),
+                left: bite_for(r.edge(Side::Left), Side::Left, bead, &glass),
             };
             let pane = grow(rect, bite);
             if !has_room(pane) {
