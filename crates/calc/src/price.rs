@@ -2,10 +2,14 @@
 //!
 //! The net cost of a position adds up its profiles (the raw metal by weight and length, the
 //! surface treatment by the profile's own price in it where its price list gives one, else by
-//! weight, and the scrap lost cutting them), glass, fittings, gaskets and labour. Profiles are charged one of two ways ([`ProfileBasis`]): by the net cut lengths plus the
-//! job's waste percentage, or by the whole bars the optimisation takes, shared among the positions
-//! cut from them in proportion to their net length. Kept offcuts go back to stock and are not
-//! charged; trims, kerfs and short remnants are, as scrap.
+//! weight, and the scrap lost cutting them), glass, fittings, gaskets and labour. Profiles are
+//! charged one of two ways ([`ProfileBasis`]): by the net cut lengths plus the job's waste
+//! percentage, or by the whole bars the optimisation takes, shared among the positions cut from
+//! them in proportion to their net length. Kept offcuts go back to stock and are not charged;
+//! trims, kerfs and short remnants are, as scrap.
+//!
+//! The selling price follows FP PRO's estimate ([`cascade`]): the job's expenses come after the
+//! total cost, outside the net cost that overheads, profit and commission are charged on.
 
 use std::collections::BTreeMap;
 
@@ -46,14 +50,16 @@ pub struct Costs {
     /// Accessories counted in metres.
     pub gaskets: f64,
     pub labour: f64,
-    /// The catalog's miscellaneous expenses the job is charged (transport, scaffolding).
+    /// The catalog's miscellaneous expenses the job is charged (transport, scaffolding). Not part
+    /// of the net cost: like FP PRO's misc. expenses they are added after the total cost, so no
+    /// overheads, profit or commission are charged on them.
     pub expenses: f64,
 }
 
 impl Costs {
-    /// The net ("pure") cost: everything added up.
+    /// The net ("pure") cost: the materials and the labour added up, without the expenses.
     pub fn pure(&self) -> f64 {
-        self.profiles_raw + self.profiles_treated + self.lost_scrap + self.glass + self.fittings + self.gaskets + self.labour + self.expenses
+        self.profiles_raw + self.profiles_treated + self.lost_scrap + self.glass + self.fittings + self.gaskets + self.labour
     }
 
     pub(crate) fn add(&mut self, o: &Costs) {
@@ -79,8 +85,10 @@ pub struct Cascade {
     pub profit: f64,
     pub commission: f64,
     pub total_cost: f64,
-    /// Packaging, travel and other expenses.
+    /// Packaging, travel and other expenses, a percentage of the total cost.
     pub misc: f64,
+    /// The catalog's expenses the job is charged, as they are ([`Costs::expenses`]).
+    pub expenses: f64,
     pub taxable: f64,
     pub discount: f64,
     pub net: f64,
@@ -96,6 +104,7 @@ impl Cascade {
         let industrial = money(self.industrial);
         let with_profit = money(self.industrial + self.profit);
         let total_cost = money(self.total_cost);
+        let with_misc = money(self.total_cost + self.misc);
         let taxable = money(self.taxable);
         let net = money(self.net);
         let total = money(self.total);
@@ -106,7 +115,8 @@ impl Cascade {
             profit: money(with_profit - industrial),
             commission: money(total_cost - with_profit),
             total_cost,
-            misc: money(taxable - total_cost),
+            misc: money(with_misc - total_cost),
+            expenses: money(taxable - with_misc),
             taxable,
             discount: money(taxable - net),
             net,
@@ -121,24 +131,25 @@ fn pct(v: f64, max: f64) -> f64 {
     if v.is_finite() { v.clamp(0.0, max) / 100.0 } else { 0.0 }
 }
 
-/// Prices a net cost of `pure` with the job's percentages: overheads on the net cost, profit on the
-/// industrial cost, a commission taken from the selling price (the total cost is the industrial
-/// cost with profit divided by 1 − commission), expenses on the total cost, the discount on the
-/// taxable amount, and tax on what is left.
-pub fn cascade(pure: f64, pricing: &Pricing) -> Cascade {
-    let pure = if pure.is_finite() { pure } else { 0.0 };
+/// Prices a net cost of `pure` and `expenses` with the job's percentages, as FP PRO's estimate
+/// does: overheads on the net cost; profit and commission both on the industrial cost, the three
+/// added up to the total cost; the expense percentage on the total cost and the expenses as they
+/// are, added up to the taxable amount; the discount on the taxable amount, and tax on what is
+/// left.
+pub fn cascade(pure: f64, expenses: f64, pricing: &Pricing) -> Cascade {
+    let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
+    let (pure, expenses) = (finite(pure), finite(expenses));
     let general = pure * pct(pricing.general_pct, 1000.0);
     let industrial = pure + general;
     let profit = industrial * pct(pricing.profit_pct, 1000.0);
-    let with_profit = industrial + profit;
-    let total_cost = with_profit / (1.0 - pct(pricing.commission_pct, MAX_COMMISSION_PCT));
-    let commission = total_cost - with_profit;
+    let commission = industrial * pct(pricing.commission_pct, MAX_COMMISSION_PCT);
+    let total_cost = industrial + profit + commission;
     let misc = total_cost * pct(pricing.misc_pct, 1000.0);
-    let taxable = total_cost + misc;
+    let taxable = total_cost + misc + expenses;
     let discount = taxable * pct(pricing.discount_pct, 100.0);
     let net = taxable - discount;
     let vat = net * pct(pricing.vat_pct, 1000.0);
-    Cascade { pure, general, industrial, profit, commission, total_cost, misc, taxable, discount, net, vat, total: net + vat }
+    Cascade { pure, general, industrial, profit, commission, total_cost, misc, expenses, taxable, discount, net, vat, total: net + vat }
 }
 
 /// One profile of a position, priced.
@@ -408,7 +419,7 @@ fn price_position(
     };
     costs.labour = labour.total();
     costs.expenses = expenses;
-    let cascade = cascade(costs.pure(), pricing);
+    let cascade = cascade(costs.pure(), costs.expenses, pricing);
     let unit_price = if qty > 0.0 { cascade.total / qty } else { 0.0 };
     Ok(PositionCalc { id: position.id, code: position.code.clone(), qty: position.qty, bom, profile_costs, labour, costs, cascade, unit_price })
 }
@@ -466,6 +477,6 @@ pub fn calc_job(job: &Job, catalog: &Catalog) -> Result<JobCalc, CalcError> {
         costs.add(&pc.costs);
         positions.push(pc);
     }
-    let cascade = cascade(costs.pure(), &job.pricing);
+    let cascade = cascade(costs.pure(), costs.expenses, &job.pricing);
     Ok(JobCalc { positions, bars, costs, cascade, weight, warnings })
 }

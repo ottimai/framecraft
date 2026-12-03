@@ -310,7 +310,6 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         ("Fittings", c.fittings),
         ("Gaskets", c.gaskets),
         ("Labour", c.labour),
-        ("Expenses", c.expenses),
     ] {
         t.row(vec![tr(k).into(), money(v)]);
     }
@@ -330,11 +329,16 @@ pub(crate) fn materials(p: &mut Pages, job: &Job, catalog: &Catalog, calc: &JobC
         ("Commission", rate(r.commission_pct), s.commission),
         ("Total cost", String::new(), s.total_cost),
         ("Expenses", rate(r.misc_pct), s.misc),
+        ("Fixed expenses", String::new(), s.expenses),
         ("Taxable amount", String::new(), s.taxable),
         ("Discount", rate(r.discount_pct), -s.discount),
         ("Net amount", String::new(), s.net),
         ("Tax", rate(r.vat_pct), s.vat),
     ] {
+        // A job without the catalog's expenses prints no row for them.
+        if k == "Fixed expenses" && v == 0.0 {
+            continue;
+        }
         t.row(vec![tr(k).into(), pc, money(v)]);
     }
     t.total = Some(vec![tr("Total").into(), String::new(), money(s.total)]);

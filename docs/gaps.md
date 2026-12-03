@@ -15,12 +15,12 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
 | 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads with what their glazing takes (glass gaskets round the glass, corner pieces), kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite, each bead's seat for each glass and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the glazing accessories that are optional, on size ranges or with a length offset, the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
-| 2 | Compared side by side for the main window only, though the incumbent now runs in the dev VM and every screen can be; numbers checked against FP PRO's glass sizes in 169 saved supplier styles and against its demo job's estimate lines (profiles, glass, accessories), but no cutting list and no estimate of a supplier series compared with the incumbent's number for number (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
+| 2 | Compared side by side for the main window only, though the incumbent now runs in the dev VM and every screen can be; numbers checked against FP PRO's glass sizes in 169 saved supplier styles, against its demo job's estimate lines (profiles, glass, accessories) and the price cascade against its worked estimates, but no cutting list and no estimate of a supplier series compared with the incumbent's number for number (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 5 | Members are one profile each: no multi-joints, couplings, compound profiles or georgian bars, and no corner rule of a light's own for its beads | Feature | 20–35 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 6 | No style library or job tools: save a style for reuse, templates, the style wizard, store in job, copy between jobs, labels, history | Feature | 10–20 | [feature-names](feature-names.md) |
-| 7 | Estimate depth: revisions, alternatives, pricing a job from a price list; the offer's per-job texts and its alternative layouts | Feature | 9–18 | [target-app-parity](target-app-parity.md#by-feature-area) |
+| 7 | Estimate depth: revisions, alternatives, pricing a job from a price list; the offer's per-job texts and its alternative layouts; overheads and profit per kind of cost, price variations per kind, expenses listed apart from the total | Feature | 11–21 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 8 | Printouts: 6 of about 20; no preview or printer setup, the company header only on the customer offer, and page numbers restart in each printout | Feature | 13–22 | [cli](cli.md#export) |
 | 9 | Calculation depth: fitting parameters, per-area quantities | Feature | 15–30 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 10 | Thermal: Uw only, no thermal printouts | Feature | 4–7 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -34,7 +34,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 18 | Profiles from DXF drawings (`catalog.importDxf`) read the incumbent's drawings and other CAD programs' (lines, arcs, circles, polylines, splines, ellipses, blocks, in the units the header gives), and a catalogue sheet of several sections as one profile each, named by their labels; not `.dwg` files | Supplier data | 0.5–1 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 | 19 | The 3D view draws an item's profiles from their section drawings, its beads, glass and a handle, and exports STL; not gaskets, hinges or other hardware, the incumbent's STEP export, a job or a facade in one scene, or a side-by-side with the incumbent's preview | Feature | 2–5 | [target-app-parity](target-app-parity.md#by-feature-area) |
 
-Total ~271–546 h. To alpha: gaps 1 and 2, ~5–11 h.
+Total ~273–549 h. To alpha: gaps 1 and 2, ~5–11 h.
 
 ## Entries
 
@@ -582,9 +582,34 @@ shares bars between items. Its whole bars are then handed to items, so one item 
 bars than it uses and another fewer. FrameCraft shares each bar's cost by the pieces' net length
 instead. FP PRO's totals are within one bar of the net length's lower bound (3231: 11 bars of
 6500 mm for 62.4 m; 3266: 17 of 6000 mm for 91.7 m), but the database keeps no cutting list, so
-its plans can't be compared bar for bar. The estimate's totals aren't stored either; they are
-worked out when the estimate is printed. FP PRO's job window stops at a database error in the VM
-(`dalGetJobList_first`), so its printed estimate can't be compared yet.
+its plans can't be compared bar for bar.
+
+The estimate's totals aren't stored either (the `Commesse` table is empty), and the job's item
+files aren't in the VM, so FP PRO's job window can't open the demo job's estimate (it first stops
+at a database error, `dalGetJobList_first`: its SQL reads a column this older database lacks).
+A new job can't be made either: FP PRO draws a frame of the DEMO series but asks for each bar's
+section drawing, and the series has none. The price cascade was checked instead against FP PRO's
+own estimates in the manuals' screenshots, and against what its data layer (`fpdal_m.dll`, .NET)
+does with them (M1.bi):
+- 9.5's demo door: net cost 758.63, overheads 15 % → industrial cost 872.42, profit 30 % → total
+  cost 1134.15, misc. expenses 226.83 (the demo job's four lines of 5 % on the total cost) →
+  taxable 1360.98, VAT 20 % → 1633.18. FrameCraft gives the same to the cent.
+- 8.0's: 759.88 → 873.86 → 1136.02 → 1363.22, also to the cent.
+- The data layer's taxable base (`GetImponibile`) adds up the industrial cost, the profit amount
+  and the commission amount, and each misc. expense (`SetPrezzoSpeseVarie`) is a fixed price or a
+  percentage of that total cost, added to the taxable amount or listed apart. FrameCraft took the
+  commission on the selling price, dividing by 1 − commission, and counted the catalog's expenses
+  in the net cost, so overheads, profit and commission were charged on them. Both now follow FP
+  PRO: commission on the industrial cost, like profit, as the manuals put it ("Industrial Cost +
+  Profit percentage + Commission percentage gives the Total Cost"), and the expenses after the
+  total cost, as they are.
+
+Not checked against a number: the commission's base and the discount, which are nil in both
+examples. FP PRO's estimate module (`preventivo.dll`) is VB6 P-code. Not followed yet (gap 7):
+the estimate configuration's switches for overheads and profit per kind of cost
+(`SpeseUtileAccessori`, `…Pannelli`, `…Vetri`, `…Profili`, `…Mano`, all on in the demo), its
+price variations per kind (`VarProf`, `VarAcc`, `VarVetri`, `VarPan`), expenses listed apart
+from the total (`IsAddTot`) and its rounding (`Arrotondamento`).
 
 Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
 Design tab. The Home tab has the same groups and items in the same order. The differences found
@@ -644,7 +669,10 @@ positions and totals in one of six theme colours (or any colour), with a logo, a
 title and photo, a covering letter, a page about the company, a closing text, the terms of sale
 and a back cover, each one optional (`offer.setup`, `print.offer`). Missing: pricing a job's
 positions from a price list instead of the cascade, the offer's texts per job (they are set once
-per user), its other layouts, revisions and alternatives inside one job, and zero-cost items.
+per user), its other layouts, revisions and alternatives inside one job, zero-cost items, and from
+FP PRO's estimate configuration (gap 2): overheads and profit switched off for a kind of cost
+(accessories, panels, glass, profiles, labour), price variations per kind, expenses listed apart
+from the total, and rounding.
 
 ### 8. Printouts
 
