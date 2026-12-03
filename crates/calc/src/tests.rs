@@ -1,4 +1,4 @@
-use framecraft_catalog::{Catalog, Role, demo70};
+use framecraft_catalog::{Catalog, FinishPrice, Role, demo70};
 use framecraft_doc::{CellPath, Dir, Hand, Job, Meeting, NewPosition, Opening, PieceRef, Pricing, ProfileBasis};
 use framecraft_geom::{MeetingKind, Rect, Side, limits};
 
@@ -718,6 +718,66 @@ fn a_colours_surface_treatment_adds_its_price() {
     c.validate().unwrap();
     let calc = calc_job(&two_light_job(1), &c).unwrap();
     assert_close(calc.positions[0].costs.profiles_treated, 17.33964 * (0.95 + 0.40));
+}
+
+/// Demo 70 with frame profile D70-100 listing its own price per metre in `finishes`.
+fn with_finish_prices(finishes: &[(&str, f64)]) -> Catalog {
+    let mut c = cat();
+    let frame = c.series.iter_mut().flat_map(|s| s.profiles.iter_mut()).find(|p| p.code == "D70-100").unwrap();
+    frame.finish_prices = finishes.iter().map(|&(finish, price_m)| FinishPrice { finish: finish.into(), price_m }).collect();
+    c.validate().unwrap();
+    c
+}
+
+#[test]
+fn a_profiles_own_price_in_a_finish_comes_before_the_rate_per_kg() {
+    // D70-100 in the mill finish: 1.42 kg/m at 4.10/kg. White paint is 0.95/kg.
+    let mill = 1.42 * 4.10;
+    let cost = |c: &Catalog, job: &Job| {
+        let calc = calc_job(job, c).unwrap();
+        let p = &calc.positions[0];
+        let frame = p.profile_costs.iter().find(|u| u.profile == "D70-100").unwrap().clone();
+        (frame, p.costs.profiles_treated)
+    };
+    let job = two_light_job(1);
+    let (before, all_before) = cost(&cat(), &job);
+    assert_close(before.treated, before.kg * 0.95);
+    // Listed at 8.00 a metre in white: the paint costs the frame what the list adds over mill,
+    // and every other profile keeps the rate.
+    let (frame, all) = cost(&with_finish_prices(&[("RAL9010", 8.0)]), &job);
+    assert_close(frame.metres, 5.2);
+    assert_close(frame.raw, before.raw);
+    assert_close(frame.treated, 5.2 * (8.0 - mill));
+    assert_close(all, all_before - before.treated + frame.treated);
+    // A colour made with a surface treatment: the profile's price in the treatment, the colour's
+    // own rate on top.
+    let mut c = with_finish_prices(&[("T-PWD", 7.0)]);
+    c.colours.iter_mut().find(|c| c.code == "RAL9010").unwrap().treatment = "T-PWD".into();
+    let (frame, _) = cost(&c, &job);
+    assert_close(frame.treated, 5.2 * (7.0 - mill) + frame.kg * 0.95);
+    // The colour's own price wins over its treatment's.
+    let mut c = with_finish_prices(&[("T-PWD", 7.0), ("RAL9010", 8.0)]);
+    c.colours.iter_mut().find(|c| c.code == "RAL9010").unwrap().treatment = "T-PWD".into();
+    assert_close(cost(&c, &job).0.treated, 5.2 * (8.0 - mill));
+    // A different inside colour adds its own: anthracite has no listed price, so its rate.
+    let mut two_tone = two_light_job(1);
+    let id = two_tone.positions.front().unwrap().id;
+    two_tone
+        .update_position(id, |p| {
+            p.colour_in = "RAL7016".into();
+            Ok(())
+        })
+        .unwrap();
+    let (frame, _) = cost(&with_finish_prices(&[("RAL9010", 8.0)]), &two_tone);
+    assert_close(frame.treated, 5.2 * (8.0 - mill) + frame.kg * 1.20);
+    // A listed price below the mill price adds nothing.
+    assert_close(cost(&with_finish_prices(&[("RAL9010", 5.0)]), &job).0.treated, 0.0);
+    // By whole bars, the bars' metres are priced the same way.
+    let mut bars = two_light_job(1);
+    bars.pricing.profile_basis = ProfileBasis::Bars;
+    let calc = calc_job(&bars, &with_finish_prices(&[("RAL9010", 8.0)])).unwrap();
+    let group = calc.bars.iter().find(|g| g.profile == "D70-100").unwrap();
+    assert_close(group.treated, group.gross / 1000.0 * (8.0 - mill));
 }
 
 #[test]

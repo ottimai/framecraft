@@ -15,10 +15,17 @@
 //! Profiles without a weight can't price a finish per kg, so a finish only they are listed in
 //! stays unpriced. A finish with no profile priced both ways, or whose
 //! median is below the mill price, is left unpriced.
+//!
+//! A rate per kg is only near each profile's own price in a finish (within 1% for two profiles in
+//! three over the archives at hand, but 30% off at the 90th percentile, and nothing on a profile
+//! without a weight), so each profile also keeps its listed prices, under the code of the
+//! colour or surface treatment each prices ([`framecraft_catalog::Profile::finish_prices`]); the
+//! calculation takes them before the rate. A price below the profile's mill price is not kept,
+//! nor one in a finish the catalog has no colour or treatment for.
 
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{Colour, Series, Treatment};
+use framecraft_catalog::{Colour, FinishPrice, MAX_FINISH_PRICES, Series, Treatment};
 use framecraft_geom::limits;
 
 use super::clip;
@@ -91,15 +98,16 @@ impl Finishes {
     }
 
     /// Prices the finishes against the mill-finish prices in `prices` (by series and code) and the
-    /// profiles' weights; returns the treatments and sets or adds the colours, keeping `colours`
-    /// sorted and within the catalog's limit.
+    /// profiles' weights; returns the treatments and each profile's own prices in finishes (by
+    /// series and code, for [`attach`]), and sets or adds the colours, keeping `colours` sorted
+    /// and within the catalog's limit.
     pub(super) fn apply(
         self,
         series: &[Series],
         prices: &BTreeMap<(String, String), Picked<ProfilePrice>>,
         colours: &mut Vec<Colour>,
         counts: &mut TableCounts,
-    ) -> Vec<Treatment> {
+    ) -> (Vec<Treatment>, Listed) {
         // Weights by series and code, and by code alone for tables that list a profile under
         // another series name (the first series by code wins).
         let mut kg: BTreeMap<(&str, &str), f64> = BTreeMap::new();
@@ -177,8 +185,67 @@ impl Finishes {
             }
             upsert(colours, &name, |c| c.price_kg = p);
         }
-        treatments
+        // Each profile's own price in a finish, under the code of the treatment a colour group
+        // became or of the colour a finish is: a group left unpriced made no treatment, so its
+        // prices have nothing to price.
+        let colours: &[Colour] = colours;
+        let code_of = |name: &str| -> Option<String> {
+            let treatment = treatments.iter().any(|t| t.code == name);
+            let colour = !grouped.iter().any(|g| g.as_str() == name) && colours.binary_search_by(|c| c.code.as_str().cmp(name)).is_ok();
+            (treatment || colour).then(|| name.to_string())
+        };
+        let mut listed = Listed::new();
+        let mut list = |name: &str, key: &(String, String), price_m: Option<f64>| {
+            let (Some(finish), Some(price_m)) = (code_of(name), price_m) else { return };
+            let found = listed.entry(key.clone()).or_default();
+            if found.len() < MAX_FINISH_PRICES && !found.iter().any(|f| f.finish == finish) {
+                found.push(FinishPrice { finish, price_m: (price_m * 100.0).round() / 100.0 });
+            }
+        };
+        for (name, rows) in &self.by_finish {
+            for (key, p) in rows {
+                let weight = kg.get(&(key.0.as_str(), key.1.as_str())).or_else(|| kg_by_code.get(key.1.as_str()));
+                let price_m = match p {
+                    ProfilePrice::Metre(m) => Some(*m),
+                    ProfilePrice::Kg(k) => weight.map(|w| k * w),
+                };
+                list(name, key, price_m);
+            }
+        }
+        for (id, rows) in &self.by_group {
+            let Some(name) = self.groups.get(id) else { continue };
+            for (key, p) in rows {
+                list(name, key, Some(*p));
+            }
+        }
+        (treatments, listed)
     }
+}
+
+/// Each profile's own prices in finishes, by series and code.
+pub(super) type Listed = BTreeMap<(String, String), Vec<FinishPrice>>;
+
+/// Gives each profile of `series` its own prices in finishes from `listed`: by its series and
+/// code, else by its code alone (a table that lists the profile under another series' name; the
+/// first such series by name). A price below the profile's mill price is left out. Returns how
+/// many prices were given.
+pub(super) fn attach(series: &mut [Series], listed: &Listed) -> usize {
+    let mut by_code: BTreeMap<&str, &Vec<FinishPrice>> = BTreeMap::new();
+    for ((_, code), found) in listed {
+        by_code.entry(code.as_str()).or_insert(found);
+    }
+    let mut given = 0;
+    for s in series.iter_mut() {
+        for p in &mut s.profiles {
+            let Some(found) = listed.get(&(s.code.clone(), p.code.clone())).or_else(|| by_code.get(p.code.as_str()).copied()) else {
+                continue;
+            };
+            let mill = p.price_m + p.kg_m * s.price_kg;
+            p.finish_prices = found.iter().filter(|f| f.price_m >= mill && f.price_m <= limits::MAX_PRICE).cloned().collect();
+            given += p.finish_prices.len();
+        }
+    }
+    given
 }
 
 /// Sets the colour `code` in `colours` (sorted by code) with `set`, adding it, named after its

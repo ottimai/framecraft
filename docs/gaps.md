@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bg: cuts and estimates checked; fewer bars; gaps 1, 2) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bh: profiles priced at their own price in a finish; gap 1) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -86,10 +86,16 @@ colour group (`.CCP`, with the groups in `.cls`) give each finish a price per kg
 finish, the median over the profiles priced both ways: a colour group becomes a surface treatment
 its colours are made with, and a finish named like a colour prices it. Profiles without a weight
 can't price a finish per kg, so some archives' finishes stay unpriced. A rate per kg only
-approximates the archives' own price of each profile in each finish: over 9,130 such prices in 31
-archives, the mill price plus the weight times the finish's rate is off by 4.8% at the median and
-35% at the 90th percentile (measured in M1.bg). Keeping each profile's listed price in a finish,
-and using it before the rate, is the next step for estimates of real series. An item picks a group's other
+approximates the archives' own price of each profile in each finish, so each profile also keeps
+its listed prices (M1.bh, `catalog::Profile::finish_prices`), under the code of the colour or
+surface treatment each prices, and the estimate takes them before the rate: 100,162 prices from
+46 of the 90 archives at hand. Against them the rate was within 1% for 65% of the 63,673 on profiles with a
+weight, 30% off at the 90th percentile and 88% at the 99th; the other 36,489 are on profiles
+without a weight, whose finish the rate priced at nothing.
+FP PRO's own estimate lines record the same two sources: each line's treatment cost comes from
+the treatments table (`CostoEsternoFromTrattamenti`, per `KG` in its demo job) or from the
+profile's price list in the colour. A DOMAL TOP65 window in a group C colour now costs, in its
+profiles, exactly the sum of their metres at the archive's group C prices. An item picks a group's other
 alternatives itself (`position.pickKit`, the Optional fittings section of Properties: a list for
 a group of one, ticks for a group of any, and a way back to the kit's defaults); a pick the kit
 no longer allows is warned about and the group takes its defaults. The incumbent asks for these

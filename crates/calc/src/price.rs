@@ -1,15 +1,15 @@
 //! What a job costs and sells for.
 //!
 //! The net cost of a position adds up its profiles (the raw metal by weight and length, the
-//! surface treatment by weight, and the scrap lost cutting them), glass, fittings, gaskets and
-//! labour. Profiles are charged one of two ways ([`ProfileBasis`]): by the net cut lengths plus the
+//! surface treatment by the profile's own price in it where its price list gives one, else by
+//! weight, and the scrap lost cutting them), glass, fittings, gaskets and labour. Profiles are charged one of two ways ([`ProfileBasis`]): by the net cut lengths plus the
 //! job's waste percentage, or by the whole bars the optimisation takes, shared among the positions
 //! cut from them in proportion to their net length. Kept offcuts go back to stock and are not
 //! charged; trims, kerfs and short remnants are, as scrap.
 
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{Catalog, ExpenseBasis, Unit};
+use framecraft_catalog::{Catalog, ExpenseBasis, Profile, Series, Unit};
 use framecraft_doc::{Job, MAX_COMMISSION_PCT, Position, Pricing, ProfileBasis};
 use framecraft_optimize::{Piece, Plan, Stock, optimize};
 use serde::Serialize;
@@ -209,13 +209,47 @@ pub struct JobCalc {
     pub warnings: Vec<String>,
 }
 
-/// The surface treatment's cost per kg: the colour, and a different inside colour on top.
-fn treatment_rate(catalog: &Catalog, colour: &str, colour_in: &str) -> Result<f64, CalcError> {
-    let mut rate = catalog.colour_price_kg(colour)?;
-    if !colour_in.is_empty() && colour_in != colour {
-        rate += catalog.colour_price_kg(colour_in)?;
+/// What the finish costs one profile: a rate per kg, and per metre what the profile's own price
+/// in a finish adds over its mill price.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct FinishCost {
+    per_kg: f64,
+    per_m: f64,
+}
+
+impl FinishCost {
+    /// The cost on `metres` of the profile weighing `kg`.
+    fn on(self, metres: f64, kg: f64) -> f64 {
+        kg * self.per_kg + metres * self.per_m
     }
-    Ok(rate)
+}
+
+/// What the colour, and a different inside colour on top, cost `profile` of `series`. A colour is
+/// priced by the profile's own price in it where the price list gives one, else by the profile's
+/// price in the colour's surface treatment (with the colour's own rate per kg on top), else by the
+/// colour's rate per kg, its treatment's included. A price in a finish below the mill price adds
+/// nothing.
+fn finish_cost(catalog: &Catalog, series: &Series, profile: &Profile, colour: &str, colour_in: &str) -> Result<FinishCost, CalcError> {
+    let mill_m = profile.kg_m * series.price_kg + profile.price_m;
+    let mut cost = FinishCost::default();
+    let mut add = |code: &str| -> Result<(), CalcError> {
+        let c = catalog.colour(code)?;
+        let listed = |finish: &str| profile.finish_price(finish).map(|p| (p - mill_m).max(0.0));
+        if let Some(m) = listed(&c.code) {
+            cost.per_m += m;
+        } else if let Some(m) = (!c.treatment.is_empty()).then(|| listed(&c.treatment)).flatten() {
+            cost.per_m += m;
+            cost.per_kg += c.price_kg;
+        } else {
+            cost.per_kg += catalog.colour_price_kg(code)?;
+        }
+        Ok(())
+    };
+    add(colour)?;
+    if !colour_in.is_empty() && colour_in != colour {
+        add(colour_in)?;
+    }
+    Ok(cost)
 }
 
 fn at(position: &Position, error: CalcError) -> CalcError {
@@ -285,10 +319,10 @@ fn bar_groups(job: &Job, catalog: &Catalog, boms: &[Bom], warnings: &mut Vec<Str
         let gross = plan.gross + long;
         let net = plan.net + long;
         let scrap = (gross - net - plan.offcuts).max(0.0);
-        let rate = treatment_rate(catalog, &colour, &colour_in)?;
+        let finish = finish_cost(catalog, series, profile, &colour, &colour_in)?;
         let gross_m = gross / 1000.0;
         let raw = gross_m * profile.kg_m * series.price_kg + gross_m * profile.price_m;
-        let treated = gross_m * profile.kg_m * rate;
+        let treated = finish.on(gross_m, gross_m * profile.kg_m);
         // What is charged is net + scrap: the kept offcuts go back to stock at their own length,
         // and all the scrap (trims, kerfs, short remnants) is the pieces' to pay, shared by their
         // net length.
@@ -330,16 +364,15 @@ fn price_position(
     expenses: f64,
 ) -> Result<PositionCalc, CalcError> {
     let series = catalog.series(&bom.series)?;
-    let rate = treatment_rate(catalog, &bom.colour, &bom.colour_in)?;
     let waste = pct(pricing.waste_pct, 1000.0);
     let mut costs = Costs::default();
     let mut profile_costs = Vec::with_capacity(bom.profiles.len());
     for u in &bom.profiles {
         let (raw, treated, lost_scrap) = match pricing.profile_basis {
             ProfileBasis::Pieces => {
-                let price_m = series.profile(&u.profile)?.price_m;
-                let raw = u.kg * series.price_kg + u.metres * price_m;
-                let treated = u.kg * rate;
+                let profile = series.profile(&u.profile)?;
+                let raw = u.kg * series.price_kg + u.metres * profile.price_m;
+                let treated = finish_cost(catalog, series, profile, &bom.colour, &bom.colour_in)?.on(u.metres, u.kg);
                 (raw, treated, (raw + treated) * waste)
             }
             ProfileBasis::Bars => shares.get(&(i, u.profile.clone())).copied().unwrap_or_default(),

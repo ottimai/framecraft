@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use framecraft_catalog::{Accessory, Colour, Glass, Kit, KitItem, MAX_KIT_FACTOR, Series, Treatment, Unit};
 use framecraft_geom::limits;
 
-use super::colours::Finishes;
+use super::colours::{self, Finishes};
 use super::kits::{self, Kits};
 use super::setup::{self, Glazing, SetupCounts};
 use super::{ImportReport, clip};
@@ -160,6 +160,9 @@ pub struct TableCounts {
     pub treatments: usize,
     /// Colours made with one of them.
     pub grouped_colours: usize,
+    /// Profiles' own prices in a finish kept, each pricing that finish on its profile in place of
+    /// the finish's rate per kg.
+    pub finish_prices: usize,
     /// Hardware makers' selection tables read (`.gu`, `.roto`).
     pub hardware_tables: usize,
     /// Hardware sets made from them, one per one-sash window type.
@@ -540,7 +543,8 @@ impl Tables {
         counts.kit_handle_items = kits.iter().flat_map(|k| &k.items).filter(|i| i.on_handle()).count();
         counts.kits = kits.len();
         counts.kit_items_sized = kits.iter().flat_map(|k| &k.items).filter(|i| !i.when.is_empty() || i.every.is_some()).count();
-        let treatments = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);
+        let (treatments, listed) = self.finishes.apply(series, &self.prices, &mut colours, &mut counts);
+        counts.finish_prices = colours::attach(series, &listed);
         counts.accessories = accessories.len();
         counts.glass = glass.len();
         counts.colours = colours.len();

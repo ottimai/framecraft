@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bg: cuts and estimates checked; the optimiser looks for fewer bars) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bh: a profile in a finish priced at its supplier's own price) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -79,12 +79,18 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 1. Correct cuts from supplier catalogs: the two-sash meetings still off (Domal's rebated
    stiles, hidden sashes, dummy mullions), the bead a light takes by its glass, and a door of one
    real series checked by hand: 1–3 h (in gap 1).
-2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, each profile's own price in each finish (the rate per kg is 4.8% off at the median), and one real series checked by hand end to end: 2–5 h.
+2. Supplier catalogs: the kit rows still left out (formulas of the other sashes' widths `O2`…, `AE` once, `SX`; gaskets on the sash; other conditions), the hardware makers' two-sash tables, and one real series checked by hand end to end: 2–5 h.
 3. The rest of the side-by-side with the manuals' screenshots (style designer sections, job and
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
 
+- **2026-12-03** · M1.bh: a profile in a finish is priced at its supplier's own price. The
+  archives' profile prices in other finishes and per colour group are kept on each profile and
+  come before the finish's rate per kg. The rate was within 1% for 65% of the 100,162 prices
+  kept but 30% off at the 90th percentile, and priced a finish on a profile without a weight at
+  nothing. A DOMAL TOP65 window in a group C colour now costs, in its profiles, exactly their
+  metres at the archive's prices.
 - **2026-12-03** · M1.bg: cuts and estimates checked. A test independent of the optimiser checks
   every bar plan of 3,000 random jobs (each piece placed once, cuts, kerfs and trims within the
   bar to the hundredth, offcuts and scrap adding up). Against an exhaustive count, best-fit

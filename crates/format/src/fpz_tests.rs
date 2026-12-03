@@ -1621,6 +1621,55 @@ fn finishes_and_colour_groups_are_priced_per_kg_over_the_mill_finish() {
     cat.validate().unwrap();
 }
 
+#[test]
+fn each_profile_keeps_its_own_price_in_each_finish() {
+    let t = |ext: &str, rows: &str| (format!("Accessori/ACME/Acme.{ext}"), rows.replace('\n', "\r\n").into_bytes());
+    let z = zip_of(&[
+        dxf("S70", "S70", "F100", section(70.0, 60.0, &["DESC:Telaio 70", "DENS:1.0"])),
+        dxf("S70", "S70", "F200", section(70.0, 60.0, &["DESC:Telaio 90", "DENS:2.0"])),
+        dxf("S70", "S70", "F300", section(70.0, 60.0, &["DESC:Telaio 50", "DENS:1.0"])),
+        dxf("S70", "S70", "F400", section(70.0, 60.0, &["DESC:Telaio 40", "DENS:1.0"])),
+        dxf("S70", "S70", "F500", section(70.0, 60.0, &["DESC:Telaio 30"])),
+        // F200 lists white below its mill price; F300 is priced in group A per group only; F400 per
+        // kg in white. WOOD OAK becomes a colour of its own; UNWEIGHED, listed only on F500, which
+        // has no weight, can't be priced per kg, so it becomes no colour.
+        t(
+            "pro",
+            "S70;F100;10.00;GR;;0;;0\nS70;F100;12.00;ACME GROUP A;;0;;0\nS70;F100;13.00;RAL9010;;0;;0\n\
+             S70;F200;20.00;GR;;0;;0\nS70;F200;26.00;ACME GROUP A;;0;;0\nS70;F200;18.00;RAL9010;;0;;0\n\
+             S70;F300;7.00;GR;;0;;0\nS70;F400;5.00;GR;;0;;0\nS70;F400;0;RAL9010;;6.50;;0\nS70;F100;30.00;WOOD OAK;;0;;0\n\
+             S70;F500;8.00;GR;;0;;0\nS70;F500;9.00;UNWEIGHED;;0;;0",
+        ),
+        t("clr", "RAL9010;White;1;0;0;0\nRAL9016;Traffic white;1;0;0;0"),
+        t("cls", ";;RAL9016;5;ACME GROUP A;gid-a"),
+        t("CCP", "S70;F300;9,00;gid-a;;0;;0"),
+    ]);
+    let import = import("acme.fpz", &z).unwrap();
+    let cat = &import.catalog;
+    let listed = |code: &str| -> Vec<(String, f64)> {
+        let p = cat.series("S70").unwrap().profile(code).unwrap();
+        p.finish_prices.iter().map(|f| (f.finish.clone(), f.price_m)).collect()
+    };
+    let own = |v: &[(&str, f64)]| v.iter().map(|&(f, p)| (f.to_string(), p)).collect::<Vec<_>>();
+    // Group A is a surface treatment, so its prices are under the treatment's code.
+    assert_eq!(cat.colour("RAL9016").unwrap().treatment, "ACME GROUP A");
+    assert_eq!(listed("F100"), own(&[("ACME GROUP A", 12.0), ("RAL9010", 13.0), ("WOOD OAK", 30.0)]));
+    assert_eq!(listed("F200"), own(&[("ACME GROUP A", 26.0)]), "below the mill price: the rate prices it");
+    assert_eq!(listed("F300"), own(&[("ACME GROUP A", 9.0)]), "a colour group's price per metre (.CCP)");
+    assert_eq!(listed("F400"), own(&[("RAL9010", 6.5)]), "a price per kg in a finish, by the weight");
+    assert!(cat.colour("UNWEIGHED").is_err());
+    assert!(listed("F500").is_empty(), "a finish the catalog has no colour or treatment for");
+    assert_eq!(import.report.tables.finish_prices, 6);
+    assert!(import.report.notes.iter().any(|n| n.contains("6 prices of a profile in a finish kept")), "{:?}", import.report.notes);
+    cat.validate().unwrap();
+    // The catalog keeps them through its own file.
+    let again = framecraft_catalog::Catalog::from_toml(&cat.to_toml().unwrap()).unwrap();
+    assert_eq!(
+        again.series("S70").unwrap().profile("F100").unwrap().finish_prices,
+        cat.series("S70").unwrap().profile("F100").unwrap().finish_prices
+    );
+}
+
 /// One row of a hardware maker's selection table: 175 fields, the ones read set from `set`.
 fn hardware_row(set: &[(usize, &str)]) -> String {
     let mut f = vec![String::new(); 175];

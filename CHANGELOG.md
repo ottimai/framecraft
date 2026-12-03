@@ -7,6 +7,21 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Changed
+
+- A profile in a finish is priced at its supplier's own price for it (M1.bh). An imported
+  archive's profile prices in other finishes (`.pro`) and per colour group (`.CCP`) are kept on
+  each profile, under the code of the colour or surface treatment each prices, and the estimate
+  takes them before the finish's rate per kg. The rate is the median over the profiles priced
+  both ways, so it priced most profiles near their list price but missed many by far. The
+  archives at hand list 100,162 such prices (46 of the 90 archives list any). Of those on
+  profiles with a weight, the rate was within 1% for 65%, but 30% off at the 90th percentile and
+  88% at the 99th. The 36,489 on profiles without a weight it priced at nothing over mill. A
+  colour made with a surface treatment takes the profile's price in the treatment, with the
+  colour's own rate on top. A profile without a price of its own in the colour, or with one below
+  its mill price, keeps the rate. Catalogs imported before need
+  importing again to get the prices (the import version is now 35).
+
 ## [0.12.0] - 2026-12-03
 
 ### Added

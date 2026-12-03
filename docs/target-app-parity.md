@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bg: cuts and estimates checked; the optimiser looks for fewer bars) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bh: a profile in a finish priced at its supplier's own price) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -125,6 +125,11 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-03: M1.bh, a profile in a finish priced at its supplier's own price: the archives'
+  per-profile prices in other finishes and per colour group are kept and come before the
+  finish's rate per kg (100,162 prices from 46 archives; the rate was 30% off them
+  at the 90th percentile and priced a finish on a profile without a weight at nothing). Scores unchanged: the estimate already took
+  colour prices; this makes them right for more profiles.
 - 2026-12-03: M1.bg, cuts and estimates checked. Bar plans are checked by a test independent of
   the optimiser over 3,000 random jobs. Best-fit decreasing took a bar too many in 26 of 1,500
   small jobs, so a bounded search now looks for fewer bars, and none of those jobs takes more than
