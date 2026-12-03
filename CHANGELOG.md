@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
 ### Added
 
 - 3D view (M1.bf): the selected item's window in 3D, in the canvas in place of its elevation
