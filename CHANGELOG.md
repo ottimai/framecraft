@@ -7,6 +7,10 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+DXF drawings from any CAD program: blocks, splines, ellipses and drawing units.
+
 ### Added
 
 - Import profiles from DXF reads drawings made in other CAD programs (M1.ax): blocks drawn where
