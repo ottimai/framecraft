@@ -569,9 +569,42 @@ fn light_name(path: &CellPath) -> String {
     if path.is_root() { "the light".into() } else { format!("light {path}") }
 }
 
-/// Four members of `profile` round the inside of `outer`.
-fn ring(members: &mut Vec<Member>, outer: Rect, profile: &Profile, role: Role, light: Option<&CellPath>) {
-    ring_of(members, outer, profile.joint, [(profile, role); 4], false, light);
+/// A light's glazing beads, one per side in [`Side::ALL`] order.
+type Beads<'a> = [&'a Profile; 4];
+
+/// A light's glazing beads in [`Side::ALL`] order, for glass `glass` in a holder of glazing
+/// rebate `rebate` mm: each side's chosen bead, else its family's (the incumbent's glazing-table
+/// combination, whose bottom bead may differ from the other three); a side with neither takes the
+/// top's, else any side's. None when no side has one. A family with no bead for the glass gives
+/// way to the first that has one, warned.
+fn light_beads<'a>(series: &'a Series, light: &Light, glass: &Glass, rebate: f64, name: &str, warnings: &mut Vec<String>) -> Option<Beads<'a>> {
+    let rule = series.bead_rule(glass.thickness, rebate, &light.bead_family);
+    let family = light.bead_family.trim();
+    if !family.is_empty() && rule.is_some_and(|r| !r.family.eq_ignore_ascii_case(family)) {
+        let w = format!("{name}: series {} has no bead of family `{family}` for {} mm glass; another family's is used", series.code, glass.thickness);
+        if !warnings.contains(&w) {
+            warnings.push(w);
+        }
+    }
+    let what = format!("{name} glazing bead");
+    let mut beads: [Option<&'a Profile>; 4] = [None; 4];
+    for (slot, side) in beads.iter_mut().zip(Side::ALL) {
+        let chosen = picked(series, light.beads.get(side), &what, warnings);
+        *slot = chosen.or_else(|| rule.and_then(|r| series.profile(r.bead_on(side)).ok()));
+    }
+    let first = beads.iter().flatten().next().copied()?;
+    Some(beads.map(|b| b.unwrap_or(first)))
+}
+
+/// The bead on `side` of a light's beads given in [`Side::ALL`] order.
+fn bead_on<'p>(beads: Option<&Beads<'p>>, side: Side) -> Option<&'p Profile> {
+    let [top, right, bottom, left] = *beads?;
+    Some(match side {
+        Side::Top => top,
+        Side::Right => right,
+        Side::Bottom => bottom,
+        Side::Left => left,
+    })
 }
 
 /// The profile chosen for a piece (`what`, for the warning), when it names one the series has.
@@ -857,7 +890,7 @@ fn sash_size_warnings(name: &str, so: Rect, series: &Series, warnings: &mut Vec<
 /// window sash is the series' sash all round; a side with a profile chosen for it takes that one,
 /// overlapping the light by its own overlap. A leaf meeting another (`meet`) has its outer edge
 /// there where the pair puts it, and its meeting stile on that side. The corners are cut the way
-/// the top profile's are, and the bead is the one for the top profile's rebate.
+/// the top profile's are, and the beads are the ones for the top profile's rebate.
 fn sash_ring<'a>(
     members: &mut Vec<Member>,
     rect: Rect,
@@ -867,7 +900,7 @@ fn sash_ring<'a>(
     series: &'a Series,
     meet: Option<&Meet<'_>>,
     warnings: &mut Vec<String>,
-) -> Result<(Rect, Rect, Rect, Option<&'a Profile>), CalcError> {
+) -> Result<(Rect, Rect, Rect, Option<Beads<'a>>), CalcError> {
     let opening = light.opening;
     let mut sides = leaf_sides(series, light, path, warnings)?;
     let mut so = grow(rect, per_side(&sides, |p| p.overlap));
@@ -886,9 +919,10 @@ fn sash_ring<'a>(
     if !has_room(inner) {
         return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
     }
-    // The bead first: where the glass sits is where its bead holds it.
-    let bead = series.bead_for(glass.thickness, leaf.rebate).ok();
-    let pane = grow(inner, per_side(&sides, |p| p.bite_with(bead, glass)));
+    // The beads first: where the glass sits on each side is where that side's bead holds it.
+    let beads = light_beads(series, light, glass, leaf.rebate, &light_name(path), warnings);
+    let bite = |side: Side| on_side(&sides, side).0.bite_with(bead_on(beads.as_ref(), side), glass);
+    let pane = grow(inner, Sides { top: bite(Side::Top), right: bite(Side::Right), bottom: bite(Side::Bottom), left: bite(Side::Left) });
     if !has_room(pane) {
         return Err(CalcError::Invalid(format!("{} is too small for its glass, set back from the sash", light_name(path))));
     }
@@ -896,7 +930,7 @@ fn sash_ring<'a>(
     if !opening.is_door() {
         sash_size_warnings(&light_name(path), so, series, warnings);
     }
-    Ok((so, inner, pane, bead))
+    Ok((so, inner, pane, beads))
 }
 
 /// The kit rules an opening sash of this kind takes, beside the ones every sash takes.
@@ -1096,8 +1130,8 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         }
         let glass = catalog.infill(code)?;
         let opening = r.light.opening;
-        // The glazing bead is the series' one for the glass in the rebate of the profile at the
-        // light's top.
+        // The glazing beads are the series' ones for the glass in the rebate of the profile at the
+        // light's top; the light's bead is its top one.
         let (sash_rect, visible, pane, bead) = if opening.has_sash() {
             let meet = meet_for(&layout, r, series, &mut warnings)?;
             let (so, inner, pane, bead) = sash_ring(&mut members, rect, &r.path, &r.light, &glass, series, meet.as_ref(), &mut warnings)?;
@@ -1107,13 +1141,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             (Some(so), inner, pane, bead)
         } else {
             let rebate = holder_for(r.edge(Side::Top), Side::Top).map_or(0.0, |p| p.rebate);
-            let bead = series.bead_for(glass.thickness, rebate).ok();
-            let bite = Sides {
-                top: bite_for(r.edge(Side::Top), Side::Top, bead, &glass),
-                right: bite_for(r.edge(Side::Right), Side::Right, bead, &glass),
-                bottom: bite_for(r.edge(Side::Bottom), Side::Bottom, bead, &glass),
-                left: bite_for(r.edge(Side::Left), Side::Left, bead, &glass),
-            };
+            let bead = light_beads(series, &r.light, &glass, rebate, &name, &mut warnings);
+            let on = |side: Side| bite_for(r.edge(side), side, bead_on(bead.as_ref(), side), &glass);
+            let bite = Sides { top: on(Side::Top), right: on(Side::Right), bottom: on(Side::Bottom), left: on(Side::Left) };
             let pane = grow(rect, bite);
             if !has_room(pane) {
                 return Err(CalcError::Invalid(format!("{name} is too small for its glass, set back from the members round it")));
@@ -1122,8 +1152,9 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         };
         let bead = match bead {
             Some(b) => {
-                ring(&mut members, visible, b, Role::Bead, Some(&r.path));
-                b.code.clone()
+                let [top, ..] = b;
+                ring_of(&mut members, visible, top.joint, b.map(|p| (p, Role::Bead)), false, Some(&r.path));
+                top.code.clone()
             }
             None => {
                 warnings.push(format!("{name}: the series has no glazing bead for {} mm glass", glass.thickness));

@@ -55,7 +55,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 32;
+pub const IMPORT_VERSION: u32 = 33;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -145,6 +145,9 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     let mut tables = Tables::default();
     let mut hardware = hardware::Hardware::default();
     let mut nodes = Nodes::default();
+    // Node files, read once every entry is known: in the order of their paths, as the incumbent
+    // meets them listing its installed series folders (the first record of a pair counts).
+    let mut node_files: Vec<(String, usize, String)> = Vec::new();
     let mut styles = styles::Styles::new(caps.styles);
     let entries: Vec<(usize, String, bool)> =
         (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| (i, f.name().replace('\\', "/"), f.is_dir()))).collect();
@@ -167,15 +170,7 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
                 found.entry(series.to_string()).or_default().entry(dir.to_string()).or_default().push(e);
             }
             [p, _, _, n, _] if p.eq_ignore_ascii_case("profili") && n.eq_ignore_ascii_case("nod") && upper.ends_with(".NOD") => {
-                match read_member(&mut z, index, &path, caps.member, &mut left) {
-                    Ok(b) => {
-                        if let Err(why) = nodes.read(&b) {
-                            report.skip(format!("{path}: {why}"));
-                        }
-                    }
-                    Err(Budget::Member(why)) => report.skip(why),
-                    Err(Budget::Total(e)) => return Err(e),
-                }
+                node_files.push((path.to_ascii_uppercase(), index, path.clone()));
             }
             [p, _, _, s, _, ..] if p.eq_ignore_ascii_case("profili") && s.eq_ignore_ascii_case("str") && upper.ends_with(".STR") => {
                 if let Err(why) = z.by_index(index).map_err(|e| e.to_string()).and_then(|f| styles.take(f).map_err(|e| e.to_string())) {
@@ -207,6 +202,18 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
                 report.notes.push("The archive's installer instructions (FPP_INSTALLER.XML) were ignored: nothing in an archive is run.".into());
             }
             _ => report.ignore(&kind(file)),
+        }
+    }
+    node_files.sort();
+    for (_, index, path) in node_files {
+        match read_member(&mut z, index, &path, caps.member, &mut left) {
+            Ok(b) => {
+                if let Err(why) = nodes.read(&b) {
+                    report.skip(format!("{path}: {why}"));
+                }
+            }
+            Err(Budget::Member(why)) => report.skip(why),
+            Err(Budget::Total(e)) => return Err(e),
         }
     }
     let mut series = Vec::new();

@@ -36,6 +36,13 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         spec!("style.changeOpeningSide", "Change opening side", "{id?, cell?}", true, change_side),
         spec!("style.setGlass", "Glass", "{id?, cell?, glass (a catalog glass code; \"\": the position's glass)}", true, set_glass),
+        spec!(
+            "style.glazingBead",
+            "Glazing bead",
+            "{id?, cell? (a light), family (one of the series' bead families, see style.info; \"\": the first holding the glass)}",
+            true,
+            glazing_bead
+        ),
         spec!("style.setPartSize", "Part size", "{id?, cell?, size (mm; 0 shares what the sized parts leave)}", true, set_part_size),
         spec!("style.resize", "Change sizes", "{id?, width? (mm), height? (mm)}", true, resize),
         spec!("style.reset", "4-sided right-angle opening", "{id?, width?, height? (default: the current size)}", true, reset),
@@ -43,10 +50,10 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "style.defineProfiles",
             "Define profiles",
-            "{id?, piece (frame: Frame | sash: Sash | divider: Mullion or transom), cell? (default: the selected cell; a sash's \
-             light, or a divider's split or one of its lights), side? (top | right | bottom | left; \"\": every side of the frame or \
-             sash), divider? (its number in the split, from 0; default: every one), profile (a profile of the position's series; \
-             \"\": the series' default)}",
+            "{id?, piece (frame: Frame | sash: Sash | bead: Glazing bead | divider: Mullion or transom), cell? (default: the \
+             selected cell; a sash's or a bead's light, or a divider's split or one of its lights), side? (top | right | bottom | \
+             left; \"\": every side of the piece), divider? (its number in the split, from 0; default: every one), \
+             profile (a profile of the position's series; \"\": the series' default, for a bead its family's)}",
             true,
             define_profiles
         ),
@@ -194,6 +201,30 @@ fn set_glass(s: &mut Session, p: &Value) -> Result<Value> {
     crate::cmd::ok()
 }
 
+/// Chooses the bead family a light's glazing beads come from (the incumbent's glazing-bead and
+/// glass combination, picked from the series' glazing table): its beads for the light's glass,
+/// a three-plus-one family's bottom bead at the bottom. Beads chosen for its sides stay.
+fn glazing_bead(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "style.glazingBead";
+    let (id, cell) = place(s, cmd, p)?;
+    let family = req_string(cmd, p, "family")?.trim().to_string();
+    let doc = s.doc()?;
+    let series = doc.catalog.series(&doc.job.position(id)?.series).map_err(|e| bad(cmd, e.to_string()))?;
+    let families = series.bead_families();
+    let family = match families.iter().find(|f| f.eq_ignore_ascii_case(&family)) {
+        Some(f) => (*f).to_string(),
+        None if family.is_empty() => family,
+        None => {
+            let known = if families.is_empty() { "none".to_string() } else { families.join(", ") };
+            return Err(bad(cmd, format!("series {} has no bead family `{family}` (it has: {known})", series.code)));
+        }
+    };
+    let mut light = s.job()?.position(id)?.style.light(&cell).map_err(crate::refused(cmd))?.clone();
+    light.bead_family.clone_from(&family);
+    edit(s, cmd, id, |st| st.set_light(&cell, light))?;
+    Ok(json!({"id": id, "cell": cell.to_string(), "family": family}))
+}
+
 fn set_part_size(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "style.setPartSize";
     let (id, cell) = place(s, cmd, p)?;
@@ -226,6 +257,10 @@ fn define_profiles(s: &mut Session, p: &Value) -> Result<Value> {
             }
             PieceRef::Sash(cell.clone(), side)
         }
+        "bead" => {
+            s.job()?.position(id)?.style.light(&cell).map_err(crate::refused(cmd))?;
+            PieceRef::Bead(cell.clone(), side)
+        }
         "divider" => {
             let split = split_of(s, cmd, id, cell, "it has no dividers")?;
             if let Ok(Cell::Split(sp)) = s.job()?.position(id)?.style.cell(&split)
@@ -236,13 +271,13 @@ fn define_profiles(s: &mut Session, p: &Value) -> Result<Value> {
             }
             PieceRef::Divider(split, divider)
         }
-        _ => return Err(bad(cmd, "`piece` must be frame, sash or divider")),
+        _ => return Err(bad(cmd, "`piece` must be frame, sash, bead or divider")),
     };
     if side.is_some() && matches!(piece, PieceRef::Divider(..)) {
         return Err(bad(cmd, "a divider has no sides: name it with `divider`"));
     }
     if divider.is_some() && !matches!(piece, PieceRef::Divider(..)) {
-        return Err(bad(cmd, "`divider` names a divider of a split; frames and sashes take `side`"));
+        return Err(bad(cmd, "`divider` names a divider of a split; frames, sashes and beads take `side`"));
     }
     let doc = s.doc()?;
     let series = doc.catalog.series(&doc.job.position(id)?.series).map_err(|e| bad(cmd, e.to_string()))?;
@@ -259,7 +294,7 @@ fn define_profiles(s: &mut Session, p: &Value) -> Result<Value> {
     edit(s, cmd, id, |st| st.define_profile(&piece, &profile))?;
     let (cell, side, divider) = match &piece {
         PieceRef::Frame(d) => (None, *d, None),
-        PieceRef::Sash(c, d) => (Some(c.to_string()), *d, None),
+        PieceRef::Sash(c, d) | PieceRef::Bead(c, d) => (Some(c.to_string()), *d, None),
         PieceRef::Divider(c, i) => (Some(c.to_string()), None, *i),
     };
     Ok(json!({
@@ -337,6 +372,8 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
                 "opening": r.light.opening.name(),
                 "glass": r.light.glass,
                 "sashProfiles": to_json(&r.light.sash)?,
+                "beadFamily": r.light.bead_family,
+                "beads": to_json(&r.light.beads)?,
             }))
         })
         .collect::<Result<_>>()?;
@@ -362,8 +399,11 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     let sel = s.selection();
+    let doc = s.doc()?;
+    let families: Vec<&str> = doc.catalog.series(&doc.job.position(id)?.series).map(|se| se.bead_families()).unwrap_or_default();
     Ok(json!({
         "id": id,
+        "beadFamilies": families,
         "width": style.width,
         "height": style.height,
         "tree": to_json(&style.root)?,

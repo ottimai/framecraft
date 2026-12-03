@@ -17,8 +17,10 @@
 //!   for, read by the `kits` module.
 //! - `.cls` and `.CCP`: colour groups and profile prices per group, read by the `colours` module
 //!   with the `.pro` rows in other finishes.
-//! - `.PNS`: glazing: id; description; …; series; glass thickness; rebate; the bead as
-//!   `series|code`; … (one row per thickness and rebate).
+//! - `.PNS`: glazing: id; description (the bead family); …; series; glass thickness; rebate; the
+//!   bead as `series|code`; a second bead; …; the row's kind (one row per family, thickness and
+//!   rebate). A row of kind 2 with two beads has the first at a light's bottom and the second on
+//!   the other sides.
 //!
 //! What the uses, rebates and glazing rows make of a series is in the `setup` module.
 //!
@@ -46,6 +48,8 @@ const MAX_GLASS_KG: f64 = 1000.0;
 const MAX_REBATE_MM: f64 = 1000.0;
 /// The most use codes kept for one profile.
 const MAX_USES: usize = 32;
+/// The most bead families a series' glazing table names.
+const MAX_BEAD_FAMILIES: usize = 500;
 
 /// A value and whether it came from a mill-finish row.
 pub(super) type Picked<T> = (bool, T);
@@ -215,7 +219,7 @@ impl Tables {
                 "pru" => self.uses(field(0), field(1), f.get(2..3).unwrap_or_default()),
                 "pri" => self.uses(field(0), field(1), f.get(4..f.len().min(14)).unwrap_or_default()),
                 "prt" => self.rebate(field(0), field(1), field(5)),
-                "pns" => self.glazing_row(field(4), field(5), field(6), field(7)),
+                "pns" => self.glazing_row(field(4), field(5), field(6), [field(7), field(8)], field(1), field(11)),
                 "kit" => self.kits.row(&f),
                 "kgo" => self.kits.group(&f),
                 "kps" => self.kits.link(&f),
@@ -355,20 +359,47 @@ impl Tables {
         }
     }
 
-    fn glazing_row(&mut self, series: &str, thickness: &str, rebate: &str, bead: &str) -> bool {
+    /// A glazing row: the series, the glass thickness and the holder's rebate it is for, its
+    /// bead (and a second one), the bead family it belongs to (the row's description) and its
+    /// kind. A row of kind 2 with a second bead puts the first at a light's bottom and the second
+    /// on the other sides (three snap-in beads over a clipped one); any other row has its first
+    /// bead all round.
+    fn glazing_row(&mut self, series: &str, thickness: &str, rebate: &str, beads: [&str; 2], family: &str, kind: &str) -> bool {
         let t = num(thickness).filter(|t| *t > 0.0 && *t <= MAX_GLASS_MM);
         let r = num(rebate).filter(|r| *r >= 0.0 && *r <= MAX_REBATE_MM);
         let (Some(t), Some(r), false) = (t, r, series.is_empty()) else { return false };
-        if bead.is_empty() {
+        let [first, second] = beads;
+        if first.is_empty() {
             // Glass slid into the profile: no bead.
             return true;
         }
-        let (bead_series, code) = bead.split_once('|').unwrap_or(("", bead));
-        if code.trim().is_empty() {
+        let split = |bead: &str| {
+            let (series, code) = bead.split_once('|').unwrap_or(("", bead));
+            (series.trim().to_string(), code.trim().to_string())
+        };
+        let (first_series, first_code) = split(first);
+        if first_code.is_empty() {
             return false;
         }
-        let rows = self.glazing.entry(series.to_string()).or_default().entry(setup::tenths(r)).or_default();
-        rows.entry(setup::tenths(t)).or_insert_with(|| (bead_series.trim().to_string(), code.trim().to_string()));
+        let row = match split(second) {
+            (series, code) if !code.is_empty() && kind.trim() == "2" => {
+                setup::RowBeads { series, code, bottom_series: first_series, bottom: first_code }
+            }
+            _ => setup::RowBeads { series: first_series, code: first_code, ..setup::RowBeads::default() },
+        };
+        let family: String = family.trim().chars().take(limits::MAX_TEXT).collect();
+        let families = self.glazing.entry(series.to_string()).or_default();
+        let at = match families.iter().position(|(name, _)| *name == family) {
+            Some(i) => i,
+            None if families.len() < MAX_BEAD_FAMILIES => {
+                families.push((family, setup::Rows::new()));
+                families.len() - 1
+            }
+            // A hostile table can't grow a series' families without bound.
+            None => return false,
+        };
+        let Some((_, rows)) = families.get_mut(at) else { return false };
+        rows.entry(setup::tenths(r)).or_default().entry(setup::tenths(t)).or_insert(row);
         true
     }
 

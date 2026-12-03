@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.ba: a job draws at once with the profiles it imports from DXF) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bb: glazing bead families and a bead per side of a light) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -14,7 +14,7 @@ channel. This page is the one-page summary; agents choosing work start with
 
 | | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **42.7%** (56 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
+| Menu/command breadth | **43.5%** (57 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~37%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~35%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
@@ -85,6 +85,15 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.bb: glazing bead families and a bead per side of a light. A series' glazing
+  table names a bead family on each row (Domal's TOP65 has eight, one a 3+1 with a clipped bottom
+  bead under three snap-in ones); the import keeps each family and its bottom bead, a light picks
+  its family (`style.glazingBead`, Selection panel and form) and Define profiles sets a side's
+  bead, each side's glass placed by that side's bead. A bead's seat for a glass is now the first
+  record in the node files taken in path order, as FP Pro lists its series folders. Against FP
+  Pro's glass sizes in 169 styles with each piece defined as drawn, 112 match (98), 13 closer,
+  none further; tried on Windows (TOP65 casement switched to the 3+1 family: the bottom bead
+  D3290028, the others D3290037). Menu breadth 42.7 → 43.5%.
 - **2026-12-03** · M1.ba: a job draws at once with the profiles it imports from DXF. Tried on
   Windows end to end (the USB stick's TR_590TH folder picked in the native folder dialog), the
   import added series TR_590TH to the job's catalog but the job kept its old copy, so a new

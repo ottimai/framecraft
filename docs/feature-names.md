@@ -32,7 +32,8 @@ words FrameCraft uses elsewhere: in panels, printouts, code and docs.
 | Site | Site | `job.setSite` | |
 | Series | Series | `catalog::Series` | A supplier's profile system |
 | Profile | Profile | `catalog::Profile` | With a role: frame, sash, mullion, transom, bead, threshold, bottom rail or other |
-| Define profiles (Design ▸ Piece; *Definizione Profili*) | Define profiles | `style.defineProfiles` | Picks a piece's profile from the series' profiles: one side or every side of the frame or of a sash, or a split's mullions and transoms. The incumbent selects the pieces on the drawing (Ctrl+click); FrameCraft names the piece and side in a form. An empty choice takes the series' default |
+| Glazing bead (Item ▸ Other; *Fermavetro*) | Glazing bead | `style.glazingBead`, `catalog::BeadRule::family` | Picks a light's bead family, one the series' glazing table names (`.PNS` rows' description); the family's rule for the glass gives the beads, a 3+1 family another bead at the bottom (`catalog::BeadRule::bottom`) |
+| Define profiles (Design ▸ Piece; *Definizione Profili*) | Define profiles | `style.defineProfiles` | Picks a piece's profile from the series' profiles: one side or every side of the frame, of a sash or of a light's glazing beads, or a split's mullions and transoms. The incumbent selects the pieces on the drawing (Ctrl+click); FrameCraft names the piece and side in a form. An empty choice takes the series' default |
 | Opening / light | Light | `doc::Opening` | The area a split leaves, filled with glass or a sash |
 | Mullion, transom | Mullion, transom | `style.addMullion`, `style.addTransom` | Cases of FrameCraft's general `style.split` |
 | Swing casement | Casement (side-hung), tilt-turn, hopper, awning | `style.setOpening` | One command sets any opening kind |

@@ -185,6 +185,8 @@ impl Opening {
 pub enum PieceRef {
     Frame(Option<Side>),
     Sash(CellPath, Option<Side>),
+    /// A light's glazing bead on a side, or on every side.
+    Bead(CellPath, Option<Side>),
     Divider(CellPath, Option<usize>),
 }
 
@@ -240,6 +242,13 @@ pub struct Light {
     /// keeps them for when it opens again.
     #[serde(default, skip_serializing_if = "SideProfiles::is_empty")]
     pub sash: SideProfiles,
+    /// The glazing bead family its beads come from (one the series' bead rules name); empty: the
+    /// series' first that holds the glass.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bead_family: String,
+    /// The glazing beads of its sides, where they are not the ones its family gives.
+    #[serde(default, skip_serializing_if = "SideProfiles::is_empty")]
+    pub beads: SideProfiles,
 }
 
 /// The axis along which a split lays its parts out.
@@ -621,6 +630,10 @@ impl Style {
                     Cell::Light(l) => sides(*side).into_iter().for_each(|d| l.sash.set(d, code.to_string())),
                     Cell::Split(_) => return Err(DocError::Invalid(format!("cell `{path}` is split: its lights have the sashes"))),
                 },
+                PieceRef::Bead(path, side) => match s.cell_mut(path)? {
+                    Cell::Light(l) => sides(*side).into_iter().for_each(|d| l.beads.set(d, code.to_string())),
+                    Cell::Split(_) => return Err(DocError::Invalid(format!("cell `{path}` is split: its lights have the beads"))),
+                },
                 PieceRef::Divider(path, index) => {
                     let Cell::Split(sp) = s.cell_mut(path)? else {
                         return Err(DocError::Invalid(format!("cell `{path}` is a light: it has no dividers")));
@@ -698,7 +711,11 @@ fn check_cell(cell: &Cell, depth: usize, cells: &mut usize) -> Result<()> {
             if l.glass.len() > limits::MAX_TEXT {
                 return Err(DocError::Invalid("glass code is too long".into()));
             }
-            check_codes(&l.sash)
+            if l.bead_family.len() > limits::MAX_TEXT {
+                return Err(DocError::Invalid("bead family is too long".into()));
+            }
+            check_codes(&l.sash)?;
+            check_codes(&l.beads)
         }
         Cell::Split(sp) => {
             if depth >= limits::MAX_SPLIT_DEPTH {

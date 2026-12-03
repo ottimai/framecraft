@@ -18,7 +18,10 @@
 //! the bead rules come from the glazing rows of every rebate, each rule marked with its own, as FP
 //! Pro picks a light's bead by the rebate of the profile holding the glass: those for the sash's
 //! rebate come first (else the frame's, else the rebate with the most rows), for a profile of a
-//! rebate the table has no rows for. A bead kept in another series (suppliers keep shared
+//! rebate the table has no rows for. Within a rebate the rules go by bead family (the rows'
+//! description) in the table's order, each rule naming its family and, for a three-plus-one row,
+//! its bottom bead; of a row's two beads, the one the archive has goes all round when it lacks
+//! the other. A bead kept in another series (suppliers keep shared
 //! profiles in a common series) is copied into the series. The colour is the mill finish, the
 //! basis of every imported price, and the glass is the first priced one a bead for the first
 //! rebate holds.
@@ -29,11 +32,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use framecraft_catalog::{BeadRule, Colour, Glass, Profile, Role, Series};
 use framecraft_geom::limits;
 
-/// The beads of one series' glazing table: by rebate, then by glass thickness (both in tenths
-/// of a mm), the bead's series (empty: not given) and code.
-pub(super) type Rows = BTreeMap<i64, BTreeMap<i64, (String, String)>>;
-/// The glazing tables of every series, by series code.
-pub(super) type Glazing = BTreeMap<String, Rows>;
+/// The beads of one glazing row: the bead's series (empty: not given) and code, and the bead at a
+/// light's bottom when the row puts another one there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct RowBeads {
+    pub series: String,
+    pub code: String,
+    pub bottom_series: String,
+    pub bottom: String,
+}
+
+/// The beads of one bead family of a series' glazing table: by rebate, then by glass thickness
+/// (both in tenths of a mm).
+pub(super) type Rows = BTreeMap<i64, BTreeMap<i64, RowBeads>>;
+/// The glazing tables of every series, by series code: each bead family (the rows' description)
+/// with its rows, in the order the table first names them.
+pub(super) type Glazing = BTreeMap<String, Vec<(String, Rows)>>;
 type Uses = BTreeMap<(String, String), BTreeSet<u32>>;
 type Rebates = BTreeMap<(String, String), f64>;
 
@@ -74,9 +88,9 @@ fn role_of(uses: &BTreeSet<u32>) -> Role {
 struct Rule {
     min: f64,
     max: f64,
-    series: String,
-    code: String,
+    beads: RowBeads,
     rebate: f64,
+    family: String,
 }
 
 /// What one series gets.
@@ -131,7 +145,7 @@ pub(super) fn set_up(
                 p.rebate = *r;
             }
         }
-        plans.push(plan(s, uses, rebates, glazing.get(&s.code)));
+        plans.push(plan(s, uses, rebates, glazing.get(&s.code).map(Vec::as_slice)));
     }
     let (exact, any) = bead_profiles(series, &plans);
     let mut colour: Option<String> = None;
@@ -166,10 +180,16 @@ fn assign_roles(s: &mut Series, uses: &Uses) -> usize {
 }
 
 /// The defaults and bead rules of one series.
-fn plan(s: &Series, uses: &Uses, rebates: &Rebates, rows: Option<&Rows>) -> Plan {
+fn plan(s: &Series, uses: &Uses, rebates: &Rebates, families: Option<&[(String, Rows)]>) -> Plan {
     let listed = |p: &Profile| uses.contains_key(&key(s, p));
     let rebate = |p: &Profile| rebates.get(&key(s, p)).copied().map(tenths);
-    let glazed: BTreeSet<i64> = rows.map(|g| g.keys().copied().collect()).unwrap_or_default();
+    let families = families.unwrap_or_default();
+    // Thickness rows by rebate, over every family.
+    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
+    for (r, t) in families.iter().flat_map(|(_, rows)| rows.iter()) {
+        *counts.entry(*r).or_default() += t.len();
+    }
+    let glazed: BTreeSet<i64> = counts.keys().copied().collect();
     let pick = |roles: &[Role], want: Option<i64>| {
         s.profiles.iter().filter(|p| roles.contains(&p.role) && listed(p)).min_by_key(|p| {
             let r = rebate(p);
@@ -201,19 +221,23 @@ fn plan(s: &Series, uses: &Uses, rebates: &Rebates, rows: Option<&Rows>) -> Plan
         beads: Vec::new(),
         rebate: 0.0,
     };
-    let Some(rows) = rows else { return plan };
+    if counts.is_empty() {
+        return plan;
+    }
     let chosen = [sash.and_then(rebate), frame.and_then(rebate)]
         .into_iter()
         .flatten()
         .find(|r| glazed.contains(r))
-        .or_else(|| rows.iter().max_by_key(|(r, t)| (t.len(), Reverse(**r))).map(|(r, _)| *r));
+        .or_else(|| counts.iter().max_by_key(|(r, n)| (**n, Reverse(**r))).map(|(r, _)| *r));
     plan.rebate = chosen.map_or(0.0, millimetres);
-    let rest = rows.keys().copied().filter(|r| Some(*r) != chosen);
+    let rest = counts.keys().copied().filter(|r| Some(*r) != chosen);
+    // By rebate (the chosen one first), then by family in the table's order: a light with no
+    // family of its own takes the first family holding its glass.
     plan.beads = chosen
         .into_iter()
         .chain(rest)
-        .filter_map(|r| Some((r, rows.get(&r)?)))
-        .flat_map(|(r, t)| rules(t, r))
+        .flat_map(|r| families.iter().filter_map(move |(family, rows)| Some((r, family, rows.get(&r)?))))
+        .flat_map(|(r, family, t)| rules(t, r, family))
         .take(limits::MAX_CATALOG_ITEMS)
         .collect();
     plan
@@ -226,8 +250,8 @@ fn millimetres(tenths: i64) -> f64 {
 /// Thickness rows of the rebate `rebate` (tenths of a mm) grouped into ranges: neighbouring rows
 /// (up to 1 mm apart) with the same bead make one rule, from half a millimetre below the first
 /// to just under half above the last.
-fn rules(rows: &BTreeMap<i64, (String, String)>, rebate: i64) -> Vec<Rule> {
-    let mut groups: Vec<(i64, i64, &(String, String))> = Vec::new();
+fn rules(rows: &BTreeMap<i64, RowBeads>, rebate: i64, family: &str) -> Vec<Rule> {
+    let mut groups: Vec<(i64, i64, &RowBeads)> = Vec::new();
     for (&t, bead) in rows {
         match groups.last_mut() {
             Some((_, last, b)) if *b == bead && t - *last <= 10 => *last = t,
@@ -237,12 +261,12 @@ fn rules(rows: &BTreeMap<i64, (String, String)>, rebate: i64) -> Vec<Rule> {
     groups
         .into_iter()
         .take(limits::MAX_CATALOG_ITEMS)
-        .map(|(first, last, (series, code))| Rule {
+        .map(|(first, last, beads)| Rule {
             min: (millimetres(first) - 0.5).max(0.0),
             max: millimetres(last) + 0.49,
-            series: series.clone(),
-            code: code.clone(),
+            beads: beads.clone(),
             rebate: millimetres(rebate),
+            family: family.to_string(),
         })
         .collect()
 }
@@ -252,7 +276,8 @@ type ByCode = BTreeMap<String, Profile>;
 
 /// Every profile a bead rule names, by series and code, and by code alone (the first found).
 fn bead_profiles(series: &[Series], plans: &[Plan]) -> (ByKey, ByCode) {
-    let wanted: BTreeSet<&str> = plans.iter().flat_map(|p| p.beads.iter().map(|b| b.code.as_str())).collect();
+    let wanted: BTreeSet<&str> =
+        plans.iter().flat_map(|p| p.beads.iter().flat_map(|b| [b.beads.code.as_str(), b.beads.bottom.as_str()])).filter(|c| !c.is_empty()).collect();
     let mut exact = ByKey::new();
     let mut any = ByCode::new();
     for s in series {
@@ -269,19 +294,21 @@ fn bead_profiles(series: &[Series], plans: &[Plan]) -> (ByKey, ByCode) {
 fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
     let defaults = [plan.frame, plan.sash, plan.mullion, plan.transom, plan.door, plan.bottom_rail, plan.threshold];
     for rule in plan.beads {
-        if defaults.contains(&rule.code) {
+        let RowBeads { series, code, bottom_series, bottom } = rule.beads;
+        let is_default = |c: &String| !c.is_empty() && defaults.contains(c);
+        if is_default(&code) || is_default(&bottom) {
             continue;
         }
-        if let Some(p) = s.profiles.iter_mut().find(|p| p.code == rule.code) {
-            p.role = Role::Bead;
-        } else {
-            let found = exact.get(&(rule.series.clone(), rule.code.clone())).or_else(|| any.get(&rule.code));
-            let Some(p) = found.filter(|_| s.profiles.len() < limits::MAX_CATALOG_ITEMS) else { continue };
-            let mut p = p.clone();
-            p.role = Role::Bead;
-            s.profiles.push(p);
-        }
-        s.beads.push(BeadRule { min: rule.min, max: rule.max, profile: rule.code, rebate: rule.rebate });
+        // Of a row's two beads, the one the archive has goes all round when it lacks the other.
+        let main = keep_bead(s, &series, &code, exact, any);
+        let low = !bottom.is_empty() && keep_bead(s, &bottom_series, &bottom, exact, any);
+        let (profile, bottom) = match (main, low) {
+            (true, true) => (code, bottom),
+            (true, false) => (code, String::new()),
+            (false, true) => (bottom, String::new()),
+            (false, false) => continue,
+        };
+        s.beads.push(BeadRule { min: rule.min, max: rule.max, profile, rebate: rule.rebate, family: rule.family, bottom });
     }
     let [frame, sash, mullion, transom, door, bottom_rail, threshold] = defaults;
     s.defaults.door = door;
@@ -291,6 +318,21 @@ fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
     s.defaults.sash = sash;
     s.defaults.mullion = mullion;
     s.defaults.transom = transom;
+}
+
+/// Whether the series has the bead `code` (kept in series `series`, empty: not given) as a bead:
+/// one of its own profiles becomes a bead, one kept in another series is copied in.
+fn keep_bead(s: &mut Series, series: &str, code: &str, exact: &ByKey, any: &ByCode) -> bool {
+    if let Some(p) = s.profiles.iter_mut().find(|p| p.code == code) {
+        p.role = Role::Bead;
+        return true;
+    }
+    let found = exact.get(&(series.to_string(), code.to_string())).or_else(|| any.get(code));
+    let Some(p) = found.filter(|_| s.profiles.len() < limits::MAX_CATALOG_ITEMS) else { return false };
+    let mut p = p.clone();
+    p.role = Role::Bead;
+    s.profiles.push(p);
+    true
 }
 
 /// The mill-finish colour's code, added to `colours` (kept sorted) if missing; the first colour
