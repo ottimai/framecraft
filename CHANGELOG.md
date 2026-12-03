@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
 ### Added
 
 - Glazing accessories (M1.bd): what a supplier's glazing table makes each light take with its
