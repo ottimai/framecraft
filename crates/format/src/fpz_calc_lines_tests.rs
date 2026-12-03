@@ -631,3 +631,20 @@ fn a_drawing_without_a_code_or_lines_is_refused_never_panicking() {
         let _ = profile_from_dxf("X", frame.get(..n).unwrap_or_default(), DxfOptions::default());
     }
 }
+
+#[test]
+fn a_drawing_in_other_units_is_read_in_millimetres_when_that_makes_sense() {
+    use super::{DxfOptions, profile_from_dxf};
+    let header = |unit: &str| format!("  0\r\nSECTION\r\n  2\r\nHEADER\r\n  9\r\n$INSUNITS\r\n 70\r\n{unit}\r\n  0\r\nENDSEC\r\n").into_bytes();
+    // In metres: 0.06 × 0.045 is 60 × 45 mm.
+    let mut metres = header("6");
+    metres.extend(drawn(0.06, 0.045, false, "Anta", &[]));
+    let r = profile_from_dxf("M1", &metres, DxfOptions::default()).unwrap();
+    assert_eq!((r.profile.face, r.profile.depth, r.note.as_deref()), (45.0, 60.0, None));
+    // Drawn in millimetres on an inch template: 60 inches would be 1.5 m, so millimetres.
+    let mut inches = header("1");
+    inches.extend(drawn(60.0, 45.0, false, "Anta", &[]));
+    let r = profile_from_dxf("I1", &inches, DxfOptions::default()).unwrap();
+    assert_eq!((r.profile.face, r.profile.depth), (45.0, 60.0));
+    assert!(r.note.as_deref().is_some_and(|n| n.contains("read as millimetres")), "{:?}", r.note);
+}

@@ -55,7 +55,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 29;
+pub const IMPORT_VERSION: u32 = 30;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -437,8 +437,9 @@ pub struct DxfProfile {
 }
 
 /// Profile `code` from a DXF drawing of its section alone: a supplier's CAD file, or a drawing
-/// taken out of a profile archive. Its face and depth are the drawing's extent (the face from
-/// the calculation lines when the drawing marks them), its section the drawing's outline, its
+/// taken out of a profile archive, in millimetres or in the units its header gives. Its face and
+/// depth are the drawing's extent (the face from the calculation lines when the drawing marks
+/// them), its section the drawing's outline, its
 /// description, bar length and weight from the drawing's attributes when it has them. Everything
 /// a node file or a series' tables would give (glass bites, overlaps, prices) is left at zero,
 /// to be filled in like any other profile.
@@ -447,7 +448,23 @@ pub fn profile_from_dxf(code: &str, bytes: &[u8], options: DxfOptions) -> Result
     if code.is_empty() {
         return Err(FormatError::Drawing("the profile needs a code".into()));
     }
-    let (mut profile, calc, note) = profile(code, bytes, options.turned).map_err(FormatError::Drawing)?;
+    let mut d = dxf::parse(bytes).map_err(|e| FormatError::Drawing(e.to_string()))?;
+    // A drawing in other units is scaled to millimetres, unless that makes its section implausible:
+    // drawings made in millimetres on an inch template say inches.
+    let mut unit_note = None;
+    if let (Some(k), Some(bb)) = (d.mm_per_unit.filter(|k| (*k - 1.0).abs() > 1e-9), d.bbox()) {
+        let side = |k: f64| (bb[2] - bb[0]).max(bb[3] - bb[1]) * k;
+        if (1.0..=1000.0).contains(&side(k)) {
+            d.scale(k);
+        } else {
+            unit_note = Some(format!("its header gives {k} mm a unit, which would make it {:.0} mm across: read as millimetres", side(k)));
+        }
+    }
+    let (mut profile, calc, note) = profile_of(code, &d, options.turned).map_err(FormatError::Drawing)?;
+    let note = match (note, unit_note) {
+        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+        (a, b) => a.or(b),
+    };
     if let Some(role) = options.role {
         profile.role = role;
     }
@@ -462,8 +479,13 @@ pub fn profile_from_dxf(code: &str, bytes: &[u8], options: DxfOptions) -> Result
 /// lines is read with its face along x when `turn`.
 fn profile(code: &str, bytes: &[u8], turn: bool) -> Result<(Profile, Option<Calc>, Option<String>), String> {
     let d = dxf::parse(bytes).map_err(|e| e.to_string())?;
+    profile_of(code, &d, turn)
+}
+
+/// [`profile`] of a drawing already read.
+fn profile_of(code: &str, d: &dxf::Drawing, turn: bool) -> Result<(Profile, Option<Calc>, Option<String>), String> {
     let Some(bbox) = d.bbox() else { return Err("the drawing has no lines or arcs".into()) };
-    let calc = calc_lines::calc_of(&d, bbox);
+    let calc = calc_lines::calc_of(d, bbox);
     // A turned drawing has its face along x: swap the axes, then read it like any other, each axis
     // from the side the drawing's local frame starts it at.
     let turned = calc.map_or(turn, |c| c.turned);

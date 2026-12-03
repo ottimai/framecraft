@@ -7,6 +7,19 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Added
+
+- Import profiles from DXF reads drawings made in other CAD programs (M1.ax): blocks drawn where
+  they are inserted (scaled, turned, mirrored, repeated in columns and rows, blocks within
+  blocks), splines and ellipses, and the drawing's units. A drawing in centimetres, metres or
+  inches comes in in millimetres; one that says inches but was drawn in millimetres (a common
+  template mix-up) is read as millimetres, with a note.
+
+### Changed
+
+- Supplier archives are read again the next time they are imported, as the drawings of a few of
+  them insert blocks that are now drawn.
+
 ## [0.5.0] - 2026-12-03
 
 Profiles from DXF drawings: point FrameCraft at a folder of section drawings, a USB stick's for
