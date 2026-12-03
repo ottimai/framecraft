@@ -21,6 +21,15 @@
 //!   bead as `series|code`; a second bead; …; the row's kind (one row per family, thickness and
 //!   rebate). A row of kind 2 with two beads has the first at a light's bottom and the second on
 //!   the other sides.
+//! - `.PNF`: what a glazing row takes with it for each light (the incumbent's glazing-table
+//!   accessories): family id; glass thickness; rebate; item kind; maker; series; code;
+//!   description; quantity; optional; measure; formula; …; a length offset in field 15; …; the
+//!   size system in field 27 (1 size ranges, 2 a count by distance), as a kit row two fields on.
+//!   Taken: accessories by the piece (kind 1) with no formula, and gaskets by the metre (kind 4)
+//!   measured on the light's glass by the measure code (`1` its height, `2` its width, `3` its
+//!   perimeter, `4` three sides, `5` a formula of its width and height), the quantity multiplying
+//!   them, of an accessory the archive lists. Optional rows, other kinds, length offsets and rows
+//!   on a size system are counted and left out.
 //!
 //! What the uses, rebates and glazing rows make of a series is in the `setup` module.
 //!
@@ -30,7 +39,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{Accessory, Colour, Glass, Kit, Series, Treatment, Unit};
+use framecraft_catalog::{Accessory, Colour, Glass, Kit, KitItem, MAX_KIT_FACTOR, Series, Treatment, Unit};
 use framecraft_geom::limits;
 
 use super::colours::Finishes;
@@ -70,6 +79,11 @@ pub(super) struct Tables {
     /// Glazing rebate (mm) by series and profile code.
     rebates: BTreeMap<(String, String), f64>,
     glazing: Glazing,
+    /// What each glazing row takes with it, by family id, rebate and glass thickness (tenths of a
+    /// mm), in the table's order with an accessory's rows added up.
+    glazing_items: BTreeMap<(String, i64, i64), Vec<KitItem>>,
+    /// `.PNF` rows left out: optional, of another kind, with a formula, an offset or a size system.
+    glazing_items_left_out: usize,
     kits: Kits,
     finishes: Finishes,
     /// Rows that didn't parse, by table.
@@ -96,6 +110,11 @@ pub struct TableCounts {
     pub defaults: usize,
     /// Series given glazing-bead rules.
     pub beads: usize,
+    /// Bead rules given the accessories their glazing takes (`.PNF`).
+    pub bead_rules_with_items: usize,
+    /// `.PNF` rows left out: optional, of another kind, with a formula, an offset or a size system,
+    /// or of an accessory the archive doesn't list.
+    pub glazing_items_left_out: usize,
     pub kits: usize,
     /// Kit rows left out: not accessories by the piece, gaskets by the metre or profiles cut to
     /// length, or on a formula, condition or distance that is not read.
@@ -199,7 +218,7 @@ fn pick<K: Ord, T>(map: &mut BTreeMap<K, Picked<T>>, key: K, mill: bool, value: 
 impl Tables {
     /// Whether `ext` (lowercase, without the dot) names a table this reader takes.
     pub(super) fn takes(ext: &str) -> bool {
-        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "kit" | "kgo" | "kps" | "knf" | "cls" | "ccp")
+        matches!(ext, "pro" | "fit" | "glt" | "gla" | "clr" | "pru" | "pri" | "prt" | "pns" | "pnf" | "kit" | "kgo" | "kps" | "knf" | "cls" | "ccp")
     }
 
     /// Reads one table file.
@@ -219,7 +238,8 @@ impl Tables {
                 "pru" => self.uses(field(0), field(1), f.get(2..3).unwrap_or_default()),
                 "pri" => self.uses(field(0), field(1), f.get(4..f.len().min(14)).unwrap_or_default()),
                 "prt" => self.rebate(field(0), field(1), field(5)),
-                "pns" => self.glazing_row(field(4), field(5), field(6), [field(7), field(8)], field(1), field(11)),
+                "pns" => self.glazing_row(field(4), field(5), field(6), [field(7), field(8)], [field(0), field(1)], field(11)),
+                "pnf" => self.glazing_item(&f),
                 "kit" => self.kits.row(&f),
                 "kgo" => self.kits.group(&f),
                 "kps" => self.kits.link(&f),
@@ -237,6 +257,7 @@ impl Tables {
                     "pru" | "pri" => "profile uses",
                     "prt" => "profile list",
                     "pns" => "glazing",
+                    "pnf" => "glazing accessories",
                     "kit" => "kits",
                     "kgo" => "kit choice groups",
                     "kps" => "kit series links",
@@ -364,7 +385,8 @@ impl Tables {
     /// kind. A row of kind 2 with a second bead puts the first at a light's bottom and the second
     /// on the other sides (three snap-in beads over a clipped one); any other row has its first
     /// bead all round.
-    fn glazing_row(&mut self, series: &str, thickness: &str, rebate: &str, beads: [&str; 2], family: &str, kind: &str) -> bool {
+    fn glazing_row(&mut self, series: &str, thickness: &str, rebate: &str, beads: [&str; 2], family: [&str; 2], kind: &str) -> bool {
+        let [id, family] = family;
         let t = num(thickness).filter(|t| *t > 0.0 && *t <= MAX_GLASS_MM);
         let r = num(rebate).filter(|r| *r >= 0.0 && *r <= MAX_REBATE_MM);
         let (Some(t), Some(r), false) = (t, r, series.is_empty()) else { return false };
@@ -381,11 +403,12 @@ impl Tables {
         if first_code.is_empty() {
             return false;
         }
+        let id = clip(id).to_ascii_uppercase();
         let row = match split(second) {
             (series, code) if !code.is_empty() && kind.trim() == "2" => {
-                setup::RowBeads { series, code, bottom_series: first_series, bottom: first_code }
+                setup::RowBeads { series, code, bottom_series: first_series, bottom: first_code, id, items: Vec::new() }
             }
-            _ => setup::RowBeads { series: first_series, code: first_code, ..setup::RowBeads::default() },
+            _ => setup::RowBeads { series: first_series, code: first_code, id, ..setup::RowBeads::default() },
         };
         let family: String = family.trim().chars().take(limits::MAX_TEXT).collect();
         let families = self.glazing.entry(series.to_string()).or_default();
@@ -400,6 +423,49 @@ impl Tables {
         };
         let Some((_, rows)) = families.get_mut(at) else { return false };
         rows.entry(setup::tenths(r)).or_default().entry(setup::tenths(t)).or_insert(row);
+        true
+    }
+
+    /// A `.PNF` row: one accessory a glazing row takes for each light. False when it has no family
+    /// id, code, thickness, rebate or usable quantity; true, counted, when it is left out.
+    fn glazing_item(&mut self, f: &[&str]) -> bool {
+        let field = |i: usize| f.get(i).copied().unwrap_or_default();
+        let id = clip(field(0)).to_ascii_uppercase();
+        let code = clip(field(6));
+        let t = num(field(1)).filter(|t| *t > 0.0 && *t <= MAX_GLASS_MM);
+        let r = num(field(2)).filter(|r| *r >= 0.0 && *r <= MAX_REBATE_MM);
+        let qty = num(field(8)).filter(|q| *q > 0.0 && *q <= f64::from(limits::MAX_QTY));
+        let (Some(t), Some(r), Some(qty), false, false) = (t, r, qty, id.is_empty(), code.is_empty()) else { return false };
+        let plain = |s: &str| s.trim().is_empty() || num(s).is_some_and(|v| v == 0.0);
+        let offset = plain(field(14));
+        let system = plain(field(26));
+        let item = match field(3).trim() {
+            "1" if field(11).trim().is_empty() => Some(KitItem::each(code.clone(), qty)),
+            // The measure code is written as a number (`3.0000`).
+            "4" => num(field(10))
+                .filter(|m| m.fract() == 0.0 && (1.0..=5.0).contains(m))
+                .and_then(|m| kits::measure(&format!("{m}"), field(11)))
+                .map(|(w, h)| KitItem::length(code.clone(), 1.0, (qty * w).min(MAX_KIT_FACTOR), (qty * h).min(MAX_KIT_FACTOR))),
+            _ => None,
+        };
+        let key = (id, setup::tenths(r), setup::tenths(t));
+        let room = self.glazing_items.contains_key(&key) || self.glazing_items.len() < limits::MAX_CATALOG_ITEMS;
+        let (Some(item), true, true, false, true) = (item, offset, system, field(9).trim() == "1", room) else {
+            self.glazing_items_left_out += 1;
+            return true;
+        };
+        let items = self.glazing_items.entry(key).or_default();
+        let length = item.width != 0.0 || item.height != 0.0;
+        let full = items.len() >= limits::MAX_CATALOG_ITEMS;
+        match items.iter_mut().find(|i| i.accessory == code && (i.width != 0.0 || i.height != 0.0) == length) {
+            // An accessory listed twice for one row adds up, as the incumbent counts both.
+            Some(i) if length => {
+                (i.width, i.height) = ((i.width + item.width).min(MAX_KIT_FACTOR), (i.height + item.height).min(MAX_KIT_FACTOR));
+            }
+            Some(i) => i.qty = (i.qty + item.qty).min(f64::from(limits::MAX_QTY)),
+            None if !full => items.push(item),
+            None => self.glazing_items_left_out += 1,
+        }
         true
     }
 
@@ -444,7 +510,10 @@ impl Tables {
             .take(limits::MAX_CATALOG_ITEMS)
             .collect();
         let mut colours: Vec<Colour> = self.colours.into_values().take(limits::MAX_CATALOG_ITEMS).collect();
+        let listed: BTreeSet<&str> = accessories.iter().map(|a| a.code.as_str()).collect();
+        counts.glazing_items_left_out = self.glazing_items_left_out + join_glazing_items(&mut self.glazing, &self.glazing_items, &listed);
         let SetupCounts { roles, defaults, beads } = setup::set_up(series, &self.uses, &self.rebates, &self.glazing, &glass, &mut colours);
+        counts.bead_rules_with_items = series.iter().flat_map(|s| &s.beads).filter(|b| !b.items.is_empty()).count();
         counts.roles = roles;
         counts.defaults = defaults;
         counts.beads = beads;
@@ -477,4 +546,19 @@ impl Tables {
         counts.colours = colours.len();
         Added { accessories, glass, colours, kits, treatments, counts }
     }
+}
+
+/// Gives each glazing row the accessories `found` lists for it (by family id, rebate and glass
+/// thickness), of accessories in `listed`; returns how many items name another accessory, left
+/// out.
+fn join_glazing_items(glazing: &mut Glazing, found: &BTreeMap<(String, i64, i64), Vec<KitItem>>, listed: &BTreeSet<&str>) -> usize {
+    for (_, rows) in glazing.values_mut().flatten() {
+        for (r, by_thickness) in rows.iter_mut() {
+            for (t, row) in by_thickness.iter_mut() {
+                let Some(items) = found.get(&(row.id.clone(), *r, *t)) else { continue };
+                row.items = items.iter().filter(|i| listed.contains(i.accessory.as_str())).cloned().collect();
+            }
+        }
+    }
+    found.values().flatten().filter(|i| !listed.contains(i.accessory.as_str())).count()
 }

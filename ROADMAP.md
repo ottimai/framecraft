@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bb: glazing bead families and a bead per side of a light) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bd: glazing accessories, the glass gaskets and corner pieces of each light) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -85,6 +85,14 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.bd: glazing accessories. The archive's `.PNF` table (FP Pro's
+  `AccessoriRiempimenti`, checked in its database in the VM) imports with each bead rule: the
+  glass gaskets measured round the light's glass and pieces such as the beads' corners, counted
+  per light, by the light's bead family. Against the fittings FP Pro saved on the glass of 138
+  styles that calculate, all are in the estimate for 101 (none before), the glass sizes
+  unchanged (112 match); tried on Windows (TOP65 casement: D4010003 and D4210042, 3.7 m each,
+  the glass's perimeter, as FP Pro's style). The Database writes a bead rule's items in its
+  row, and a long list field scrolls in its box.
 - **2026-12-03** · M1.bb: glazing bead families and a bead per side of a light. A series' glazing
   table names a bead family on each row (Domal's TOP65 has eight, one a 3+1 with a clipped bottom
   bead under three snap-in ones); the import keeps each family and its bottom bead, a light picks

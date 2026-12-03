@@ -4,8 +4,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use framecraft_catalog::{
-    Applies, Catalog, Chosen, Glass, HardwareSet, Kit, KitAlternatives, KitDim, KitRule, KitSizes, Measure, MeetingRule, Pick, Profile, Role, Series,
-    Unit,
+    Applies, Catalog, Chosen, Glass, HardwareSet, Kit, KitAlternatives, KitDim, KitItem, KitRule, KitSizes, Measure, MeetingRule, Pick, Profile,
+    Role, Series, Unit,
 };
 use framecraft_doc::{CellPath, Edge, Hand, Layout, Light, Opening, Position, Region, SideProfiles};
 use framecraft_geom::{Joint, MeetingKind, Point, Rect, Side, Sides, cut_length, inset, joint_angle, member_outline};
@@ -572,12 +572,19 @@ fn light_name(path: &CellPath) -> String {
 /// A light's glazing beads, one per side in [`Side::ALL`] order.
 type Beads<'a> = [&'a Profile; 4];
 
+/// How a light is glazed: its beads, when it has any, and what its glazing takes with it for the
+/// light (the bead rule's items: gaskets round the glass, corner pieces).
+struct Glazed<'a> {
+    beads: Option<Beads<'a>>,
+    items: &'a [KitItem],
+}
+
 /// A light's glazing beads in [`Side::ALL`] order, for glass `glass` in a holder of glazing
 /// rebate `rebate` mm: each side's chosen bead, else its family's (the incumbent's glazing-table
 /// combination, whose bottom bead may differ from the other three); a side with neither takes the
 /// top's, else any side's. None when no side has one. A family with no bead for the glass gives
-/// way to the first that has one, warned.
-fn light_beads<'a>(series: &'a Series, light: &Light, glass: &Glass, rebate: f64, name: &str, warnings: &mut Vec<String>) -> Option<Beads<'a>> {
+/// way to the first that has one, warned. The items are those of the rule the family gives.
+fn light_beads<'a>(series: &'a Series, light: &Light, glass: &Glass, rebate: f64, name: &str, warnings: &mut Vec<String>) -> Glazed<'a> {
     let rule = series.bead_rule(glass.thickness, rebate, &light.bead_family);
     let family = light.bead_family.trim();
     if !family.is_empty() && rule.is_some_and(|r| !r.family.eq_ignore_ascii_case(family)) {
@@ -592,8 +599,9 @@ fn light_beads<'a>(series: &'a Series, light: &Light, glass: &Glass, rebate: f64
         let chosen = picked(series, light.beads.get(side), &what, warnings);
         *slot = chosen.or_else(|| rule.and_then(|r| series.profile(r.bead_on(side)).ok()));
     }
-    let first = beads.iter().flatten().next().copied()?;
-    Some(beads.map(|b| b.unwrap_or(first)))
+    let items = rule.map_or(&[][..], |r| &r.items[..]);
+    let beads = beads.iter().flatten().next().copied().map(|first| beads.map(|b| b.unwrap_or(first)));
+    Glazed { beads, items }
 }
 
 /// The bead on `side` of a light's beads given in [`Side::ALL`] order.
@@ -900,7 +908,7 @@ fn sash_ring<'a>(
     series: &'a Series,
     meet: Option<&Meet<'_>>,
     warnings: &mut Vec<String>,
-) -> Result<(Rect, Rect, Rect, Option<Beads<'a>>), CalcError> {
+) -> Result<(Rect, Rect, Rect, Glazed<'a>), CalcError> {
     let opening = light.opening;
     let mut sides = leaf_sides(series, light, path, warnings)?;
     let mut so = grow(rect, per_side(&sides, |p| p.overlap));
@@ -920,8 +928,8 @@ fn sash_ring<'a>(
         return Err(CalcError::Invalid(format!("{} is too small for a {} mm sash", light_name(path), leaf.face)));
     }
     // The beads first: where the glass sits on each side is where that side's bead holds it.
-    let beads = light_beads(series, light, glass, leaf.rebate, &light_name(path), warnings);
-    let bite = |side: Side| on_side(&sides, side).0.bite_with(bead_on(beads.as_ref(), side), glass);
+    let glazed = light_beads(series, light, glass, leaf.rebate, &light_name(path), warnings);
+    let bite = |side: Side| on_side(&sides, side).0.bite_with(bead_on(glazed.beads.as_ref(), side), glass);
     let pane = grow(inner, Sides { top: bite(Side::Top), right: bite(Side::Right), bottom: bite(Side::Bottom), left: bite(Side::Left) });
     if !has_room(pane) {
         return Err(CalcError::Invalid(format!("{} is too small for its glass, set back from the sash", light_name(path))));
@@ -930,7 +938,7 @@ fn sash_ring<'a>(
     if !opening.is_door() {
         sash_size_warnings(&light_name(path), so, series, warnings);
     }
-    Ok((so, inner, pane, beads))
+    Ok((so, inner, pane, glazed))
 }
 
 /// The kit rules an opening sash of this kind takes, beside the ones every sash takes.
@@ -1084,6 +1092,8 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
     // How far a light's glass, held by `bead`, enters the profile on `side`.
     let bite_for = |e: Edge, side: Side, bead: Option<&Profile>, glass: &Glass| holder_for(e, side).map_or(0.0, |p| p.bite_with(bead, glass));
     let mut kit_items: Vec<(Applies, Measures)> = Vec::new();
+    // Each glazed light's bead-rule items and its glass.
+    let mut glazing: Vec<(&[KitItem], Rect)> = Vec::new();
     for (i, d) in layout.dividers.iter().enumerate() {
         let Some(p) = div.get(i).copied().flatten() else { continue };
         let (role, what) = if d.is_vertical() { (Role::Mullion, "mullion") } else { (Role::Transom, "transom") };
@@ -1132,25 +1142,29 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
         let opening = r.light.opening;
         // The glazing beads are the series' ones for the glass in the rebate of the profile at the
         // light's top; the light's bead is its top one.
-        let (sash_rect, visible, pane, bead) = if opening.has_sash() {
+        let (sash_rect, visible, pane, glazed) = if opening.has_sash() {
             let meet = meet_for(&layout, r, series, &mut warnings)?;
-            let (so, inner, pane, bead) = sash_ring(&mut members, rect, &r.path, &r.light, &glass, series, meet.as_ref(), &mut warnings)?;
+            let (so, inner, pane, glazed) = sash_ring(&mut members, rect, &r.path, &r.light, &glass, series, meet.as_ref(), &mut warnings)?;
             if let Some(cover) = meet.as_ref().and_then(|m| m.cover.as_ref()) {
                 cover_member(&mut members, so, cover, opening.is_door(), &r.path)?;
             }
-            (Some(so), inner, pane, bead)
+            (Some(so), inner, pane, glazed)
         } else {
             let rebate = holder_for(r.edge(Side::Top), Side::Top).map_or(0.0, |p| p.rebate);
-            let bead = light_beads(series, &r.light, &glass, rebate, &name, &mut warnings);
-            let on = |side: Side| bite_for(r.edge(side), side, bead_on(bead.as_ref(), side), &glass);
+            let glazed = light_beads(series, &r.light, &glass, rebate, &name, &mut warnings);
+            let on = |side: Side| bite_for(r.edge(side), side, bead_on(glazed.beads.as_ref(), side), &glass);
             let bite = Sides { top: on(Side::Top), right: on(Side::Right), bottom: on(Side::Bottom), left: on(Side::Left) };
             let pane = grow(rect, bite);
             if !has_room(pane) {
                 return Err(CalcError::Invalid(format!("{name} is too small for its glass, set back from the members round it")));
             }
-            (None, rect, pane, bead)
+            (None, rect, pane, glazed)
         };
-        let bead = match bead {
+        // What the glazing takes with it is measured round this light's glass.
+        if !glazed.items.is_empty() {
+            glazing.push((glazed.items, pane));
+        }
+        let bead = match glazed.beads {
             Some(b) => {
                 let [top, ..] = b;
                 ring_of(&mut members, visible, top.joint, b.map(|p| (p, Role::Bead)), false, Some(&r.path));
@@ -1237,6 +1251,12 @@ pub fn bom(position: &Position, catalog: &Catalog) -> Result<Bom, CalcError> {
             let items = used.items(taken, out.choices, out.warnings);
             add_lines(&mut out, items, catalog, series)?;
         }
+    }
+    // Each light's glazing accessories, on its glass's width and height.
+    for (items, pane) in &glazing {
+        let sizes = KitSizes { width: pane.width(), height: pane.height(), ..KitSizes::default() };
+        let takes = items.iter().map(|i| Take { code: &i.accessory, n: qty as f64 * i.amount(sizes), cut: None }).collect();
+        add_lines(&mut out, takes, catalog, series)?;
     }
     // The hardware set the position takes: each sash it fits takes the set's kit for its hand.
     hardware_lines(position, catalog, series, &sashes, qty as f64, on, &mut out)?;

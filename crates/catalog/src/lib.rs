@@ -352,6 +352,12 @@ pub struct BeadRule {
     /// under three snap-in ones); empty: `profile` all round.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub bottom: String,
+    /// What the glazing takes with it for each light (the incumbent's glazing-table accessories:
+    /// the glass gaskets that fill the rebate round this glass, corner pieces): accessories by the
+    /// piece, and lengths whose width and height factors measure the light's glass. Plain items
+    /// only: no conditions, counts by distance, choices, profiles or cut lengths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<KitItem>,
 }
 
 impl BeadRule {
@@ -1195,6 +1201,20 @@ impl Catalog {
                 if p.role != Role::Bead {
                     return Err(CatalogError::Invalid(format!("series {}: bead rule names `{}`, a {}", s.code, p.code, p.role.name())));
                 }
+            }
+            count("bead rule items", b.items.len())?;
+            for i in &b.items {
+                let what = |w: &str| format!("series {} bead rule {} {w} of {}", s.code, b.profile, i.accessory);
+                if i.profile || i.cut.is_some() || i.choice.is_some() || i.every.is_some() || !i.when.is_empty() {
+                    return Err(CatalogError::Invalid(format!(
+                        "series {}: bead rule {} item {} must be an accessory by the piece or a length",
+                        s.code, b.profile, i.accessory
+                    )));
+                }
+                self.accessory(&i.accessory)?;
+                check_range(&what("quantity"), i.qty, 0.0, f64::from(limits::MAX_QTY))?;
+                check_range(&what("width factor"), i.width, 0.0, MAX_KIT_FACTOR)?;
+                check_range(&what("height factor"), i.height, 0.0, MAX_KIT_FACTOR)?;
             }
         }
         let mut meetings = std::collections::BTreeSet::new();

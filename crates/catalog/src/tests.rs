@@ -582,8 +582,15 @@ fn meeting_rules_are_looked_up_and_validated() {
 #[test]
 fn the_bead_follows_the_holders_rebate_and_the_holder_its_bead() {
     let mut c = demo70().unwrap();
-    let rule =
-        |profile: &str, rebate: f64| BeadRule { min: 20.0, max: 30.0, profile: profile.into(), rebate, family: String::new(), bottom: String::new() };
+    let rule = |profile: &str, rebate: f64| BeadRule {
+        min: 20.0,
+        max: 30.0,
+        profile: profile.into(),
+        rebate,
+        family: String::new(),
+        bottom: String::new(),
+        items: Vec::new(),
+    };
     // B24 for a 20 mm rebate, B28 for any, B24 again for a 30 mm one; no rule for 25 mm.
     c.series[0].beads = vec![rule("D70-B24", 20.0), rule("D70-B28", 0.0), rule("D70-B24", 30.0)];
     let s = c.series("D70").unwrap();
@@ -669,6 +676,30 @@ fn a_profile_holding_its_glass_places_it_as_its_own_nodes_do_when_no_bead_does()
 }
 
 #[test]
+fn a_bead_rules_items_are_known_plain_accessories() {
+    use super::{KitItem, KitRange};
+    let mut c = demo70().unwrap();
+    let rule = |items: Vec<KitItem>| BeadRule {
+        min: 20.0,
+        max: 30.0,
+        profile: "D70-B24".into(),
+        rebate: 0.0,
+        family: String::new(),
+        bottom: String::new(),
+        items,
+    };
+    // A gasket round the glass and four corner pieces.
+    c.series[0].beads = vec![rule(vec![KitItem::length("A-HDL", 1.0, 2.0, 2.0), KitItem::each("A-HDL", 4.0)])];
+    c.validate().unwrap();
+    let sized = KitItem { when: vec![KitRange { of: super::KitDim::WIDTH, min: 0.0, max: 900.0 }], ..KitItem::each("A-HDL", 1.0) };
+    for bad in [vec![KitItem::each("NOPE", 1.0)], vec![sized], vec![KitItem::length("A-HDL", 1.0, -2.0, 0.0)], vec![KitItem::each("A-HDL", f64::NAN)]]
+    {
+        c.series[0].beads = vec![rule(bad.clone())];
+        assert!(c.validate().is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn a_bead_family_picks_its_own_beads_and_may_put_another_at_the_bottom() {
     use framecraft_geom::Side;
     let mut c = demo70().unwrap();
@@ -679,6 +710,7 @@ fn a_bead_family_picks_its_own_beads_and_may_put_another_at_the_bottom() {
         rebate: 0.0,
         family: family.into(),
         bottom: bottom.into(),
+        items: Vec::new(),
     };
     // A square bead all round; three rounded beads over a clipped one at the bottom.
     c.series[0].beads = vec![rule("D70-B24", "Square", ""), rule("D70-B28", "Rounded 3+1", "D70-B24"), rule("D70-B24", "Square", "")];

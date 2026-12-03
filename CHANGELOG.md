@@ -7,6 +7,23 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Added
+
+- Glazing accessories (M1.bd): what a supplier's glazing table makes each light take with its
+  glass, FP PRO's glazing-table accessories (the `.PNF` table), now imports with each glazing
+  bead rule: the glass gaskets, measured round the light's glass, and pieces such as the beads'
+  corners, counted per light. The estimate and accessory list carry them: Domal's TOP65 casement
+  now takes its outer glass gasket and its glazing gasket at the glass's perimeter, as FP PRO's
+  saved style does. The Database shows a bead rule's items at the end of its row (`G1 1 2 2 +
+  CN 4`: code, quantity and, for a length, the width and height factors). Optional rows, rows
+  on size ranges and rows with a length offset are not imported yet. Import supplier archives
+  again.
+
+### Fixed
+
+- The Database's record form showed nothing below a long list (an imported series' bead rules
+  filled thousands of lines): a list field now scrolls in a box of at most eight rows.
+
 ## [0.8.0] - 2026-12-03
 
 ### Added

@@ -172,8 +172,15 @@ fn each_light_takes_the_bead_for_its_holders_rebate() {
     let s = &mut cat.series[0];
     // The frame and mullion have a 30 mm rebate, the sash a 40 mm one; 24 mm glass takes B24 in
     // the one, B28 in the other.
-    let rule =
-        |profile: &str, rebate: f64| BeadRule { min: 22.0, max: 26.0, profile: profile.into(), rebate, family: String::new(), bottom: String::new() };
+    let rule = |profile: &str, rebate: f64| BeadRule {
+        min: 22.0,
+        max: 26.0,
+        profile: profile.into(),
+        rebate,
+        family: String::new(),
+        bottom: String::new(),
+        items: Vec::new(),
+    };
     s.beads = vec![rule("D70-B24", 30.0), rule("D70-B28", 40.0)];
     for p in s.profiles.iter_mut() {
         match p.code.as_str() {
@@ -223,6 +230,7 @@ fn the_glass_sits_where_its_bead_seats_that_glass() {
         rebate,
         family: String::new(),
         bottom: String::new(),
+        items: Vec::new(),
     };
     s.beads = vec![rule("D70-B24", 30.0), rule("D70-B28", 40.0)];
     let at = |bead: &str, at: f64| vec![BeadPlace { bead: bead.into(), at }];
@@ -276,6 +284,7 @@ fn each_side_of_a_light_takes_its_own_bead_and_sits_where_it_seats_the_glass() {
         rebate: 0.0,
         family: family.into(),
         bottom: bottom.into(),
+        items: Vec::new(),
     };
     s.beads = vec![rule("Plain", "D70-B28", ""), rule("Clip 3+1", "D70-B28", "D70-B24")];
     let seat = |seat: f64| vec![GlassSeat { glass: "G".into(), thickness, seat }];
@@ -331,6 +340,27 @@ fn each_side_of_a_light_takes_its_own_bead_and_sits_where_it_seats_the_glass() {
     let b = bom(job.positions.front().unwrap(), &cat).unwrap();
     assert_rect(b.lights[1].pane, 694.0, 104.0, 1096.0, 1296.0);
     assert!(b.warnings.iter().any(|w| w.contains("no bead of family `Square`")), "{:?}", b.warnings);
+}
+
+#[test]
+fn each_light_takes_its_glazings_gaskets_round_its_glass_and_its_corner_pieces() {
+    use framecraft_catalog::KitItem;
+    let job = two_light_job(2);
+    let mut cat = cat();
+    let before = bom(job.positions.front().unwrap(), &cat).unwrap();
+    for b in &mut cat.series[0].beads {
+        b.items = vec![KitItem::length("A-GSG", 1.0, 2.0, 2.0), KitItem::each("A-CLF", 4.0)];
+    }
+    cat.validate().unwrap();
+    let after = bom(job.positions.front().unwrap(), &cat).unwrap();
+    let qty = |b: &crate::Bom, code: &str| b.accessories.iter().find(|l| l.code == code).map_or(0.0, |l| l.qty);
+    // Two windows, each with a fixed light and a sash light: a gasket round each glass and four
+    // corners per light.
+    let round: f64 = after.lights.iter().map(|l| 2.0 * (l.pane.width() + l.pane.height()) / 1000.0).sum();
+    assert_eq!(after.lights.len(), 2);
+    assert!((qty(&after, "A-GSG") - qty(&before, "A-GSG") - 2.0 * round).abs() < 1e-9, "{} {}", qty(&after, "A-GSG"), qty(&before, "A-GSG"));
+    assert_eq!(qty(&after, "A-CLF") - qty(&before, "A-CLF"), 2.0 * 2.0 * 4.0);
+    assert_eq!(after.lights.iter().map(|l| l.pane).collect::<Vec<_>>(), before.lights.iter().map(|l| l.pane).collect::<Vec<_>>());
 }
 
 #[test]

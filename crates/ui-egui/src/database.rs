@@ -98,12 +98,66 @@ pub enum Cell {
     Optional,
     /// Text that may be left out, as an optional number may.
     OptionalText,
+    /// Plain kit items that may be left out (a bead rule's glazing accessories): `code qty` or
+    /// `code qty width height`, joined by `+`.
+    Items,
 }
 
 impl Cell {
     fn optional(self) -> bool {
-        matches!(self, Cell::Optional | Cell::OptionalText)
+        matches!(self, Cell::Optional | Cell::OptionalText | Cell::Items)
     }
+}
+
+/// The keys a [`Cell::Items`] item may have; one with others is written as JSON.
+const ITEM_KEYS: [&str; 4] = ["accessory", "qty", "width", "height"];
+
+/// Kit items written as a [`Cell::Items`] cell; None when one isn't a plain item or its code
+/// would not read back (empty, or with a space, `+` or `;`).
+fn items_text(v: &Value) -> Option<String> {
+    let item = |x: &Value| -> Option<String> {
+        let o = x.as_object()?;
+        if o.keys().any(|k| !ITEM_KEYS.contains(&k.as_str())) {
+            return None;
+        }
+        let code = o.get("accessory")?.as_str()?;
+        if code.is_empty() || code.contains(|c: char| c.is_whitespace() || c == '+' || c == ';') {
+            return None;
+        }
+        let qty = number(o.get("qty")?.as_f64()?);
+        let factor = |k: &str| o.get(k).map_or(Some(0.0), Value::as_f64);
+        Some(match (factor("width")?, factor("height")?) {
+            (w, h) if w == 0.0 && h == 0.0 => format!("{code} {qty}"),
+            (w, h) => format!("{code} {qty} {} {}", number(w), number(h)),
+        })
+    };
+    v.as_array()?.iter().map(item).collect::<Option<Vec<_>>>().map(|t| t.join(" + "))
+}
+
+/// A [`Cell::Items`] cell read back as kit items; an error names the part that doesn't read.
+fn items_value(field: &str, cell: &str) -> Result<Value, String> {
+    let bad = |part: &str| trf("`{field}`: write `{value}` as code quantity [width height]", &[("field", &field), ("value", &part)]);
+    let mut items = Vec::new();
+    for part in cell.split('+').map(str::trim).filter(|p| !p.is_empty()).take(MAX_LIST) {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        let num = |w: &str| fmt::parse_num(w).ok_or_else(|| bad(part));
+        let mut o = Map::new();
+        match words[..] {
+            [code, qty] => {
+                o.insert("accessory".into(), Value::from(code));
+                o.insert("qty".into(), Value::from(num(qty)?));
+            }
+            [code, qty, w, h] => {
+                o.insert("accessory".into(), Value::from(code));
+                o.insert("qty".into(), Value::from(num(qty)?));
+                o.insert("width".into(), Value::from(num(w)?));
+                o.insert("height".into(), Value::from(num(h)?));
+            }
+            _ => return Err(bad(part)),
+        }
+        items.push(Value::Object(o));
+    }
+    Ok(Value::Array(items))
 }
 
 /// The list fields of the tables and how each is written.
@@ -125,6 +179,7 @@ const SHAPES: &[(&str, Shape)] = &[
             ("rebate", Cell::Optional),
             ("family", Cell::OptionalText),
             ("bottom", Cell::OptionalText),
+            ("items", Cell::Items),
         ]),
     ),
     ("prices", Shape::Grid),
@@ -157,6 +212,7 @@ fn list_text(shape: Shape, v: &Value) -> Option<String> {
                     .map(|(k, c)| match c {
                         Cell::Text | Cell::OptionalText => Some(o.get(*k).and_then(code).unwrap_or_default()),
                         Cell::Number | Cell::Optional => o.get(*k).map_or(Some(String::new()), num),
+                        Cell::Items => o.get(*k).map_or(Some(String::new()), items_text),
                     })
                     .collect();
                 // Optional numbers left out at the end (a kit item's factors) are not written.
@@ -214,7 +270,9 @@ fn list_value(shape: Shape, name: &str, text: &str) -> Result<Value, String> {
                     if kind.optional() && cell.is_empty() {
                         continue;
                     }
-                    let v = if !matches!(kind, Cell::Text | Cell::OptionalText) {
+                    let v = if *kind == Cell::Items {
+                        items_value(&field, cell)?
+                    } else if !matches!(kind, Cell::Text | Cell::OptionalText) {
                         Value::from(
                             fmt::parse_num(cell)
                                 .ok_or_else(|| trf("`{field}`: `{value}` is not a number", &[("field", &field), ("value", &cell)]))?,
@@ -1043,11 +1101,19 @@ fn field(ui: &mut egui::Ui, f: &mut EditField) {
         FieldKind::List(shape) if matches!(shape, Shape::Rows(_) | Shape::Grid | Shape::Pairs) => {
             let lines = f.value.lines().count().clamp(2, 8);
             let hint = list_hint(shape);
-            ui.add_sized(
-                [WIDTH, ui.spacing().interact_size.y * lines as f32],
-                TextEdit::multiline(&mut f.value).id_salt(("database-field", f.name.as_str())).hint_text(hint.as_str()),
-            )
-            .on_hover_text(hint);
+            let height = ui.spacing().interact_size.y * lines as f32;
+            // A box of at most eight rows that scrolls: a long list (an imported series' bead
+            // rules) would otherwise grow its grid row past the form and hide the fields round it.
+            ScrollArea::vertical().id_salt(("database-field-scroll", f.name.as_str())).max_height(height).min_scrolled_height(height).show(
+                ui,
+                |ui| {
+                    ui.add_sized(
+                        [WIDTH, height],
+                        TextEdit::multiline(&mut f.value).id_salt(("database-field", f.name.as_str())).desired_width(WIDTH).hint_text(hint.as_str()),
+                    )
+                    .on_hover_text(hint);
+                },
+            );
         }
         FieldKind::List(shape) => {
             let h = ui.spacing().interact_size.y;

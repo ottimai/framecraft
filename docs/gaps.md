@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite, each bead's seat for each glass and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads with what their glazing takes (glass gaskets round the glass, corner pieces), kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite, each bead's seat for each glass and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the glazing accessories that are optional, on size ranges or with a length offset, the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared side by side for the main window only, though the incumbent now runs in the dev VM and every screen can be; numbers checked against FP PRO's glass sizes in 169 saved supplier styles, but no cutting list or estimate compared with the incumbent's number for number (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -507,6 +507,32 @@ windows (1.6, 0.6 and 1.3 → 0), Alexia's 74MAGNUM two-sash window (4.0 → 0.6
 hidden-sash window, Alumil's S77 narrow tilt-and-turn and Ponzio's PNT52TT closer. Import the
 archives again (import version 33).
 
+Glazing accessories (M1.bd): the archive's `.PNF` table is FP Pro's glazing-table accessories
+(`AccessoriRiempimenti` in its database, the same columns: family, glass thickness, usable space,
+kind, code, quantity, optional, measure, formulas, length offset, reference dimension, step,
+range, size system), what each glazing row makes a light take with its glass: the glass gaskets
+inside and out, measured round the glass (measure 3, the perimeter, in 47,150 of its 51,048
+gasket rows), and pieces such as the beads' corners. FP Pro's saved styles keep them as fittings
+on each glass node: of the 15,600 glass nodes with fittings in the 20 archives, 7,800 match a
+`.PNF` row of the node's series, glass and beads exactly, 3,800 differ and the rest have no
+glazing row for their series and glass. The import gives each bead rule its row's gaskets and
+pieces (a change of gaskets splitting a thickness range into rules), and a light takes its
+rule's, the gaskets on its glass's width and height, the pieces counted per light.
+FP Pro's style keeps the glazing family it was drawn with on each glass node (`PaneTableCode`,
+the `.PNS` family id); families share beads but not gaskets (Ponzio's NT75TTH beads 50-5106 in
+families with different glass gaskets), so the family is the light's (`style.glazingBead`), not
+guessed from its beads, and a light of no family takes the series' first.
+Taken: 53,516 of the 81,850 rows; left out: optional rows (13,327, the incumbent's pick at the
+glazing), rows on size ranges or counted by distance (14,031), rows with a length offset (546),
+profiles cut to length (593) and pieces on a formula. Against the fittings FP Pro saved on the
+glass of the 138 styles that calculate, each piece and (in 89 of them) the light's family defined
+as saved, every one is in the estimate for 101 (none before; 97 with the series' first family),
+some for 18 and none for 19. Of those 37, 14 are calculated on a glass or rebate other than the
+glazing row's (Twin's `VI` and `AS` glass codes), 12 keep a family with no `.PNF` rows (Twin's
+CX700 structural glazing), 4 an optional gasket picked (Ponzio's NT75TTH, G082D or G083D) and 3
+no family. The glass sizes are unchanged (112 match). Next: optional glazing accessories as picks
+(13,327 rows), then the rows on size ranges. Import the archives again (import version 34).
+
 ### 2. Comparison with the incumbent and its manuals
 
 The incumbent can be used: FP PRO 9.7.1 runs in the dev VM to its main window, and its commands,
@@ -522,6 +548,10 @@ filling (glazing bead and glass, panel bead and panel, glass, panel), then the b
 rule (mitred, the horizontals long, the verticals long), then the lights to fill, the glass and
 bead combination coming from the series' glazing table; Glazing bead and Define profiles set a
 light's beads, which FrameCraft now does with `style.glazingBead` and the `bead` piece (M1.bb).
+FP Pro's database (read in the VM) keeps the glazing-table accessories in `AccessoriRiempimenti`
+with the `.PNF` table's columns in its order, and its DEMO series' rows give an inner and an outer
+glass gasket measured on the perimeter; FrameCraft now imports them with each bead rule (M1.bd).
+The DEMO series has no drawings, so FP Pro can't draw a window of it to show the amounts.
 
 Done: FrameCraft's main window at 1440 × 900 against the manual's main window, Home ribbon and
 Design tab. The Home tab has the same groups and items in the same order. The differences found

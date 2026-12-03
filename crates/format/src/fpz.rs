@@ -55,7 +55,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 33;
+pub const IMPORT_VERSION: u32 = 34;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -252,6 +252,10 @@ pub(crate) fn import_with(name: &str, bytes: &[u8], caps: Caps) -> Result<Import
     report.notes.push(format!(
         "From the archive's use and glazing tables: roles for {} profiles, default profiles for {} series and glazing beads for {}. The defaults are picked, not given by the archive (the first sash and frame by code with a bead for their rebate, a priced one first; the mill-finish colour; the first priced glass a bead holds): check them.",
         counts.roles, counts.defaults, counts.beads
+    ));
+    report.notes.push(format!(
+        "From the archive's glazing accessories (`.PNF`): {} bead rules given what their glazing takes for each light, gaskets measured round the light's glass and accessories by the piece; {} rows left out (optional, on a size range or count by distance, with a length offset, of another kind or of an accessory the archive doesn't list).",
+        counts.bead_rules_with_items, counts.glazing_items_left_out
     ));
     report.notes.push(format!(
         "From the archive's kit table: {} kits from their rows of accessories by the piece and of gaskets by the metre measured on the window's height, width, perimeter, three sides or a formula that adds its width and height (`2*L+3*H`); {} of their items only on some sizes or counted by distance (on the window's width, height, perimeter, three sides, first sash's width or a formula of its width and height); {} rows with other gaskets, profiles, formulas or conditions left out. Kits for a series' one-sash casement, tilt-turn or hopper window or one-leaf door were attached to it in {} series, once per sash of that kind: matched by name, or in {} of them by the archive's kit–series links, check them.",
