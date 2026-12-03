@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.aw: profiles from DXF drawings) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ax: DXF blocks, splines, ellipses and units) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -31,9 +31,9 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 15 | Millimetres only: no inches or feet and inches | Localization | 4–8 | [architecture](architecture.md#files-and-data) |
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
-| 18 | Profiles from DXF drawings (`catalog.importDxf`) read the incumbent's drawings and plain ones made of lines, arcs, circles and polylines; not CAD drawings built from blocks (`INSERT`), splines or ellipses, nor a drawing's units (`$INSUNITS`: read as mm), nor several profiles in one drawing | Supplier data | 2–4 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
+| 18 | Profiles from DXF drawings (`catalog.importDxf`) read the incumbent's drawings and other CAD programs' (lines, arcs, circles, polylines, splines, ellipses, blocks, in the units the header gives); not several profiles in one drawing, nor `.dwg` files | Supplier data | 0.5–1 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
-Total ~270–544 h. To alpha: gaps 1 and 2, ~5–11 h.
+Total ~269–541 h. To alpha: gaps 1 and 2, ~5–11 h.
 
 ## Entries
 
@@ -599,13 +599,12 @@ Database ▸ Catalogs ▸ Import profiles from DXF… (`catalog.importDxf`) read
 section drawings, its subfolders' included, or single drawings, into a series of the job's catalog
 or a new one. It reads the incumbent's own drawings fully (role from the description, face and a
 frame's wing from the calculation lines, weight and bar length from the attributes; an additional
-drawing with an `.ADD` record beside it is left out) and plain drawings by their extent. Checked on
-a real 79-drawing folder from a USB stick (74 profiles, 5 additional drawings left out). Still to
-do for drawings made in other CAD programs:
+drawing with an `.ADD` record beside it is left out) and other drawings by their extent: lines,
+arcs, circles, polylines, splines and ellipses, blocks inserted (scaled, turned, mirrored,
+repeated, nested), in the units the header's `$INSUNITS` gives when that makes a plausible
+section (drawings made in millimetres on an inch template are read as millimetres). Checked on a
+real 79-drawing folder from a USB stick (74 profiles, 5 additional drawings left out). Still to do:
 
-- Blocks (`BLOCKS` and `INSERT`): a drawing whose outline sits in a block reads as empty.
-- Splines and ellipses are skipped, so a curved outline drawn with them is left open.
-- The drawing's units (`$INSUNITS`) are not read: a drawing in inches or metres reads as
-  millimetres.
 - One profile per drawing: a catalog sheet with several sections reads as one profile, refused
   when it is wider than 1 m.
+- `.dwg` files (AutoCAD's own binary format) are not read: save them as DXF.

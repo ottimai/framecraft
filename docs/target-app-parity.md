@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.aw: profiles from DXF drawings) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ax: DXF blocks, splines, ellipses and units) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -14,7 +14,7 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Feature breadth (does each feature exist, weighted) | **~37%** | estimated from the area table below |
 | Ready for real work | **~35%** | estimated (dimension table below) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~270–544 h** one agent | estimated |
+| Remaining to full parity | **~269–541 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -68,12 +68,12 @@ Weighted: 6.75 + 6 + 5 + 6.75 + 4.4 + 4 + 2.4 + 1.4 + 0.4 + 0.2 + 0 = **37.3 of 
 | Features (depth) | 35% | 29% | The area table, discounted because a live command often does less than the incumbent's |
 | Supplier data | 20% | 55% | Real work needs a supplier's series with prices, accessories, glass and rules. Profile drawings, prices, accessories, glass, colours, roles, picked defaults (door leaf, bottom rail and threshold included), glazing beads, kits with their gaskets by the metre, the profiles they cut to length (drive rods, tracks, copied in from a range's common series), their rows by size and by distance and their choice groups (the alternatives picked by default, or the ones an item picks), the kit groups that offer a series' window other kits (an item swaps one in) and its optional add-on kits (an item ticks them), door kits, colour prices per kg and the hardware makers' one-sash selection tables (`.roto`, `.gu`, as hardware sets an item takes by hand) import, and an imported series calculates as it is (picks go in Properties, not in a wizard as the incumbent asks); kit pieces on the handle's height are cut on the item's handle height (the archives store none; the incumbent asks for it, FrameCraft takes it in Properties and warns without one), rows on the outer box (`LBOX`, `HBOX`) on the window's outer size, and rows on the sash's size (`H+AE+AE`, `O1+AE+AE`) on the outer size of the sash the kit is fitted to; each profile's face comes from its drawing's calculation lines, and each sash's overlap, each profile's glass bite and each mullion's reach into the frame from the node files, and each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion (the gap and the rebated stile or cover) from the sash–sash nodes; the makers' two-sash tables, gaskets measured on the sash, rows on other conditions and formulas of other variables (`AE` once, `O2`…, `SX`) do not import |
 | UI/UX fidelity | 15% | 20% | Side by side with the manuals' screenshots, the Home ribbon matches and the window has the same regions. But the Design ribbon overflows, the drawing is flat, the properties have no component tree, the status bar has no coordinates or zoom, and on the canvas you only select and use the right-click menu |
-| File exchange | 10% | 18% | FrameCraft's own job files, `.fpz` profile archives, and profile section drawings as `.dxf` files (a system's drawing folder, a supplier's DXF set, a USB stick), read into a series with their roles, faces, weights and sections. The incumbent's style, block and job files are not read, nor CAD drawings built from blocks, splines or ellipses |
+| File exchange | 10% | 20% | FrameCraft's own job files, `.fpz` profile archives, and profile section drawings as `.dxf` files (a system's drawing folder, a supplier's DXF set, a USB stick; the incumbent's or any CAD program's, blocks, splines, ellipses and units included), read into a series with their roles, faces, weights and sections. The incumbent's style, block and job files are not read, nor `.dwg` drawings |
 | Stability | 10% | 50% | Never-crash lints, a junk-parameter sweep over every command, caps on every input, panics caught and rolled back. Only one short manual run on Windows |
 | Platforms | 5% | 35% | Run only on Windows 11. Linux and macOS untested, the wasm build checked only for compiling |
 | Localization | 5% | 50% | English and Italian throughout the window and the printouts, with Italian number, money and date formats. No other language; millimetres only |
 
-Weighted: 10.15 + 11 + 3 + 1.8 + 5 + 1.75 + 2.5 = **35.2, ~35%** after rounding down.
+Weighted: 10.15 + 11 + 3 + 2 + 5 + 1.75 + 2.5 = **35.4, ~35%** after rounding down.
 
 ## Alpha gate
 
@@ -121,6 +121,15 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-03: M1.ax, DXF drawings from other CAD programs: the reader draws blocks where they are
+  inserted (scaled, turned, mirrored, repeated in columns and rows, nested up to 8 deep, capped at
+  2 million entities drawn), splines (B-splines, rational ones included, span by span; else
+  through their fit or control points) and ellipses, and keeps the header's `$INSUNITS`. A
+  profile drawing in centimetres, metres or inches is read in millimetres when that makes a
+  section of 1 mm to 1 m (seven archive drawings drawn in mm say inches). Of 228,836 archive
+  drawings over 87 archives, 39 insert blocks and none has a spline or an ellipse; the archive
+  importer's version is raised so libraries read them again. File exchange 18 → 20%, ready
+  stays ~35%; gap 18 2–4 → 0.5–1 h, total 269–541 h.
 - 2026-12-03: M1.aw, profiles from DXF drawings (`catalog.importDxf`, Database ▸ Catalogs ▸
   Import profiles from DXF…): a folder of profile section drawings, its subfolders' included, or
   single drawings, imported into a series (named after the folder unless given), in the job's

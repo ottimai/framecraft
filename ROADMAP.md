@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.aw: profiles from DXF drawings) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ax: DXF blocks, splines, ellipses and units) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -18,7 +18,7 @@ channel. This page is the one-page summary; agents choosing work start with
 | Feature breadth | **~37%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~35%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~270–544 h** one agent | estimated |
+| Remaining to full parity | **~269–541 h** one agent | estimated |
 
 Hours are one agent working sequentially, at about one agent-hour per 1,000 added lines
 ([how the hours are calibrated](docs/target-app-parity.md#how-the-hours-are-calibrated)). Grades
@@ -48,7 +48,7 @@ series' rules ([alpha gate](docs/target-app-parity.md#alpha-gate)). Work: suppli
 | Features (depth) | 29% | 229–448 | [target-app-parity](docs/target-app-parity.md#by-feature-area) |
 | Supplier data | 55% | 1–3 | [gaps](docs/gaps.md#1-supplier-catalogs) |
 | UI/UX fidelity | 20% | 32–63 | [gaps](docs/gaps.md#17-interaction-fidelity) |
-| File exchange | 18% | 2–4 (DXF drawings) | [gaps](docs/gaps.md#18-profiles-from-dxf-drawings) |
+| File exchange | 20% | 0.5–1 (DXF drawings) | [gaps](docs/gaps.md#18-profiles-from-dxf-drawings) |
 | Stability | 50% | 6–12, with platforms | [gaps](docs/gaps.md#13-platforms-and-stability) |
 | Platforms | 35% | with stability | [gaps](docs/gaps.md#13-platforms-and-stability) |
 | Localization | 50% | 8–16 | [gaps](docs/gaps.md#14-localization) |
@@ -85,6 +85,13 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.ax: DXF drawings from other CAD programs. The DXF reader now draws blocks
+  where they are inserted (scaled, turned, mirrored, repeated, nested), splines (rational ones
+  included) and ellipses, and reads the header's units: a profile drawing in centimetres, metres
+  or inches comes in in millimetres when that gives a plausible section, else as millimetres with
+  a note (drawings made in mm on an inch template). The archive importer's version is raised, as
+  39 of its 228,836 drawings insert blocks. File exchange 18 → 20%; gap 18 0.5–1 h (several
+  profiles in one drawing, `.dwg`); total 269–541 h.
 - **2026-12-03** · M1.aw: profiles from DXF drawings. Database ▸ Catalogs ▸ Import profiles from
   DXF… (`catalog.importDxf`) reads a folder of profile section drawings (a system's drawing
   folder, a supplier's DXF set, a USB stick), its subfolders' included, or single drawings, into

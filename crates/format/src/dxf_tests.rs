@@ -226,3 +226,150 @@ fn truncated_and_flipped_drawings_never_panic() {
         }
     }
 }
+
+/// A drawing with a `BLOCKS` section holding `blocks` (name, base, body) and `body` as its
+/// entities.
+/// A block definition for [`with_blocks`]: its name, base point and entities.
+type BlockDef = (&'static str, [&'static str; 2], Vec<(i32, &'static str)>);
+
+fn with_blocks(blocks: &[BlockDef], body: &[(i32, &'static str)]) -> Vec<u8> {
+    let mut all = vec![(0, "SECTION"), (2, "BLOCKS")];
+    for (name, base, ents) in blocks {
+        all.extend([(0, "BLOCK"), (8, "0"), (2, *name), (70, "0"), (10, base[0]), (20, base[1]), (30, "0")]);
+        all.extend_from_slice(ents);
+        all.extend([(0, "ENDBLK"), (8, "0")]);
+    }
+    all.extend([(0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES")]);
+    all.extend_from_slice(body);
+    all.extend([(0, "ENDSEC"), (0, "EOF")]);
+    dxf(&all)
+}
+
+/// A 10 × 10 square from its base corner (5, 5), with an attribute prompt.
+fn square() -> Vec<(i32, &'static str)> {
+    let mut v = line("5", "5", "15", "5");
+    v.extend(line("15", "5", "15", "15"));
+    v.extend(line("15", "15", "5", "15"));
+    v.extend(line("5", "15", "5", "5"));
+    v.extend([(0, "ATTDEF"), (10, "5"), (20, "5"), (1, ""), (2, "PROMPT")]);
+    v
+}
+
+fn bbox_close(d: &super::Drawing, want: [f64; 4]) -> bool {
+    d.bbox().is_some_and(|b| b.iter().zip(want).all(|(a, w)| (a - w).abs() < 1e-6))
+}
+
+#[test]
+fn blocks_are_drawn_where_inserted_scaled_turned_and_repeated() {
+    let sq = ("SQ", ["5", "5"], square());
+    // Scaled twice on (100, 50).
+    let d = parse(&with_blocks(std::slice::from_ref(&sq), &[(0, "INSERT"), (2, "sq"), (10, "100"), (20, "50"), (41, "2"), (42, "2")])).unwrap();
+    assert_eq!(d.segments.len(), 4);
+    assert!(bbox_close(&d, [100.0, 50.0, 120.0, 70.0]), "{:?}", d.bbox());
+    assert!(d.attributes.is_empty(), "a block's attribute prompts are not the drawing's data");
+    assert_eq!(d.paths(0.05, 0.01).len(), 1);
+    // Turned a quarter: the square now runs to the left of the point.
+    let d = parse(&with_blocks(std::slice::from_ref(&sq), &[(0, "INSERT"), (2, "SQ"), (10, "0"), (20, "0"), (50, "90")])).unwrap();
+    assert!(bbox_close(&d, [-10.0, 0.0, 0.0, 10.0]), "{:?}", d.bbox());
+    // Three columns 20 apart, and an insert of a block within a block.
+    let two = ("TWO", ["0", "0"], vec![(0, "INSERT"), (2, "SQ"), (10, "0"), (20, "0"), (0, "INSERT"), (2, "SQ"), (10, "0"), (20, "30")]);
+    let d = parse(&with_blocks(&[sq.clone(), two], &[(0, "INSERT"), (2, "TWO"), (10, "0"), (20, "0"), (70, "3"), (44, "20")])).unwrap();
+    assert_eq!(d.segments.len(), 4 * 2 * 3);
+    assert!(bbox_close(&d, [0.0, 0.0, 50.0, 40.0]), "{:?}", d.bbox());
+    // An insert of a block not defined is skipped and counted; an attribute after an insert kept.
+    let d = parse(&with_blocks(&[sq], &[(0, "INSERT"), (2, "NOPE"), (0, "ATTRIB"), (10, "1"), (20, "2"), (1, "x"), (2, "DESC:Telaio")])).unwrap();
+    assert_eq!((d.segments.len(), d.skipped.get("INSERT").copied()), (0, Some(1)));
+    assert_eq!(d.attribute("DESC"), Some("Telaio"));
+}
+
+#[test]
+fn an_arc_scaled_one_way_becomes_an_ellipse_of_lines() {
+    let circle = ("C", ["0", "0"], vec![(0, "CIRCLE"), (10, "0"), (20, "0"), (40, "10")]);
+    let d = parse(&with_blocks(std::slice::from_ref(&circle), &[(0, "INSERT"), (2, "C"), (41, "2"), (42, "1")])).unwrap();
+    assert!(d.segments.iter().all(|s| s.bulge == 0.0));
+    let b = d.bbox().unwrap();
+    assert!((b[0] + 20.0).abs() < 0.05 && (b[2] - 20.0).abs() < 0.05 && (b[1] + 10.0).abs() < 0.05 && (b[3] - 10.0).abs() < 0.05, "{b:?}");
+    // Mirrored, it stays a circle, its arcs sweeping the other way.
+    let d = parse(&with_blocks(&[circle], &[(0, "INSERT"), (2, "C"), (41, "-1"), (42, "1")])).unwrap();
+    assert!(d.segments.iter().all(|s| s.bulge < 0.0));
+    assert!(bbox_close(&d, [-10.0, -10.0, 10.0, 10.0]));
+}
+
+#[test]
+fn blocks_inserted_into_themselves_or_too_often_are_refused_not_looping() {
+    let me = ("ME", ["0", "0"], vec![(0, "INSERT"), (2, "ME")]);
+    assert!(matches!(parse(&with_blocks(&[me], &[(0, "INSERT"), (2, "ME")])), Err(FormatError::Corrupt(_))));
+    // 1000 copies of 1000 copies of 1000 lines.
+    let mut lines = Vec::new();
+    for _ in 0..1000 {
+        lines.extend(line("0", "0", "1", "1"));
+    }
+    let a = ("A", ["0", "0"], lines);
+    let b = ("B", ["0", "0"], vec![(0, "INSERT"), (2, "A"), (70, "1000"), (44, "1")]);
+    let t = std::time::Instant::now();
+    assert!(parse(&with_blocks(&[a.clone(), b.clone()], &[(0, "INSERT"), (2, "B"), (70, "1000"), (44, "1")])).is_err());
+    assert!(t.elapsed().as_secs() < 10);
+    // More copies than one insert may make, a block scaled out of range.
+    assert!(parse(&with_blocks(std::slice::from_ref(&a), &[(0, "INSERT"), (2, "A"), (70, "100"), (71, "100")])).is_err());
+    let far = ("FAR", ["0", "0"], line("0", "0", "10", "10"));
+    assert!(parse(&with_blocks(&[far], &[(0, "INSERT"), (2, "FAR"), (41, "1e7"), (42, "1e7")])).is_err());
+}
+
+#[test]
+fn splines_follow_their_curve() {
+    // A quadratic Bézier from (0, 0) over (10, 10) to (20, 0): its top is (10, 5).
+    let bezier = [(0, "SPLINE"), (70, "8"), (71, "2"), (72, "6"), (73, "3"), (40, "0"), (40, "0"), (40, "0"), (40, "1"), (40, "1"), (40, "1")];
+    let mut body = bezier.to_vec();
+    body.extend([(10, "0"), (20, "0"), (10, "10"), (20, "10"), (10, "20"), (20, "0")]);
+    let d = parse(&entities(&body)).unwrap();
+    assert!(bbox_close(&d, [0.0, 0.0, 20.0, 5.0]), "{:?}", d.bbox());
+    // A quarter of the unit circle as a rational spline: every point on the circle.
+    let mut body = vec![(0, "SPLINE"), (71, "2"), (40, "0"), (40, "0"), (40, "0"), (40, "1"), (40, "1"), (40, "1")];
+    body.extend([(10, "1"), (20, "0"), (41, "1"), (10, "1"), (20, "1"), (41, "0.7071067811865476"), (10, "0"), (20, "1"), (41, "1")]);
+    let d = parse(&entities(&body)).unwrap();
+    assert!(d.segments.len() >= 4);
+    for s in &d.segments {
+        assert!((s.a[0].hypot(s.a[1]) - 1.0).abs() < 1e-9 && (s.b[0].hypot(s.b[1]) - 1.0).abs() < 1e-9, "{s:?}");
+    }
+    // Fit points only, closed: the outline through them.
+    let d = parse(&entities(&[(0, "SPLINE"), (70, "1"), (71, "3"), (11, "0"), (21, "0"), (11, "10"), (21, "0"), (11, "10"), (21, "10")])).unwrap();
+    assert_eq!(d.segments.len(), 3);
+    assert!(d.paths(0.05, 0.01).first().is_some_and(|p| p.closed));
+    // Knots that don't match: its control polygon. Junk degrees and weights never panic.
+    let d = parse(&entities(&[(0, "SPLINE"), (71, "3"), (40, "0"), (10, "0"), (20, "0"), (10, "5"), (20, "5")])).unwrap();
+    assert_eq!(d.segments.len(), 1);
+    for junk in ["-1", "0", "99", "x"] {
+        let _ = parse(&entities(&[(0, "SPLINE"), (71, junk), (40, "0"), (40, "1"), (10, "0"), (20, "0"), (41, "-5")]));
+    }
+}
+
+#[test]
+fn ellipses_flatten_on_their_curve() {
+    let d = parse(&entities(&[(0, "ELLIPSE"), (10, "0"), (20, "0"), (11, "20"), (21, "0"), (40, "0.5")])).unwrap();
+    assert!(bbox_close(&d, [-20.0, -10.0, 20.0, 10.0]), "{:?}", d.bbox());
+    assert!(d.paths(0.05, 0.01).first().is_some_and(|p| p.closed));
+    // The upper half only.
+    let d =
+        parse(&entities(&[(0, "ELLIPSE"), (10, "0"), (20, "0"), (11, "20"), (21, "0"), (40, "0.5"), (41, "0"), (42, "3.141592653589793")])).unwrap();
+    let b = d.bbox().unwrap();
+    assert!(b[1] > -1e-9 && (b[3] - 10.0).abs() < 1e-6, "{b:?}");
+    // A flat or a degenerate one draws nothing.
+    assert!(parse(&entities(&[(0, "ELLIPSE"), (11, "0"), (21, "0"), (40, "0.5")])).unwrap().segments.is_empty());
+    assert!(parse(&entities(&[(0, "ELLIPSE"), (11, "5"), (21, "0"), (40, "7")])).unwrap().segments.is_empty());
+}
+
+#[test]
+fn the_header_gives_the_units() {
+    let with = |unit: &'static str| {
+        let mut all = vec![(0, "SECTION"), (2, "HEADER"), (9, "$INSUNITS"), (70, unit), (0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES")];
+        all.extend(line("0", "0", "1", "1"));
+        all.extend([(0, "ENDSEC"), (0, "EOF")]);
+        parse(&dxf(&all)).unwrap().mm_per_unit
+    };
+    assert_eq!((with("4"), with("1"), with("5"), with("6")), (Some(1.0), Some(25.4), Some(10.0), Some(1000.0)));
+    assert_eq!((with("0"), with("99"), with("x")), (None, None, None));
+    assert_eq!(parse(&entities(&line("0", "0", "1", "1"))).unwrap().mm_per_unit, None);
+    let mut d = parse(&entities(&line("1", "2", "3", "4"))).unwrap();
+    d.scale(10.0);
+    assert!(bbox_close(&d, [10.0, 20.0, 30.0, 40.0]));
+}

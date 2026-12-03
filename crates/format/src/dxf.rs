@@ -1,14 +1,17 @@
 //! A small reader for ASCII DXF drawings, enough for a profile's cross-section.
 //!
-//! Only the `ENTITIES` section is read, and in it only what a section drawing is made of: `LINE`,
-//! `ARC`, `CIRCLE`, `LWPOLYLINE`, `POLYLINE`/`VERTEX`/`SEQEND`, plus `ATTDEF`/`ATTRIB` (profile
-//! archives keep their data in attribute tags). Other sections and entity kinds are skipped and
-//! counted. Every curve is kept as a [`Segment`]: a straight piece or a circular arc given by its
-//! bulge, the tangent of a quarter of its sweep (positive counter-clockwise), the way DXF
-//! polylines store arcs. [`Drawing::paths`] chains the segments into polylines.
+//! The `ENTITIES` section is read, and in it what a section drawing is made of: `LINE`, `ARC`,
+//! `CIRCLE`, `LWPOLYLINE`, `POLYLINE`/`VERTEX`/`SEQEND`, `SPLINE` and `ELLIPSE` (flattened into
+//! short lines), `INSERT` (a block from the `BLOCKS` section, placed, scaled, turned and repeated as
+//! it says, blocks within blocks included), plus `ATTDEF`/`ATTRIB` (profile archives keep their
+//! data in attribute tags). The header's `$INSUNITS` is kept ([`Drawing::mm_per_unit`]). Other
+//! sections and entity kinds are skipped and counted. Every curve is kept as a [`Segment`]: a
+//! straight piece or a circular arc given by its bulge, the tangent of a quarter of its sweep
+//! (positive counter-clockwise), the way DXF polylines store arcs. [`Drawing::paths`] chains the
+//! segments into polylines.
 //!
-//! A drawing is hostile input: numbers are checked finite and bounded, entities and segments are
-//! capped, and binary DXF is refused.
+//! A drawing is hostile input: numbers are checked finite and bounded, entities, segments, blocks
+//! and how deep and often they are inserted are capped, and binary DXF is refused.
 
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
@@ -23,6 +26,18 @@ pub const MAX_SEGMENTS: usize = 500_000;
 pub const MAX_COORD: f64 = 1.0e7;
 /// The most points one arc is flattened into.
 const MAX_ARC_PIECES: usize = 64;
+/// The most block definitions kept.
+const MAX_BLOCKS: usize = 10_000;
+/// How deep blocks may be inserted in blocks.
+const MAX_NESTING: usize = 8;
+/// The most entities drawn, every insert of a block counting its entities again.
+const MAX_DRAWN: usize = 2_000_000;
+/// The most copies one `INSERT` makes (its columns times its rows).
+const MAX_COPIES: i64 = 1_000;
+/// The most pieces a spline's span or an ellipse is flattened into.
+const MAX_CURVE_PIECES: usize = 64;
+/// The highest spline degree read.
+const MAX_DEGREE: usize = 11;
 
 /// A straight piece (bulge 0) or a circular arc from `a` to `b`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,6 +70,9 @@ pub struct Drawing {
     pub attributes: Vec<Attribute>,
     /// Entities of kinds this reader does not use, by kind, counted.
     pub skipped: BTreeMap<String, usize>,
+    /// How many millimetres one drawing unit is, from the header's `$INSUNITS`; `None` when the
+    /// drawing does not say (or says "unitless").
+    pub mm_per_unit: Option<f64>,
 }
 
 /// An arc's centre, radius, start angle and signed sweep (radians).
@@ -165,6 +183,20 @@ impl Drawing {
                 Path { points, closed }
             })
             .collect()
+    }
+
+    /// The drawing scaled by `k` about the origin (`k` > 0): segments and attribute points.
+    pub fn scale(&mut self, k: f64) {
+        if !(k.is_finite() && k > 0.0) {
+            return;
+        }
+        for sg in &mut self.segments {
+            sg.a = [sg.a[0] * k, sg.a[1] * k];
+            sg.b = [sg.b[0] * k, sg.b[1] * k];
+        }
+        for a in &mut self.attributes {
+            a.at = [a.at[0] * k, a.at[1] * k];
+        }
     }
 
     /// The text of the first attribute whose tag is `key`, or `KEY:VALUE` with this key (any
@@ -279,20 +311,182 @@ pub fn parse(bytes: &[u8]) -> Result<Drawing, FormatError> {
         }
         pairs.push((code, value));
     }
-    let mut drawing = Drawing::default();
+    // The header's units and the block definitions, then the entities drawn with them.
+    let (mut blocks, mut bodies, mut units, mut count) = (HashMap::new(), Vec::new(), None, 0usize);
     let mut i = 0;
     while let Some(&(code, value)) = pairs.get(i) {
         i += 1;
-        if code == 0 && value == "SECTION" && pairs.get(i) == Some(&(2, "ENTITIES")) {
-            i += 1;
-            i = read_entities(&pairs, i, &mut drawing)?;
+        if code != 0 || value != "SECTION" {
+            continue;
         }
+        match pairs.get(i) {
+            Some(&(2, "ENTITIES")) => {
+                let (ents, next, _) = split(&pairs, i + 1, &["ENDSEC"], &mut count)?;
+                bodies.push(ents);
+                i = next;
+            }
+            Some(&(2, "BLOCKS")) => i = read_blocks(&pairs, i + 1, &mut blocks, &mut count)?,
+            Some(&(2, "HEADER")) => units = units.or(header_units(&pairs, i + 1)),
+            _ => {}
+        }
+    }
+    let mut drawing = Drawing { mm_per_unit: units, ..Drawing::default() };
+    let mut drawn = 0usize;
+    for ents in &bodies {
+        draw(&mut drawing, ents, Xf::ID, &blocks, 0, &mut drawn)?;
     }
     Ok(drawing)
 }
 
-fn clip(s: &str) -> String {
-    s.chars().take(40).collect()
+/// An entity: its kind and its group codes up to the next entity.
+struct Ent<'a> {
+    kind: &'a str,
+    groups: &'a [(i32, &'a str)],
+}
+
+/// A block definition: its base point and its entities.
+struct Block<'a> {
+    base: [f64; 2],
+    ents: Vec<Ent<'a>>,
+}
+
+/// The entities of `pairs[i..]` up to one of the `ends` markers: them, where reading stopped (past
+/// the marker) and which marker it was. `count` counts every entity read, against
+/// [`MAX_ENTITIES`].
+fn split<'a>(
+    pairs: &'a [(i32, &'a str)],
+    mut i: usize,
+    ends: &[&str],
+    count: &mut usize,
+) -> Result<(Vec<Ent<'a>>, usize, Option<&'a str>), FormatError> {
+    let mut out = Vec::new();
+    while let Some(&(code, kind)) = pairs.get(i) {
+        i += 1;
+        if code != 0 {
+            continue;
+        }
+        if ends.contains(&kind) {
+            return Ok((out, i, Some(kind)));
+        }
+        let start = i;
+        while pairs.get(i).is_some_and(|p| p.0 != 0) {
+            i += 1;
+        }
+        *count += 1;
+        if *count > MAX_ENTITIES {
+            return Err(FormatError::Corrupt(format!("the drawing has more than {MAX_ENTITIES} entities")));
+        }
+        out.push(Ent { kind, groups: pairs.get(start..i).unwrap_or_default() });
+    }
+    Ok((out, i, None))
+}
+
+/// The block definitions of a `BLOCKS` section starting at `pairs[i]`, by name (uppercase); returns
+/// where reading stopped. A name defined twice keeps its first definition.
+fn read_blocks<'a>(
+    pairs: &'a [(i32, &'a str)],
+    mut i: usize,
+    blocks: &mut HashMap<String, Block<'a>>,
+    count: &mut usize,
+) -> Result<usize, FormatError> {
+    while let Some(&(code, kind)) = pairs.get(i) {
+        i += 1;
+        if code != 0 {
+            continue;
+        }
+        match kind {
+            "ENDSEC" => break,
+            "BLOCK" => {
+                let start = i;
+                while pairs.get(i).is_some_and(|p| p.0 != 0) {
+                    i += 1;
+                }
+                let head = pairs.get(start..i).unwrap_or_default();
+                let name = head.iter().find(|p| p.0 == 2).map(|p| p.1.trim().to_ascii_uppercase()).unwrap_or_default();
+                let base = [num(head, 10)?, num(head, 20)?];
+                let (ents, next, end) = split(pairs, i, &["ENDBLK", "ENDSEC"], count)?;
+                i = next;
+                if !name.is_empty() && blocks.len() < MAX_BLOCKS {
+                    blocks.entry(name).or_insert(Block { base, ents });
+                }
+                if end == Some("ENDSEC") {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(i)
+}
+
+/// Millimetres per drawing unit from the `$INSUNITS` of a `HEADER` section starting at `pairs[i]`.
+fn header_units(pairs: &[(i32, &str)], mut i: usize) -> Option<f64> {
+    while let Some(&(code, v)) = pairs.get(i) {
+        if code == 0 && v == "ENDSEC" {
+            return None;
+        }
+        if code == 9 && v == "$INSUNITS" {
+            let unit = pairs.get(i + 1).filter(|p| p.0 == 70).and_then(|p| p.1.trim().parse::<i64>().ok())?;
+            return match unit {
+                1 => Some(25.4),
+                2 => Some(304.8),
+                4 => Some(1.0),
+                5 => Some(10.0),
+                6 => Some(1000.0),
+                9 => Some(0.0254),
+                10 => Some(914.4),
+                13 => Some(0.001),
+                14 => Some(100.0),
+                _ => None,
+            };
+        }
+        i += 1;
+    }
+    None
+}
+
+/// A map of the plane: `x' = m0 x + m1 y + m4`, `y' = m2 x + m3 y + m5`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Xf([f64; 6]);
+
+impl Xf {
+    const ID: Xf = Xf([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+    fn translate([x, y]: [f64; 2]) -> Xf {
+        Xf([1.0, 0.0, 0.0, 1.0, x, y])
+    }
+
+    fn rotate(t: f64) -> Xf {
+        let (s, c) = t.sin_cos();
+        Xf([c, -s, s, c, 0.0, 0.0])
+    }
+
+    fn scale(sx: f64, sy: f64) -> Xf {
+        Xf([sx, 0.0, 0.0, sy, 0.0, 0.0])
+    }
+
+    /// This map after `o`: `o` applied first.
+    fn after(&self, o: &Xf) -> Xf {
+        let ([a0, a1, a2, a3, a4, a5], [b0, b1, b2, b3, b4, b5]) = (self.0, o.0);
+        Xf([a0 * b0 + a1 * b2, a0 * b1 + a1 * b3, a2 * b0 + a3 * b2, a2 * b1 + a3 * b3, a0 * b4 + a1 * b5 + a4, a2 * b4 + a3 * b5 + a5])
+    }
+
+    fn apply(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let m = &self.0;
+        [m[0] * x + m[1] * y + m[4], m[2] * x + m[3] * y + m[5]]
+    }
+
+    /// Whether it turns the plane over (an arc then sweeps the other way).
+    fn flips(&self) -> bool {
+        self.0[0] * self.0[3] - self.0[1] * self.0[2] < 0.0
+    }
+
+    /// Whether it keeps circles circles (turns, moves, mirrors and scales the same both ways).
+    fn conformal(&self) -> bool {
+        let [a, b, c, d, _, _] = self.0;
+        let (n1, n2) = (a * a + c * c, b * b + d * d);
+        (n1 - n2).abs() <= 1e-9 * n1.max(n2).max(1e-300) && (a * b + c * d).abs() <= 1e-9 * n1.max(n2).max(1e-300)
+    }
 }
 
 /// An open `POLYLINE`, filled by the `VERTEX` entities that follow it.
@@ -304,32 +498,20 @@ struct OpenPolyline {
     mirrored: bool,
 }
 
-/// Read entities from `pairs[i..]` up to `ENDSEC`; returns where reading stopped.
-fn read_entities(pairs: &[(i32, &str)], mut i: usize, d: &mut Drawing) -> Result<usize, FormatError> {
-    let mut entities = 0usize;
+/// Draw `ents` through `xf` into `d`, `depth` blocks deep; `drawn` counts every entity drawn.
+fn draw(d: &mut Drawing, ents: &[Ent], xf: Xf, blocks: &HashMap<String, Block>, depth: usize, drawn: &mut usize) -> Result<(), FormatError> {
     let mut poly: Option<OpenPolyline> = None;
-    while let Some(&(code, kind)) = pairs.get(i) {
-        i += 1;
-        if code != 0 {
-            continue;
+    for e in ents {
+        *drawn += 1;
+        if *drawn > MAX_DRAWN {
+            return Err(FormatError::Corrupt(format!("the drawing's blocks draw more than {MAX_DRAWN} entities")));
         }
-        if kind == "ENDSEC" {
-            break;
-        }
-        let start = i;
-        while pairs.get(i).is_some_and(|p| p.0 != 0) {
-            i += 1;
-        }
-        let groups = pairs.get(start..i).unwrap_or_default();
-        entities += 1;
-        if entities > MAX_ENTITIES {
-            return Err(FormatError::Corrupt(format!("the drawing has more than {MAX_ENTITIES} entities")));
-        }
-        match kind {
+        let groups = e.groups;
+        match e.kind {
             "LINE" => {
                 let a = [num(groups, 10)?, num(groups, 20)?];
                 let b = [num(groups, 11)?, num(groups, 21)?];
-                push(d, Segment { a, b, bulge: 0.0 })?;
+                push(d, &xf, Segment { a, b, bulge: 0.0 })?;
             }
             "ARC" => {
                 let (c, r) = ([num(groups, 10)?, num(groups, 20)?], num(groups, 40)?);
@@ -338,11 +520,11 @@ fn read_entities(pairs: &[(i32, &str)], mut i: usize, d: &mut Drawing) -> Result
                 if sweep < 1e-9 {
                     sweep = TAU;
                 }
-                arc(d, c, r, s, sweep, mirrored(groups)?)?;
+                arc(d, &xf, c, r, s, sweep, mirrored(groups)?)?;
             }
             "CIRCLE" => {
                 let (c, r) = ([num(groups, 10)?, num(groups, 20)?], num(groups, 40)?);
-                arc(d, c, r, 0.0, TAU, mirrored(groups)?)?;
+                arc(d, &xf, c, r, 0.0, TAU, mirrored(groups)?)?;
             }
             "LWPOLYLINE" => {
                 let flags = int(groups, 70)?;
@@ -366,7 +548,7 @@ fn read_entities(pairs: &[(i32, &str)], mut i: usize, d: &mut Drawing) -> Result
                         return Err(FormatError::Corrupt(format!("the drawing has more than {MAX_SEGMENTS} segments")));
                     }
                 }
-                polyline(d, &vertices, flags & 1 != 0, mirrored(groups)?)?;
+                polyline(d, &xf, &vertices, flags & 1 != 0, mirrored(groups)?)?;
             }
             "POLYLINE" => {
                 let flags = int(groups, 70)?;
@@ -384,12 +566,18 @@ fn read_entities(pairs: &[(i32, &str)], mut i: usize, d: &mut Drawing) -> Result
             }
             "SEQEND" => {
                 if let Some(p) = poly.take() {
-                    polyline(d, &p.vertices, p.closed, p.mirrored)?;
+                    polyline(d, &xf, &p.vertices, p.closed, p.mirrored)?;
                 }
             }
+            "SPLINE" => spline(d, &xf, groups)?,
+            "ELLIPSE" => ellipse(d, &xf, groups)?,
+            "INSERT" => insert(d, &xf, groups, blocks, depth, drawn)?,
+            // A block's attribute definitions are prompts for the attributes each insert carries,
+            // which follow the insert in the entities: only the drawing's own are its data.
+            "ATTDEF" if depth > 0 => {}
             "ATTDEF" | "ATTRIB" => {
                 let text = |c: i32| groups.iter().find(|p| p.0 == c).map(|p| p.1.chars().take(1000).collect::<String>()).unwrap_or_default();
-                let at = [opt(groups, 10)?.unwrap_or(0.0), opt(groups, 20)?.unwrap_or(0.0)];
+                let at = xf.apply([opt(groups, 10)?.unwrap_or(0.0), opt(groups, 20)?.unwrap_or(0.0)]);
                 d.attributes.push(Attribute { tag: text(2), text: text(1), at });
             }
             other => {
@@ -399,14 +587,207 @@ fn read_entities(pairs: &[(i32, &str)], mut i: usize, d: &mut Drawing) -> Result
         }
     }
     if let Some(p) = poly.take() {
-        polyline(d, &p.vertices, p.closed, p.mirrored)?;
+        polyline(d, &xf, &p.vertices, p.closed, p.mirrored)?;
     }
-    Ok(i)
+    Ok(())
 }
 
-fn push(d: &mut Drawing, s: Segment) -> Result<(), FormatError> {
+/// An `INSERT`: its block drawn at its point, scale and rotation, once per column and row. An
+/// insert of a block the drawing doesn't define is skipped and counted.
+fn insert(
+    d: &mut Drawing,
+    xf: &Xf,
+    groups: &[(i32, &str)],
+    blocks: &HashMap<String, Block>,
+    depth: usize,
+    drawn: &mut usize,
+) -> Result<(), FormatError> {
+    let name = groups.iter().find(|p| p.0 == 2).map(|p| p.1.trim().to_ascii_uppercase()).unwrap_or_default();
+    let Some(block) = blocks.get(&name) else {
+        *d.skipped.entry("INSERT".into()).or_default() += 1;
+        return Ok(());
+    };
+    if depth >= MAX_NESTING {
+        return Err(FormatError::Corrupt(format!("the drawing's blocks are inserted more than {MAX_NESTING} deep")));
+    }
+    let at = [num(groups, 10)?, num(groups, 20)?];
+    let (sx, sy) = (opt(groups, 41)?.unwrap_or(1.0), opt(groups, 42)?.unwrap_or(1.0));
+    let turn = num(groups, 50)?.to_radians();
+    let (cols, rows) = (int(groups, 70)?.clamp(1, MAX_COPIES), int(groups, 71)?.clamp(1, MAX_COPIES));
+    if cols * rows > MAX_COPIES {
+        return Err(FormatError::Corrupt(format!("an insert makes more than {MAX_COPIES} copies")));
+    }
+    let (dx, dy) = (num(groups, 44)?, num(groups, 45)?);
+    // The block's own frame: its base on the insertion point, scaled, then turned; a downward
+    // extrusion turns its x over, as for the other entities.
+    let own = Xf::rotate(turn).after(&Xf::scale(sx, sy)).after(&Xf::translate([-block.base[0], -block.base[1]]));
+    let flip = if mirrored(groups)? { Xf::scale(-1.0, 1.0) } else { Xf::ID };
+    for r in 0..rows {
+        for c in 0..cols {
+            let step = Xf::rotate(turn).apply([c as f64 * dx, r as f64 * dy]);
+            let place = flip.after(&Xf::translate([at[0] + step[0], at[1] + step[1]])).after(&own);
+            draw(d, &block.ents, xf.after(&place), blocks, depth + 1, drawn)?;
+        }
+    }
+    Ok(())
+}
+
+/// Straight pieces through `points` (in the entity's own coordinates), through `xf`.
+fn chord(d: &mut Drawing, xf: &Xf, points: &[[f64; 2]], closed: bool) -> Result<(), FormatError> {
+    for w in points.windows(2) {
+        if let [a, b] = w {
+            push(d, xf, Segment { a: *a, b: *b, bulge: 0.0 })?;
+        }
+    }
+    if closed
+        && points.len() > 2
+        && let (Some(&last), Some(&first)) = (points.last(), points.first())
+        && dist(last, first) > 1e-9
+    {
+        push(d, xf, Segment { a: last, b: first, bulge: 0.0 })?;
+    }
+    Ok(())
+}
+
+/// A `SPLINE`: its B-spline (rational when it has weights) evaluated span by span from its
+/// control points and knots; else the line through its fit points or its control points.
+fn spline(d: &mut Drawing, xf: &Xf, groups: &[(i32, &str)]) -> Result<(), FormatError> {
+    let flags = int(groups, 70)?;
+    let degree = usize::try_from(int(groups, 71)?).unwrap_or(0);
+    let (mut knots, mut weights, mut ctrl, mut fit) = (Vec::new(), Vec::new(), Vec::<[f64; 2]>::new(), Vec::<[f64; 2]>::new());
+    for &(c, v) in groups {
+        match c {
+            40 => knots.push(number(v)?),
+            41 => weights.push(number(v)?),
+            10 => ctrl.push([number(v)?, 0.0]),
+            20 => {
+                if let Some(p) = ctrl.last_mut() {
+                    p[1] = number(v)?;
+                }
+            }
+            11 => fit.push([number(v)?, 0.0]),
+            21 => {
+                if let Some(p) = fit.last_mut() {
+                    p[1] = number(v)?;
+                }
+            }
+            _ => {}
+        }
+        if knots.len() + ctrl.len() + fit.len() > MAX_SEGMENTS {
+            return Err(FormatError::Corrupt(format!("the drawing has more than {MAX_SEGMENTS} segments")));
+        }
+    }
+    let mirror = mirrored(groups)?;
+    let flip = |p: [f64; 2]| if mirror { [-p[0], p[1]] } else { p };
+    let closed = flags & 1 != 0;
+    let usable = (1..=MAX_DEGREE).contains(&degree) && ctrl.len() > degree && knots.len() == ctrl.len() + degree + 1;
+    let points: Vec<[f64; 2]> = if usable {
+        let w = |i: usize| if weights.len() == ctrl.len() { weights.get(i).copied().filter(|w| *w > 0.0).unwrap_or(1.0) } else { 1.0 };
+        let homo: Vec<[f64; 3]> = ctrl.iter().enumerate().map(|(i, p)| [p[0] * w(i), p[1] * w(i), w(i)]).collect();
+        let mut out = Vec::new();
+        for k in degree..ctrl.len() {
+            let (Some(&t0), Some(&t1)) = (knots.get(k), knots.get(k + 1)) else { continue };
+            if t1 - t0 <= 1e-12 {
+                continue;
+            }
+            let n = if out.is_empty() { 0 } else { 1 };
+            for j in n..=8 {
+                let t = t0 + (t1 - t0) * j as f64 / 8.0;
+                if let Some([x, y, wt]) = de_boor(k, t, &knots, &homo, degree)
+                    && wt.abs() > 1e-12
+                {
+                    out.push([x / wt, y / wt]);
+                }
+            }
+            if out.len() > MAX_SEGMENTS {
+                return Err(FormatError::Corrupt(format!("the drawing has more than {MAX_SEGMENTS} segments")));
+            }
+        }
+        out
+    } else if fit.len() >= 2 {
+        fit
+    } else {
+        ctrl
+    };
+    let points: Vec<[f64; 2]> = points.into_iter().map(flip).collect();
+    chord(d, xf, &points, closed)
+}
+
+/// The point of the B-spline of `degree` at `t` in span `k` (knots k..k+1), in homogeneous
+/// coordinates; `None` when the knots or points run out.
+fn de_boor(k: usize, t: f64, knots: &[f64], pts: &[[f64; 3]], degree: usize) -> Option<[f64; 3]> {
+    let base = k.checked_sub(degree)?;
+    let mut v: Vec<[f64; 3]> = (0..=degree).map(|j| pts.get(base + j).copied()).collect::<Option<_>>()?;
+    for r in 1..=degree {
+        for j in (r..=degree).rev() {
+            let i = base + j;
+            let (lo, hi) = (*knots.get(i)?, *knots.get(i + degree + 1 - r)?);
+            let alpha = if (hi - lo).abs() < 1e-12 { 0.0 } else { (t - lo) / (hi - lo) };
+            let (a, b) = (*v.get(j - 1)?, *v.get(j)?);
+            *v.get_mut(j)? = [a[0] + (b[0] - a[0]) * alpha, a[1] + (b[1] - a[1]) * alpha, a[2] + (b[2] - a[2]) * alpha];
+        }
+    }
+    v.get(degree).copied()
+}
+
+/// An `ELLIPSE`: its centre, the end of its major axis from the centre, the minor axis as a
+/// ratio of it and the parameters it runs between, flattened into straight pieces.
+fn ellipse(d: &mut Drawing, xf: &Xf, groups: &[(i32, &str)]) -> Result<(), FormatError> {
+    let c = [num(groups, 10)?, num(groups, 20)?];
+    let m = [num(groups, 11)?, num(groups, 21)?];
+    let ratio = num(groups, 40)?;
+    if m[0].hypot(m[1]) < 1e-9 || !(1e-9..=1.0 + 1e-9).contains(&ratio) {
+        return Ok(());
+    }
+    let n = [-m[1] * ratio, m[0] * ratio];
+    let start = opt(groups, 41)?.unwrap_or(0.0);
+    let end = opt(groups, 42)?.unwrap_or(TAU);
+    let mut sweep = (end - start).rem_euclid(TAU);
+    if sweep < 1e-9 {
+        sweep = TAU;
+    }
+    let pieces = ((sweep / TAU * MAX_CURVE_PIECES as f64).ceil() as usize).clamp(4, MAX_CURVE_PIECES);
+    let mirror = mirrored(groups)?;
+    let points: Vec<[f64; 2]> = (0..=pieces)
+        .map(|k| {
+            let t = start + sweep * k as f64 / pieces as f64;
+            let p = [c[0] + m[0] * t.cos() + n[0] * t.sin(), c[1] + m[1] * t.cos() + n[1] * t.sin()];
+            if mirror { [-p[0], p[1]] } else { p }
+        })
+        .collect();
+    chord(d, xf, &points, false)
+}
+
+fn clip(s: &str) -> String {
+    s.chars().take(40).collect()
+}
+
+/// Add segment `s` through `xf`. An arc a map would turn into an ellipse is flattened first.
+fn push(d: &mut Drawing, xf: &Xf, s: Segment) -> Result<(), FormatError> {
+    if *xf == Xf::ID {
+        return add(d, s);
+    }
+    if s.bulge.abs() >= 1e-9 && !xf.conformal() {
+        let mut pts = vec![s.a];
+        s.flatten_into(0.01, &mut pts);
+        for w in pts.windows(2) {
+            if let [a, b] = w {
+                add(d, Segment { a: xf.apply(*a), b: xf.apply(*b), bulge: 0.0 })?;
+            }
+        }
+        return Ok(());
+    }
+    let bulge = if xf.flips() { -s.bulge } else { s.bulge };
+    add(d, Segment { a: xf.apply(s.a), b: xf.apply(s.b), bulge })
+}
+
+fn add(d: &mut Drawing, s: Segment) -> Result<(), FormatError> {
     if d.segments.len() >= MAX_SEGMENTS {
         return Err(FormatError::Corrupt(format!("the drawing has more than {MAX_SEGMENTS} segments")));
+    }
+    // A block scaled up can carry points past what is read from the file.
+    if [s.a[0], s.a[1], s.b[0], s.b[1]].iter().any(|v| !v.is_finite() || v.abs() > 4.0 * MAX_COORD) {
+        return Err(FormatError::Corrupt("a block places the drawing out of range".into()));
     }
     d.segments.push(s);
     Ok(())
@@ -414,7 +795,7 @@ fn push(d: &mut Drawing, s: Segment) -> Result<(), FormatError> {
 
 /// An arc of `sweep` (radians, counter-clockwise in its own coordinates) from `start`, in pieces
 /// of at most half a turn. `mirrored`: the entity's extrusion points down, so its x is flipped.
-fn arc(d: &mut Drawing, c: [f64; 2], r: f64, start: f64, sweep: f64, mirrored: bool) -> Result<(), FormatError> {
+fn arc(d: &mut Drawing, xf: &Xf, c: [f64; 2], r: f64, start: f64, sweep: f64, mirrored: bool) -> Result<(), FormatError> {
     if r <= 0.0 {
         return Ok(());
     }
@@ -425,15 +806,15 @@ fn arc(d: &mut Drawing, c: [f64; 2], r: f64, start: f64, sweep: f64, mirrored: b
     for k in 0..n as usize {
         let t0 = start + piece * k as f64;
         let s = Segment { a: at(t0), b: at(t0 + piece), bulge };
-        push(d, if mirrored { mirror(s) } else { s })?;
+        push(d, xf, if mirrored { mirror(s) } else { s })?;
     }
     Ok(())
 }
 
-fn polyline(d: &mut Drawing, v: &[([f64; 2], f64)], closed: bool, mirrored: bool) -> Result<(), FormatError> {
+fn polyline(d: &mut Drawing, xf: &Xf, v: &[([f64; 2], f64)], closed: bool, mirrored: bool) -> Result<(), FormatError> {
     let mut add = |a: ([f64; 2], f64), b: [f64; 2]| {
         let s = Segment { a: a.0, b, bulge: a.1 };
-        push(d, if mirrored { mirror(s) } else { s })
+        push(d, xf, if mirrored { mirror(s) } else { s })
     };
     for w in v.windows(2) {
         if let [a, b] = w {
