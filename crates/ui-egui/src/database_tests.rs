@@ -326,3 +326,50 @@ fn list_fields_are_written_as_text_not_json() {
         assert!(list_value(Shape::Whole, "rgb", "230,5").is_err());
     });
 }
+
+#[test]
+fn a_bead_rules_glazing_items_are_a_cell_of_its_row() {
+    framecraft_i18n::scoped(framecraft_i18n::Lang::It, || {
+        let beads = SHAPES.iter().find(|(k, _)| *k == "beads").map(|(_, s)| *s).unwrap();
+        let rules = json!([
+            {"profile": "B24", "min": 3.5, "max": 5.49, "rebate": 41.6, "family": "Tondo", "items": [
+                {"accessory": "G1", "qty": 1.0, "width": 2.0, "height": 2.0},
+                {"accessory": "CN", "qty": 4.0},
+            ]},
+            {"profile": "B28", "min": 5.5, "max": 6.49},
+        ]);
+        let text = list_text(beads, &rules).unwrap();
+        assert_eq!(text, "B24; 3,5; 5,49; 41,6; Tondo; ; G1 1 2 2 + CN 4\nB28; 5,5; 6,49");
+        assert_eq!(list_value(beads, "beads", &text).unwrap(), rules);
+        // Written by hand: spaces and pluses round the items are free.
+        let typed = list_value(beads, "beads", "B24; 3,5; 5,49; ; ; ;  G1 1 2 2+  CN 4 ").unwrap();
+        assert_eq!(typed[0]["items"], rules[0]["items"]);
+        // An item that isn't a code and a quantity, or a quantity and both factors, doesn't read.
+        for bad in ["B24; 3,5; 5,49; ; ; ; G1", "B24; 3,5; 5,49; ; ; ; G1 1 2", "B24; 3,5; 5,49; ; ; ; G1 x"] {
+            let e = list_value(beads, "beads", bad).unwrap_err();
+            assert!(e.contains("come codice quantità [larghezza altezza]"), "{bad}: {e}");
+        }
+        // An item the cell can't hold (a sized row, a code with a space) leaves the list as JSON.
+        let sized = json!([{"profile": "B24", "min": 3.5, "max": 5.49, "items": [{"accessory": "G1", "qty": 1.0, "every": {"of": {"width": 1.0}, "mm": 500.0}}]}]);
+        let spaced = json!([{"profile": "B24", "min": 3.5, "max": 5.49, "items": [{"accessory": "G 1", "qty": 1.0}]}]);
+        assert_eq!((list_text(beads, &sized), list_text(beads, &spaced)), (None, None));
+    });
+}
+
+#[test]
+fn a_long_list_field_scrolls_in_a_box_of_eight_rows() {
+    let beads = SHAPES.iter().find(|(k, _)| *k == "beads").map(|(_, s)| *s).unwrap();
+    let row = "D3290034; 15; 16,99; 60,5; FERMAVETRO STONDATO A SCATTO TOP65/GARDTB75; ; D4010003 1 2 2 + D4210043 1 2 2";
+    let mut f = EditField { name: "beads".into(), kind: FieldKind::List(beads), value: vec![row; 300].join("\n") };
+    let ctx = egui::Context::default();
+    let mut height = 0.0;
+    let mut row_height = 0.0;
+    for _ in 0..3 {
+        let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))), ..RawInput::default() };
+        crate::frame(&ctx, input, |ui| {
+            row_height = ui.spacing().interact_size.y;
+            height = ui.scope(|ui| field(ui, &mut f)).response.rect.height();
+        });
+    }
+    assert!(height > 0.0 && height <= 8.0 * row_height + 1.0, "{height} > 8 × {row_height}");
+}

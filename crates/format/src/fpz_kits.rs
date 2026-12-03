@@ -536,7 +536,7 @@ fn cut(kind: &str, length: Option<(f64, f64)>, code: &str, formula: &str, offset
 }
 
 /// The width and height factors of a gasket measured by `code` (and by `formula` under code 5).
-fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
+pub(super) fn measure(code: &str, formula: &str) -> Option<(f64, f64)> {
     match code.trim() {
         "1" => Some((0.0, 1.0)),
         "2" => Some((1.0, 0.0)),

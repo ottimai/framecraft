@@ -282,7 +282,7 @@ fn the_archive_tables_price_profiles_and_add_accessories_glass_and_colours() {
 #[test]
 fn damaged_tables_never_panic() {
     let rows = ["", ";", ";;;;;;;;;;;;", "\u{0}\u{1};\u{ff};NaN;inf;-inf;1e400", "a;b;1e308;GR", "é;ü;∞;GR;;;;;;;;;;;"];
-    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "kit", "kgo", "KPS", "KNF", "cls", "CCP"] {
+    for ext in ["pro", "fit", "glt", "gla", "clr", "pru", "pri", "prt", "pns", "PNF", "kit", "kgo", "KPS", "KNF", "cls", "CCP"] {
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect::<String>().repeat(3);
         let z = zip_of(&[dxf("S70", "S70", "F1", section(70.0, 60.0, &[])), (format!("Accessori/ACME/a.{ext}"), text.into_bytes())]);
         let import = import("acme.fpz", &z).unwrap();
@@ -425,6 +425,106 @@ fn each_bead_family_keeps_its_rules_and_a_three_plus_one_row_its_bottom_bead() {
     let text = import.catalog.to_toml().unwrap();
     assert_eq!(framecraft_catalog::Catalog::from_toml(&text).unwrap(), import.catalog);
     import.catalog.validate().unwrap();
+}
+
+/// A `.PNF` row: family id; thickness; rebate; kind; maker; series; code; description; quantity;
+/// optional; measure; and the rest zero, with `set` written over them.
+fn glazing_item_row(id: &str, t: &str, kind: &str, code: &str, qty: &str, measure: &str, set: &[(usize, &str)]) -> String {
+    let mut f: Vec<String> = vec!["0".into(); 30];
+    for (i, v) in [(0, id), (1, t), (2, "41.6"), (3, kind), (4, "ACME"), (5, "ACME"), (6, code), (7, "Item"), (8, qty), (10, measure), (11, "")] {
+        f[i] = v.into();
+    }
+    for (i, v) in set {
+        f[*i] = (*v).into();
+    }
+    f.join(";")
+}
+
+#[test]
+fn a_glazing_row_takes_its_gaskets_and_corner_pieces_and_a_change_of_them_splits_the_rule() {
+    use framecraft_catalog::KitItem;
+    let mut members = members_with_rules();
+    members.push((
+        "Accessori/ACME/Acme.fit".into(),
+        b"ACME;G;G1;;Inner gasket;GUARNIZIONE;4;1;GR;1.2\r\nACME;G;G2;;Outer gasket;GUARNIZIONE;4;1;GR;0.8\r\nACME;C;CN;;Corner;ACC. PEZZO;1;1;GR;0.3".to_vec(),
+    ));
+    // 20 mm glass: the inner gasket listed twice round the glass, and four corners; 21 and 22 mm:
+    // one inner and one outer gasket; 23 and 24 mm: nothing taken (an optional row, one on a
+    // size system, an unknown accessory, a profile, a length offset, a piece on a formula).
+    let rows = [
+        glazing_item_row("a1", "20", "4", "G1", "1", "3.0000", &[]),
+        glazing_item_row("A1", "20.0000", "4", "G1", "1.0000", "3", &[]),
+        glazing_item_row("A1", "20", "1", "CN", "4", "3", &[]),
+        glazing_item_row("A1", "21", "4", "G1", "1", "3", &[]),
+        glazing_item_row("A1", "21", "4", "G2", "1", "3", &[]),
+        glazing_item_row("A1", "22", "4", "G1", "1", "3", &[]),
+        glazing_item_row("A1", "22", "4", "G2", "1", "3", &[]),
+        glazing_item_row("A1", "23", "4", "G1", "1", "3", &[(9, "1")]),
+        glazing_item_row("A1", "23", "4", "G1", "1", "3", &[(26, "1")]),
+        glazing_item_row("A1", "24", "4", "NOPE", "1", "3", &[]),
+        glazing_item_row("A1", "24", "10", "B24", "2", "1", &[]),
+        glazing_item_row("A1", "24", "4", "G2", "1", "3", &[(14, "-40")]),
+        glazing_item_row("A1", "24", "1", "CN", "1", "5", &[(11, "L/2")]),
+        glazing_item_row("A1", "x", "4", "G1", "1", "3", &[]),
+    ];
+    members.push(("Accessori/ACME/Acme.pnf".into(), rows.join("\r\n").into_bytes()));
+    let import = import("acme.fpz", &zip_of(&members)).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    let rules: Vec<(f64, f64, &str, &[KitItem])> =
+        s.beads.iter().filter(|b| b.min >= 19.0).map(|b| (b.min, b.max, b.profile.as_str(), &b.items[..])).collect();
+    let round = |w: f64, h: f64, code: &str| KitItem::length(code, 1.0, w, h);
+    assert_eq!(
+        rules,
+        [
+            (19.5, 20.49, "CB20", &[round(4.0, 4.0, "G1"), KitItem::each("CN", 4.0)][..]),
+            (20.5, 22.49, "CB20", &[round(2.0, 2.0, "G1"), round(2.0, 2.0, "G2")][..]),
+            (22.5, 24.49, "CB20", &[][..]),
+        ]
+    );
+    let r = &import.report.tables;
+    assert_eq!((r.bead_rules_with_items, r.glazing_items_left_out), (2, 6));
+    assert!(import.report.notes.iter().any(|n| n.contains("2 bead rules")), "{:?}", import.report.notes);
+    assert!(import.report.skipped.iter().any(|n| n.starts_with("glazing accessories: 1 row")), "{:?}", import.report.skipped);
+    let text = import.catalog.to_toml().unwrap();
+    assert_eq!(framecraft_catalog::Catalog::from_toml(&text).unwrap(), import.catalog);
+    import.catalog.validate().unwrap();
+}
+
+#[test]
+fn junk_in_glazing_accessories_never_panics_and_validates() {
+    let junk = ["", "x", "NaN", "inf", "-inf", "-1", "0", "1e308", "1e6", "4294967295", "3.5", "5", "\u{0}", "é∞", &"9".repeat(400)];
+    let mut rows = Vec::new();
+    for field in 0..30 {
+        for (n, j) in junk.iter().enumerate() {
+            let measure = ["3", "1", "5"][n % 3];
+            let mut row: Vec<String> = glazing_item_row("A1", "20", ["4", "1"][n % 2], ["G1", "CN"][n % 2], "1", measure, &[(11, "L+H")])
+                .split(';')
+                .map(String::from)
+                .collect();
+            if let Some(f) = row.get_mut(field) {
+                *f = (*j).to_string();
+            }
+            rows.push(row.join(";"));
+        }
+    }
+    // The largest quantity a row may give, on every measure (a glass of its own each), once and
+    // twice over for one accessory.
+    let qty = framecraft_geom::limits::MAX_QTY.to_string();
+    for (measure, t) in [("1", "4"), ("2", "5"), ("3", "6"), ("4", "21"), ("5", "22")] {
+        rows.push(glazing_item_row("A1", t, "4", "G1", &qty, measure, &[(11, "2*L+2*H")]));
+        rows.push(glazing_item_row("A1", t, "1", "CN", &qty, measure, &[]));
+    }
+    for _ in 0..2 {
+        rows.push(glazing_item_row("A1", "23", "4", "G1", &qty, "3", &[]));
+        rows.push(glazing_item_row("A1", "23", "1", "CN", &qty, "3", &[]));
+    }
+    let mut members = members_with_rules();
+    members.push(("Accessori/ACME/Acme.fit".into(), b"ACME;G;G1;;Gasket;GUARNIZIONE;4;1;GR;1.2\r\nACME;C;CN;;Corner;ACC. PEZZO;1;1;GR;0.3".to_vec()));
+    members.push(("Accessori/ACME/Acme.pnf".into(), rows.join("\r\n").into_bytes()));
+    let import = import("acme.fpz", &zip_of(&members)).unwrap();
+    import.catalog.validate().unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    assert!(s.beads.iter().any(|b| !b.items.is_empty()), "the plain rows are still taken");
 }
 
 #[test]

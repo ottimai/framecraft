@@ -29,17 +29,20 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use framecraft_catalog::{BeadRule, Colour, Glass, Profile, Role, Series};
+use framecraft_catalog::{BeadRule, Colour, Glass, KitItem, Profile, Role, Series};
 use framecraft_geom::limits;
 
-/// The beads of one glazing row: the bead's series (empty: not given) and code, and the bead at a
-/// light's bottom when the row puts another one there.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The beads of one glazing row: the bead's series (empty: not given) and code, the bead at a
+/// light's bottom when the row puts another one there, the row's family id (`.PNS` field 0, which
+/// keys its accessories) and the accessories the glazing takes (`.PNF`).
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct RowBeads {
     pub series: String,
     pub code: String,
     pub bottom_series: String,
     pub bottom: String,
+    pub id: String,
+    pub items: Vec<KitItem>,
 }
 
 /// The beads of one bead family of a series' glazing table: by rebate, then by glass thickness
@@ -294,7 +297,7 @@ fn bead_profiles(series: &[Series], plans: &[Plan]) -> (ByKey, ByCode) {
 fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
     let defaults = [plan.frame, plan.sash, plan.mullion, plan.transom, plan.door, plan.bottom_rail, plan.threshold];
     for rule in plan.beads {
-        let RowBeads { series, code, bottom_series, bottom } = rule.beads;
+        let RowBeads { series, code, bottom_series, bottom, items, .. } = rule.beads;
         let is_default = |c: &String| !c.is_empty() && defaults.contains(c);
         if is_default(&code) || is_default(&bottom) {
             continue;
@@ -308,7 +311,7 @@ fn add_beads(s: &mut Series, plan: Plan, exact: &ByKey, any: &ByCode) {
             (false, true) => (bottom, String::new()),
             (false, false) => continue,
         };
-        s.beads.push(BeadRule { min: rule.min, max: rule.max, profile, rebate: rule.rebate, family: rule.family, bottom });
+        s.beads.push(BeadRule { min: rule.min, max: rule.max, profile, rebate: rule.rebate, family: rule.family, bottom, items });
     }
     let [frame, sash, mullion, transom, door, bottom_rail, threshold] = defaults;
     s.defaults.door = door;
