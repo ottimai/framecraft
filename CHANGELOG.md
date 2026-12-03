@@ -7,6 +7,14 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Fixed
+
+- Profiles imported from DXF drawings can be used straight away (M1.ba): the import added the
+  series to the job's catalog, but a new door/window could not take it until the catalog was
+  chosen again with Use in the active job. The status bar now says which series the profiles
+  went into, how many were read and how many drawings were left out, and the form shows more of
+  the folder's path.
+
 ## [0.7.1] - 2026-12-03
 
 ### Fixed

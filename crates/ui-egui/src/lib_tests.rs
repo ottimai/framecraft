@@ -326,3 +326,22 @@ fn profile_rows_name_only_the_sides_chosen() {
         format!("{} D70-200 · {} D70-100 · {} D70-100 · {} D70-100", tr("Top"), tr("Right"), tr("Bottom"), tr("Left"))
     );
 }
+
+#[test]
+fn a_dxf_import_says_what_it_read_and_where_it_went() {
+    let v = json!({
+        "series": "TS_70",
+        "catalog": "acme",
+        "in_job": true,
+        "imported": [{"code": "A"}, {"code": "B"}],
+        "replaced": [{"code": "C"}],
+        "skipped": [{"file": "X.DXF"}],
+    });
+    assert_eq!(done_message("catalog.importDxf", &v, "Import"), "Import: series TS_70, profiles read: 3, drawings left out: 1");
+    let none_left = json!({"series": "TS_70", "catalog": "acme", "in_job": true, "imported": [{"code": "A"}], "skipped": []});
+    assert_eq!(done_message("catalog.importDxf", &none_left, "Import"), "Import: series TS_70, profiles read: 1");
+    let elsewhere = json!({"series": "TS_70", "catalog": "ts-70", "in_job": false, "imported": [{"code": "A"}]});
+    let line = done_message("catalog.importDxf", &elsewhere, "Import");
+    assert!(line.contains("of catalog ts-70") && line.contains("Use in the active job"), "{line}");
+    assert_eq!(done_message("position.add", &json!({}), "New door/window"), "New door/window: done");
+}
