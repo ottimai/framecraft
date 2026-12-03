@@ -492,11 +492,12 @@ fn costs_by_the_bar_share_the_bars_and_their_scrap() {
     assert_close(frame.scrap, 36.0);
     assert_close(frame.raw, 6.5 * 1.42 * 4.10);
     assert_close(frame.treated, 6.5 * 1.42 * 0.95);
-    // The one position takes the bar's cost less the kept offcut's share.
+    // The one position takes the bar's cost less the kept offcut, at its own length: its 5200 mm
+    // and the 36 mm of trims and kerfs.
     let pc = &calc.positions[0].profile_costs[0];
     assert_eq!(pc.profile, "D70-100");
-    assert_close(pc.raw + pc.treated + pc.lost_scrap, (frame.raw + frame.treated) * 5200.0 / (5200.0 + 1264.0));
-    assert_close(pc.lost_scrap, (pc.raw + pc.treated) * 36.0 / 6464.0);
+    assert_close(pc.raw + pc.treated + pc.lost_scrap, (frame.raw + frame.treated) * (5200.0 + 36.0) / 6500.0);
+    assert_close(pc.lost_scrap, (pc.raw + pc.treated) * 36.0 / 5200.0);
 }
 
 #[test]
@@ -516,7 +517,7 @@ fn positions_sharing_bars_split_their_cost_by_length() {
     };
     assert_close(cost(1), 2.0 * cost(0));
     let kept = frame.plan.offcuts;
-    assert_close(cost(0) + cost(1), (frame.raw + frame.treated) * frame.net / (frame.net + kept));
+    assert_close(cost(0) + cost(1), (frame.raw + frame.treated) * (frame.gross - kept) / frame.gross);
     let mut sum = super::Costs::default();
     for pc in &calc.positions {
         sum.add(&pc.costs);
