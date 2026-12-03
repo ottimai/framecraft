@@ -180,6 +180,8 @@ pub struct Session {
     pub offer: crate::cmd::offer::OfferSetup,
     /// The application options (`app.options`); the desktop app saves them.
     pub options: crate::cmd::app::AppOptions,
+    /// The 3D view and its camera (`view.3d`), for this session only.
+    pub view3d: crate::cmd::view::View3d,
     /// The catalogs kept between sessions, when the surface set one up (see [`Library`]).
     pub library: Option<Library>,
     /// Catalogs read from the library while commands ran, which are loads, not edits.
@@ -235,6 +237,7 @@ impl Session {
             ce: Default::default(),
             offer: Default::default(),
             options: Default::default(),
+            view3d: Default::default(),
             library: None,
             fresh: Vec::new(),
             exec_depth: 0,

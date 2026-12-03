@@ -1,5 +1,6 @@
 //! The style designer: the selected item's elevation, drawn by the renderer (the single source of
-//! pixels) into a texture, with clicks mapped back to the light under the pointer.
+//! pixels) into a texture, with clicks mapped back to the light under the pointer; or, while the
+//! 3D view is on (`view.3d`), the item in 3D ([`crate::view3d`]).
 
 use egui::{Align2, Color32, ColorImage, FontId, Rect, Sense, TextureOptions, pos2, vec2};
 use framecraft_doc::{CellPath, Position};
@@ -64,7 +65,8 @@ pub fn screen_of(app: &FrameApp, mm: kurbo::Point) -> Option<egui::Pos2> {
 /// Draw the canvas into the rest of `ui`.
 pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
-    let response = ui.allocate_rect(rect, Sense::click());
+    let three_d = app.session.view3d.show;
+    let response = ui.allocate_rect(rect, if three_d { Sense::click_and_drag() } else { Sense::click() });
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, app.tokens.canvas);
     app.ui.canvas_rect = Some(rect);
@@ -85,6 +87,10 @@ pub fn show(app: &mut FrameApp, ui: &mut egui::Ui) {
     let ppp = ctx.pixels_per_point();
     let max_side = ctx.input(|i| i.max_texture_side);
     let Some(px) = pixel_size(rect, ppp, max_side) else { return };
+    if three_d {
+        crate::view3d::show(app, ui, rect, &response, &position, px);
+        return;
+    }
     let (uid, revision, cell) = match app.session.ds() {
         Ok(ds) => (ds.uid, ds.revision, ds.selection.cell.clone()),
         Err(_) => return,

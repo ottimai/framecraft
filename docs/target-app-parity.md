@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.be: catalogue sheets, several profiles from one DXF drawing) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bf: the 3D view of an item, and its STL export) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -14,7 +14,7 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 | Feature breadth (does each feature exist, weighted) | **~37%** | estimated from the area table below |
 | Ready for real work | **~35%** | estimated (dimension table below) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
-| Remaining to full parity | **~269–541 h** one agent | estimated |
+| Remaining to full parity | **~271–546 h** one agent | estimated |
 | Stage | **pre-alpha**: the alpha gate fails on supplier data | |
 
 ## What was measured, and how
@@ -49,7 +49,7 @@ the incumbent's behaviour in that area FrameCraft has, by its own grading.
 | # | Area | Weight | Score | FrameCraft has | Missing |
 |---|---|---|---|---|---|
 | 1 | Catalogs and the database | 15 | 45% | TOML series with profiles (role, face, depth, bar length, price, weight, section), glass, panels, colours, surface treatments, accessories, kits and kit rules, estimate presets, labour, expenses, thermal data and CE certificates. The Database window edits every table with undo, sorts by any column and draws a profile's section; the demo is duplicated before editing. The `.fpz` import of profile drawings and their data, kept in a per-user catalog library with a bulk CLI import (89 public supplier archives import with their profile prices, accessories, glass and colours, profile roles, and picked default profiles and glazing beads for 2,280 of 2,787 series, which calculate as imported, and kits by name (codes cut to eight characters included), description and the archive's kit–series links, with their gaskets by the metre, for 848; door leaves for 586, bottom rails for 1,420, thresholds for 1,200 and door kits for 585, and optional kits in 892 groups for 390, and 395 hardware sets from the hardware makers' selection tables of 24 archives; faces from the section drawings' calculation lines, and sash overlaps (negative for a flush leaf), glass bites and the mullions' reach into the frame from the node files, corner joints from the styles' preview drawings). A folder of profile section drawings (`.dxf`) imports as a series of a catalog, new or existing, and a supplier's catalogue sheet as one profile per section, named by its labels (`catalog.importDxf`). List, inspect, import, use and export catalogs | Sized kit rows from `.fpz`; the picked defaults and kits checked against the supplier's |
-| 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Two leaves meeting with no mullion, rebated or closed by a cover on the secondary leaf, with a main leaf. A profile per piece (each side of a frame or sash, each mullion or transom). Glass per light, part sizes, resize, merge, undo | Polygonal and template openings; sliding and folding sashes; side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; picking pieces on the drawing; corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
+| 2 | Style designer | 20 | 30% | A rectangular frame split by mullions and transoms, nested up to 12 levels. Fixed, side-hung casement, tilt-turn, hopper and awning lights, and one-leaf doors (inward or outward) with a bottom rail and a threshold. Two leaves meeting with no mullion, rebated or closed by a cover on the secondary leaf, with a main leaf. A profile per piece (each side of a frame or sash, each mullion or transom). Glass per light, part sizes, resize, merge, undo. A 3D view of the item from its profiles' section drawings, with beads, glass and a handle, turned and zoomed with the pointer and exported as STL | Polygonal and template openings; sliding and folding sashes; side panels; the panes macro; separating rails, beads, pivot overlaps; multi-joints; picking pieces on the drawing; corrections, machining, fixings and shapes; horizontal and vertical sections; blocks; the wizard; a style library |
 | 3 | Jobs | 10 | 50% | Customer, site, pricing and cutting settings, status. Items with quantities, production times, sort, duplicate and delete. Several open jobs | Lots, the store-in-job wizard, assign, labels, copy to another job, history, attachments, carts, schedule, export |
 | 4 | Calculation | 15 | 45% | Members with cut lengths and mitre or butt angles, glass sizes, accessories by kit rule (counts, metres of a measure, steps by size; kit items by size, by distance and by default choice; the optional kits an item ticks; the hardware set it takes, by each sash's size, hand and handle height), weights, per item and per job | The store-in-job wizard's optional kits and fittings pages (an item picks them in Properties instead), fitting parameters, compound profiles, per-area quantities, machining and anything the database's other tables drive |
 | 5 | Bar optimisation | 8 | 55% | Best-fit decreasing across the job, kerf, head and end trim, minimum reusable offcut, hundredths of a millimetre | Bar search, offcut stock kept between jobs, the optimiser's finer settings |
@@ -121,6 +121,13 @@ What has run, and where:
   character, that every label fits in two lines and that no ribbon word wraps.
 
 ## Revision history
+
+- 2026-12-03: M1.bf, the 3D view: the selected item drawn in 3D in the canvas from its profiles'
+  section drawings, with beads, glass and a handle; turned, moved and zoomed with the pointer;
+  `export.png` draws it and `export.stl` writes it. Checked on Windows 11 with a real series.
+  Scores unchanged: the incumbent's preview, a program of its own, also draws gaskets and
+  hardware and exports STEP, and could not be compared in the VM. New gap 19 (2–5 h): total
+  271–546 h.
 
 - 2026-12-03: M1.be, catalogue sheets from DXF: a drawing of several sections imports as one
   profile each, named by the labels beside them, dimension lines and the sheet's border left

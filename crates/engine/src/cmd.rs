@@ -13,6 +13,7 @@ pub mod offer;
 pub mod position;
 pub mod price_lists;
 pub mod style;
+pub mod view;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -79,6 +80,7 @@ fn registry() -> &'static Registry {
         list.extend(offer::specs());
         list.extend(edit::specs());
         list.extend(app::specs());
+        list.extend(view::specs());
         let mut index = HashMap::new();
         for (i, s) in list.iter().enumerate() {
             if index.insert(s.id, i).is_some() {

@@ -343,6 +343,14 @@ fn point(v: &Value) -> Option<Pos2> {
     p.is_finite().then_some(p)
 }
 
+/// The 3D view as `ui.inspect` reports it: the camera, and what the canvas drew from it.
+fn view3d(app: &FrameApp) -> Value {
+    let mut v = framecraft_engine::cmd::view::describe(&app.session.view3d);
+    v["error"] = json!(app.view3d.error());
+    v["triangles"] = json!(app.view3d.triangles());
+    v
+}
+
 /// Run one request. Everything here is state-only or queues input for later frames.
 pub fn handle(app: &mut FrameApp, ctx: &Context, method: &str, p: &Value) -> Result<Value, String> {
     match method {
@@ -430,6 +438,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "status": app.ui.status,
         "error": app.ui.error,
         "canvas": canvas,
+        "view3d": view3d(app),
         "panelRects": rects,
         "form": form,
         "database": crate::database::inspect(app),

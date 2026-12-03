@@ -301,7 +301,7 @@ fn symbol(scene: &mut Scene, r: Rect, opening: Opening, line: f64, color: Color)
 }
 
 /// How high a door's handle sits above the foot of its leaf (mm).
-const DOOR_HANDLE_MM: f64 = 1050.0;
+pub(crate) const DOOR_HANDLE_MM: f64 = 1050.0;
 
 /// A handle on the sash member opposite the hinges.
 fn handle(scene: &mut Scene, fit: &Fit, sash: Rect, visible: Rect, opening: Opening, color: Color) {

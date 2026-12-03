@@ -16,6 +16,7 @@ the mirror's `RENAMED` table maps the label to FrameCraft's name, and this log s
 | Estimate window (opened from the job) | Estimate (ribbon tab) | `calc.estimate`, `job.setPricing` | Same name, on its own tab |
 | Shortcut structure (left panel: the series' styles and blocks) | Jobs (left panel: open jobs and their items) | — | Different content, since FrameCraft has no style library yet (gap 7) |
 | Properties (right panel) | Properties | — | Same |
+| 3D preview (the separate View3D program, opened when the installation switches it on) | 3D view (Design ▸ Section) and Export 3D model… | `view.3d`, `export.stl` | Drawn in the canvas in place of the elevation; the model exports as STL (the incumbent's as STEP and STL) |
 | C-Lines and Archives (ribbon tabs) | Not mirrored | — | The manuals show the tabs but not what is on them, and the incumbent stops at its hardware-key check without a licence. Mirrored if a manual describes them (gap 3) |
 
 ## Concepts

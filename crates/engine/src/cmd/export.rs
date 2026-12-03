@@ -1,18 +1,19 @@
 //! Printouts and pictures: the job's PDF printouts (style sheets, materials, cutting list, bar
-//! plan, estimate), one at a time or together, and a position's elevation as a PNG.
+//! plan, estimate), one at a time or together, a position's elevation or 3D view as a PNG, and its
+//! 3D model as an STL file.
 
 use std::path::PathBuf;
 
 use framecraft_calc::bom;
 use framecraft_i18n::Lang;
 use framecraft_pdf::Printout;
-use framecraft_render::{MAX_SIDE, View, elevation, png};
+use framecraft_render::{Look, MAX_SIDE, View, elevation, png, view3d};
 use serde_json::{Value, json};
 
 use crate::cmd::CommandSpec;
 use crate::cmd::file::path_param;
 use crate::cmd::position::target;
-use crate::params::{get, opt_bool, opt_num, shown};
+use crate::params::{get, opt_bool, opt_num, opt_string, shown};
 use crate::{Result, Session, bad, file_access, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -29,9 +30,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "export.png",
             "Export picture…",
             "{path (.png), id? (default: the selected position), width? (px, default 800), height? (px, default 800), \
-             scale? (default 1), dimensions? (default true)}",
+             scale? (default 1), dimensions? (default true), view? (elevation: the elevation drawing | 3d: the window in 3D, through the 3D view's camera)}",
             false,
             picture
+        ),
+        spec!(
+            "export.stl",
+            "Export 3D model…",
+            "{path (.stl), id? (default: the selected position), glass? (whether the glass is included; default true)}",
+            false,
+            stl
         ),
         spec!("print.styleSheets", "Style drawings", "{path (.pdf), lang? (en: English | it: Italiano)}", false, style_sheets),
         spec!("print.materials", "BOM per item", "{path (.pdf), lang? (en: English | it: Italiano)}", false, materials),
@@ -134,6 +142,28 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
     if !(0.1..=8.0).contains(&scale) {
         return Err(bad(cmd, "`scale` must be from 0.1 to 8"));
     }
+    let three_d = match opt_string(cmd, p, "view")?.as_deref().map(str::trim) {
+        None | Some("" | "elevation") => false,
+        Some("3d" | "3D") => true,
+        Some(other) => return Err(bad(cmd, format!("`view` must be elevation or 3d (got `{}`)", other.chars().take(32).collect::<String>()))),
+    };
+    if three_d {
+        let model = model_of(s, cmd, id)?;
+        let px = |v: f64| (v * scale).ceil().clamp(1.0, f64::from(MAX_SIDE)) as u32;
+        let look = Look { glass: s.view3d.glass, samples: 2, ..Look::default() };
+        let bytes = view3d::png(&model, s.view3d.camera, px(width), px(height), &look)?;
+        file_access::write(&path, &bytes)?;
+        return Ok(json!({
+            "path": crate::session::path_text(Some(&path)),
+            "id": id,
+            "width": px(width),
+            "height": px(height),
+            "view": "3d",
+            "camera": crate::cmd::view::describe(&s.view3d),
+            "triangles": model.tris.len(),
+            "bytes": bytes.len(),
+        }));
+    }
     let doc = s.doc()?;
     let pos = doc.job.position(id)?;
     let mut view = View::new(width, height);
@@ -149,6 +179,33 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         "width": (width * scale).ceil(),
         "height": (height * scale).ceil(),
         "toScale": calc.is_some(),
+        "bytes": bytes.len(),
+    }))
+}
+
+/// The 3D model of position `id`, which must calculate.
+fn model_of(s: &Session, cmd: &str, id: u64) -> Result<framecraft_render::Model> {
+    let doc = s.doc()?;
+    let pos = doc.job.position(id)?;
+    let calc = bom(pos, &doc.catalog).map_err(|e| bad(cmd, format!("the 3D model needs the item calculated: {e}")))?;
+    Ok(framecraft_render::model(&calc, &doc.catalog)?)
+}
+
+fn stl(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "export.stl";
+    let path = path_param(cmd, p)?;
+    let id = target(s, cmd, p)?;
+    let glass = opt_bool(cmd, p, "glass")?.unwrap_or(true);
+    let model = model_of(s, cmd, id)?;
+    let bytes = view3d::stl(&model, glass);
+    file_access::write(&path, &bytes)?;
+    let size: Vec<f64> = (0..3).map(|k| ((model.max[k] - model.min[k]) * 10.0).round() / 10.0).collect();
+    Ok(json!({
+        "path": crate::session::path_text(Some(&path)),
+        "id": id,
+        "triangles": model.tris.iter().filter(|t| glass || !t.part.is_clear()).count(),
+        "size": size,
+        "notes": model.notes,
         "bytes": bytes.len(),
     }))
 }

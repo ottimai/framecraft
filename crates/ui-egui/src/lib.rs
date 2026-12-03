@@ -19,6 +19,7 @@ pub mod tables;
 pub mod theme;
 pub mod tree;
 pub mod updates;
+pub mod view3d;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -158,6 +159,7 @@ pub struct FrameApp {
     /// The update window.
     pub updates: updates::UpdateWindow,
     canvas: canvas::Cache,
+    view3d: view3d::Cache,
     tables: tables::Cache,
     /// Control-channel requests waiting for the next frame.
     pub control_queue: VecDeque<control::ControlRequest>,
@@ -192,6 +194,7 @@ impl FrameApp {
             updater: Arc::new(updates::NoUpdater),
             updates: updates::UpdateWindow::default(),
             canvas: canvas::Cache::default(),
+            view3d: view3d::Cache::default(),
             tables: tables::Cache::default(),
             control_queue: VecDeque::new(),
             pending: control::Pending::default(),

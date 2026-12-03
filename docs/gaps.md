@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.bc: the incumbent runs in the dev VM and is compared directly) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bf: the 3D view, gap 19) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -32,8 +32,9 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 | 18 | Profiles from DXF drawings (`catalog.importDxf`) read the incumbent's drawings and other CAD programs' (lines, arcs, circles, polylines, splines, ellipses, blocks, in the units the header gives), and a catalogue sheet of several sections as one profile each, named by their labels; not `.dwg` files | Supplier data | 0.5–1 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
+| 19 | The 3D view draws an item's profiles from their section drawings, its beads, glass and a handle, and exports STL; not gaskets, hinges or other hardware, the incumbent's STEP export, a job or a facade in one scene, or a side-by-side with the incumbent's preview | Feature | 2–5 | [target-app-parity](target-app-parity.md#by-feature-area) |
 
-Total ~269–541 h. To alpha: gaps 1 and 2, ~5–11 h.
+Total ~271–546 h. To alpha: gaps 1 and 2, ~5–11 h.
 
 ## Entries
 
@@ -716,3 +717,24 @@ window drawn and calculated with the new series. Still to do:
   labels above or below them) and on 17,000 drawings of nine supplier archives (none split).
   Not checked on a real supplier's sheet: none is at hand.
 - `.dwg` files (AutoCAD's own binary format) are not read: save them as DXF.
+
+### 19. The 3D view
+
+Design ▸ Section ▸ 3D view (`view.3d`) draws the selected item's window in 3D in the canvas, in
+place of its elevation, as the incumbent's 3D preview shows a style in a program of its own. Each
+member's profile section (from its drawing, simplified to a tenth of a millimetre) is drawn
+between the member's outer and inner edges, so its ends follow the piece's joints; sashes stand
+proud of the frame on the inside, beads sit on the inner face of what holds them, the glass
+against its bead (a double-glazed unit as two panes and a spacer), and a sash's handle on the
+side away from its hinges at the handle height. A profile without a drawing is a block of its
+face and depth. The picture is drawn by FrameCraft's own software renderer, the same one
+`export.png` uses with `view: 3d`; dragging turns the camera, a right or middle drag moves it,
+the wheel zooms. `export.stl` writes the model in millimetres. Checked on Windows 11 with a real
+series' drawings. Still to do:
+
+- Gaskets, hinges and the rest of the hardware, which the incumbent's preview draws from its
+  fittings' drawings; FrameCraft has a handle only.
+- The incumbent exports STEP as well as STL, the glass and panels in files of their own.
+- A whole job, a block or a facade in one scene.
+- A side-by-side with the incumbent's preview: its installation in the dev VM has no series with
+  section drawings, so its preview has nothing to draw.
