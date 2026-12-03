@@ -55,7 +55,7 @@ use tables::Tables;
 
 /// Bumped when an import of the same file gives more or different data, so a library that keeps
 /// a file's digest imports it again.
-pub const IMPORT_VERSION: u32 = 30;
+pub const IMPORT_VERSION: u32 = 31;
 
 /// What an import made, and what it skipped or ignored.
 #[derive(Debug, Clone, PartialEq)]
@@ -533,6 +533,8 @@ fn profile_of(code: &str, d: &dxf::Drawing, turn: bool) -> Result<(Profile, Opti
             wing: 0.0,
             depth,
             glass_bite: 0.0,
+            bead_places: Vec::new(),
+            glass_seats: Vec::new(),
             rebate: 0.0,
             overlap: 0.0,
             engagement: 0.0,

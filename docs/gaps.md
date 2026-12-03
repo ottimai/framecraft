@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ax: DXF blocks, splines, ellipses and units) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.ay: the glass's seat in its bead, glass by glass) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -14,7 +14,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 
 | # | Gap | Kind | Hours | Doc |
 |---|---|---|---|---|
-| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
+| 1 | Supplier catalogs: `.fpz` import reads profile drawings, prices, accessories, glass, colours, profile roles, the series' defaults, glazing beads, kits with their gaskets, the profiles they cut to length, sized rows and choice groups (an item picks a group's alternatives in Properties), kit groups (an item swaps in another kit of its window's group), optional kits (an item ticks a series' add-ons), colour prices, each series' door leaf, bottom rail, threshold and door kit, the hardware makers' selection tables as hardware sets (an item takes one by hand), each profile's face from its drawing's calculation lines, each sash's overlap, each profile's glass bite, each bead's seat for each glass and each mullion's and transom's reach into the frame from the node files, each frame's, sash's and bead's corner joint from the styles' preview drawings, and how two leaves meet with no mullion from the sash–sash nodes; not the meetings still off (Domal's rebated stiles, hidden sashes), the selection tables' two-sash types, the kit rows left out or the store-in-job wizard's pages (**alpha blocker**) | Supplier data | 1–3 | [architecture](architecture.md#files-and-data) |
 | 2 | Compared with the manuals' screenshots for the main window only; the other screens and dialogs not yet, and the numbers checked only against hand-worked values on the invented series (**alpha blocker**) | Fidelity | 4–8 | [target-app-parity](target-app-parity.md#what-was-measured-and-how) |
 | 3 | Rectangles only: no arches, slopes, polygons or template shapes | Feature | 25–45 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 4 | No sliding, folding or pivot styles, no side panels and no double-action doors (hinged doors of one or two leaves with a threshold and bottom rail exist) | Feature | 20–42 | [target-app-parity](target-app-parity.md#by-feature-area) |
@@ -454,6 +454,31 @@ the table's first for the glass (Ponzio PNT75TTH, Sistemas Alumina KONCPT40, Alu
 bite per bead, from the nodes of a profile with each bead, was tried and left out: it put 9 styles
 closer and 11 further off, a bead's few nodes often having no measured place. Import the archives
 again to get the rebates (import version 29).
+
+The glass sits where its bead seats that glass (M1.ay). A bead's nodes with the glass are drawn
+glass by glass, and the seat changes with the glass: Alumil's S60431 holds a 6_12_6 unit 14.8 mm
+in front of its start line, a 6_20_6 one 13.2, a 48 mm one 12. FrameCraft kept one place per
+profile, the most common, so Alumil's sashes cut their glass about 3 mm a side off. Each bead now
+keeps its seat for every glass its nodes name (the first node of a glass that gives one), and
+each profile holding glass where each of its beads starts on it (the first node of the pair, a
+bead drawn under half a millimetre off the start line being on it). A light's glass is placed
+by the bead it takes and that bead's seat for the glass: the glass's own code first, as an
+imported catalog's glass table names its glass as the nodes do, else the nearest thickness within
+a millimetre, a code giving the panes (`6_12_6`) before one giving the thickness alone (`24MM`),
+as three in four of the glass pieces in FP Pro's saved styles are coded by their panes. Without
+both, the profile's glass bite serves as before. Over the 20 public archives 2,062 beads seat
+26,433 glasses and 2,921 profiles place 11,193 beads. Against FP Pro's glass sizes in the same
+169 styles, with each piece defined as drawn, 92 match (76 before), 5 more are within 1 mm (8)
+and 70 are off (83), whether a light's glass is named as in the archive or known by its thickness
+alone; with the series' defaults 46 (44). 19 styles are closer, among them Alumil's S67, S77 and
+S91 casements and fixed lights, Rabel's 720 and 820, Twin's CX450 `GA` and Gastaldello's
+ECO68LL two-sash and EL77W windows, and 17 further off: seven Vitale VER styles by 0.1 mm (a bead
+drawn 22.04 mm across), six already far off (Alexia's 74MAGNUM doors, Alumil's S77 with a dummy
+mullion or low sill, Rabel's 7200, Sistemas Alumina's KONCPT40 `PISADOR`), and four from right
+or nearly to off: Alumil's S77 single fixed window (2.3 mm, its frame's nodes giving 4.8 mm where
+FP Pro cuts 9.8), Gastaldello's EL50N and EL76E two-sash windows (1.6 and 1.3) and Rabel's 720-F
+(9, its bead's nodes giving 11.5 mm where FP Pro cuts 7). Import the archives again to get the
+seats (import version 31).
 
 ### 2. Comparison with the manuals
 

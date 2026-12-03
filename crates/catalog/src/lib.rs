@@ -121,6 +121,16 @@ pub struct Profile {
     /// rebate floor or bead seat, with the glass on setting blocks in front of it.
     #[serde(default)]
     pub glass_bite: f64,
+    /// A profile holding glass: where each glazing bead's start line is from this profile's start
+    /// line (mm), as the incumbent's nodes draw the bead on it. With the seat the bead gives the
+    /// light's glass ([`Profile::seat_for`]) it places the glass ([`Profile::bite_with`]) more
+    /// closely than `glass_bite`, which serves without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bead_places: Vec<BeadPlace>,
+    /// A glazing bead: where the glass's edge is from the bead's start line (mm), glass by glass,
+    /// in the order the incumbent's node files give them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub glass_seats: Vec<GlassSeat>,
     /// The depth of the profile's glazing rebate (mm), the seat the glass, its gaskets and the
     /// glazing bead fill through the wall. With the glass's thickness it picks the bead: the
     /// series' bead rules for this rebate. 0: not given, so any rule serves.
@@ -156,6 +166,69 @@ pub struct Profile {
 
 fn default_bar() -> f64 {
     6500.0
+}
+
+/// Where a glazing bead's start line is on the profile holding the glass: see
+/// [`Profile::bead_places`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BeadPlace {
+    pub bead: String,
+    /// From the holder's start line (mm), positive short of it.
+    pub at: f64,
+}
+
+/// Where a glass sits in a glazing bead: see [`Profile::glass_seats`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlassSeat {
+    /// The glass's code in the incumbent's glass archive (`24MM`, `6_12_6`).
+    pub glass: String,
+    /// Its thickness (mm), read from the code; 0: the code does not say.
+    #[serde(default)]
+    pub thickness: f64,
+    /// Where the glass's edge is from the bead's start line (mm).
+    pub seat: f64,
+}
+
+/// How far from its holder's start line a glass's edge may be, placed by its bead (mm): beyond it
+/// the nodes draw the bead on another face of the profile.
+const BEAD_GLASS_PLACE: std::ops::RangeInclusive<f64> = -5.0..=20.0;
+/// How near a seat's glass must be in thickness to stand for another glass (mm): laminated panes'
+/// interlayers are left out of the incumbent's codes.
+const SEAT_THICKNESS_TOLERANCE_MM: f64 = 1.0;
+/// The most bead places and glass seats one profile keeps.
+pub const MAX_GLASS_SEATS: usize = 500;
+
+impl Profile {
+    /// The seat this bead gives glass `code`, `thickness` mm thick: the glass's own, else the
+    /// one of the nearest thickness within a millimetre, a glass coded by its panes (`6_12_6`)
+    /// before one coded by its thickness alone (`24MM`), as most of the incumbent's saved styles
+    /// glaze with the former, then the first of equals.
+    pub fn seat_for(&self, code: &str, thickness: f64) -> Option<f64> {
+        let code = code.trim();
+        if let Some(s) = self.glass_seats.iter().find(|s| !code.is_empty() && s.glass.eq_ignore_ascii_case(code)) {
+            return Some(s.seat);
+        }
+        let rank = |s: &GlassSeat| (((s.thickness - thickness).abs() * 10.0).round() as i64, s.glass.to_ascii_uppercase().ends_with("MM"));
+        self.glass_seats
+            .iter()
+            .filter(|s| s.thickness > 0.0 && (s.thickness - thickness).abs() <= SEAT_THICKNESS_TOLERANCE_MM)
+            .min_by_key(|s| rank(s))
+            .map(|s| s.seat)
+    }
+
+    /// How far glass `glass` enters this profile, held by `bead`: from where the bead's nodes
+    /// place the bead on it and the glass in the bead when both are known and plausible, else
+    /// [`Profile::glass_bite`].
+    pub fn bite_with(&self, bead: Option<&Profile>, glass: &Glass) -> f64 {
+        let place = bead.and_then(|b| {
+            let at = self.bead_places.iter().find(|p| p.bead.eq_ignore_ascii_case(&b.code))?.at;
+            let place = ((at + b.seat_for(&glass.code, glass.thickness)?) * 100.0).round() / 100.0;
+            BEAD_GLASS_PLACE.contains(&place).then_some(place)
+        });
+        place.map_or(self.glass_bite, |p| -p)
+    }
 }
 
 /// How close a bead rule's rebate and a profile's must be to match (mm): the tables give them to
@@ -1022,6 +1095,18 @@ impl Catalog {
             check_range(&w("wing"), p.wing, 0.0, 200.0)?;
             check_range(&w("depth"), p.depth, 0.0, 1000.0)?;
             check_range(&w("glass bite"), p.glass_bite, -200.0, 200.0)?;
+            if p.bead_places.len() > MAX_GLASS_SEATS || p.glass_seats.len() > MAX_GLASS_SEATS {
+                return Err(CatalogError::Invalid(format!("profile {} has more than {MAX_GLASS_SEATS} bead places or glass seats", p.code)));
+            }
+            for b in &p.bead_places {
+                text("bead place's bead", &b.bead, true)?;
+                check_range(&w("bead place"), b.at, -200.0, 200.0)?;
+            }
+            for g in &p.glass_seats {
+                text("glass seat's glass", &g.glass, true)?;
+                check_range(&w("glass seat's thickness"), g.thickness, 0.0, 200.0)?;
+                check_range(&w("glass seat"), g.seat, -200.0, 200.0)?;
+            }
             check_range(&w("glazing rebate"), p.rebate, 0.0, 1000.0)?;
             check_range(&w("overlap"), p.overlap, -200.0, 200.0)?;
             check_range(&w("engagement"), p.engagement, -200.0, 200.0)?;

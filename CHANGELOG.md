@@ -7,6 +7,14 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Changed
+
+- A light's glass sits where its glazing bead seats that glass, as FP PRO's node files draw each
+  glass in each bead (M1.ay): an imported bead keeps its seat for every glass, and a profile
+  holding glass where its beads start on it. The light's glass is matched by its code, else by
+  its thickness. Against FP PRO's own glass sizes in 169 saved styles, 92 now match (76 before).
+  Import supplier archives again to get the seats.
+
 ## [0.6.0] - 2026-12-03
 
 DXF drawings from any CAD program: blocks, splines, ellipses and drawing units.

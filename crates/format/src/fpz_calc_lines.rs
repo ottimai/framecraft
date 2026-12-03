@@ -75,7 +75,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use framecraft_catalog::{MeetingRule, Profile, Role, Series};
+use framecraft_catalog::{BeadPlace, GlassSeat, MAX_GLASS_SEATS, MeetingRule, Profile, Role, Series};
 use framecraft_geom::MeetingKind;
 
 use super::round2;
@@ -125,6 +125,8 @@ pub struct CalcCounts {
     /// place by them.
     pub glass_nodes: usize,
     pub glass_bites: usize,
+    /// Beads given where they seat each glass by their nodes.
+    pub glass_seats: usize,
     /// Frame–mullion and frame–transom nodes read, the mullions and transoms given how far they
     /// reach into the frame by them, and of those the ones on the series' default frame or
     /// threshold.
@@ -152,6 +154,8 @@ const WING: std::ops::RangeInclusive<f64> = 0.5..=150.0;
 const REACH: std::ops::RangeInclusive<f64> = -10.0..=20.0;
 /// The clear gaps a meeting node may give between two leaves (mm).
 const MEETING_GAP: std::ops::RangeInclusive<f64> = -100.0..=100.0;
+/// How far off its holder's start line a bead's end line may be drawn and still be on it (mm).
+const BEAD_ON_LINE: f64 = 0.5;
 /// The most nodes kept from one archive.
 const MAX_NODES: usize = 200_000;
 /// How near the extent's side a local frame's origin must be to be the profile's outer edge (mm).
@@ -226,8 +230,9 @@ pub(super) struct Nodes {
     reach: BTreeMap<Key, Vec<(Key, f64)>>,
     /// By profile: the bead, and where its end line is from the profile's start line.
     beads: BTreeMap<Key, Vec<(Key, f64)>>,
-    /// By bead: where the glass's edge is from the bead's start line.
-    seats: BTreeMap<Key, Vec<f64>>,
+    /// By bead: the glass (its code), and where the glass's edge is from the bead's start line,
+    /// in file order.
+    seats: BTreeMap<Key, Vec<(String, f64)>>,
     /// By profile holding its glass with no bead (a slide-in sash): where the glass's edge is
     /// from the profile's start line.
     glazed: BTreeMap<Key, Vec<f64>>,
@@ -295,7 +300,7 @@ impl Nodes {
                 self.divider_nodes += 1;
             }
             (_, Some(v)) if BEADS.contains(&ua) && INFILLS.contains(&ub) => {
-                self.seats.entry(a).or_default().push(v);
+                self.seats.entry(a).or_default().push((b.1, v));
                 self.glass_nodes += 1;
             }
             (_, Some(v)) if HOLDERS.contains(&ua) && BEADS.contains(&ub) => {
@@ -359,7 +364,7 @@ impl Nodes {
 
     /// Where the glass is from one bead's start line, node by node.
     pub(super) fn seat_places(&self, series: &str, code: &str) -> Vec<f64> {
-        self.seats.get(&(series.to_string(), code.to_string())).cloned().unwrap_or_default()
+        self.seats.get(&(series.to_string(), code.to_string())).into_iter().flatten().map(|(_, v)| *v).collect()
     }
 
     /// The frames kept for one mullion or transom, and where its end is on each.
@@ -387,6 +392,40 @@ fn slot(rec: &[u8], i: usize) -> Option<(String, u16)> {
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
+}
+
+/// A glass's thickness (mm) from its code in the incumbent's glass archive, 0 when the code does
+/// not say: `24MM`, `R30_6_18_6` (30), or the panes and gaps (`6_12_6`, 24), where a laminated
+/// pane is written with its two sheets (`33` for 3 + 3).
+pub(super) fn glass_thickness(code: &str) -> f64 {
+    // No glazing is thicker than this: a code reading more names something else.
+    let t = read_thickness(code);
+    if (0.0..=MAX_GLASS_MM).contains(&t) { t } else { 0.0 }
+}
+
+/// The most a glass may be thick (mm), read from its code.
+const MAX_GLASS_MM: f64 = 100.0;
+
+fn read_thickness(code: &str) -> f64 {
+    let code = code.trim().to_ascii_uppercase();
+    let number = |s: &str| (!s.is_empty() && s.len() <= 3 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<f64>().ok()).flatten();
+    if let Some(n) = code.strip_suffix("MM").and_then(number) {
+        return n;
+    }
+    if let Some(n) = code.strip_prefix('R').and_then(|r| r.split_once('_')).and_then(|(n, _)| number(n)) {
+        return n;
+    }
+    let parts: Option<Vec<f64>> = code
+        .split('_')
+        .map(|p| {
+            let b = p.as_bytes();
+            match b {
+                [x, y] if x == y => number(p).map(|_| f64::from(2 * (x - b'0'))),
+                _ => number(p),
+            }
+        })
+        .collect();
+    parts.map_or(0.0, |v| v.iter().sum::<f64>())
 }
 
 /// A node's profile name (`S70\F100.DXF`) as the series folder and code, uppercase.
@@ -452,7 +491,18 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
         ..CalcCounts::default()
     };
     // Where each bead's glass is, most often, from the bead's start line.
-    let seats: BTreeMap<&Key, f64> = nodes.seats.iter().filter_map(|(bead, v)| mode(&tally(v.iter().copied())).map(|m| (bead, m))).collect();
+    let seats: BTreeMap<&Key, f64> = nodes.seats.iter().filter_map(|(bead, v)| mode(&tally(v.iter().map(|(_, s)| *s))).map(|m| (bead, m))).collect();
+    // Each bead's seats glass by glass, by its code: the first node of a glass that gives one (a
+    // seat of exactly 0 is a node never calculated).
+    let mut glass_seats: BTreeMap<&str, Vec<GlassSeat>> = BTreeMap::new();
+    for ((_, code), v) in &nodes.seats {
+        let list = glass_seats.entry(code.as_str()).or_default();
+        for (glass, seat) in v {
+            if *seat != 0.0 && list.len() < MAX_GLASS_SEATS && !list.iter().any(|g| &g.glass == glass) {
+                list.push(GlassSeat { glass: glass.clone(), thickness: glass_thickness(glass), seat: round2(*seat) });
+            }
+        }
+    }
     for s in series.iter_mut() {
         let sk = s.code.to_ascii_uppercase();
         for p in &mut s.profiles {
@@ -498,11 +548,32 @@ pub(super) fn apply(series: &mut [Series], calcs: &Calcs, nodes: &Nodes) -> Calc
                 let places = nodes.glazed.get(&key)?.iter().map(|v| round2(*v)).filter(|v| (-face..=GLASS_SHORT).contains(v));
                 mode(&tally(places))
             };
+            // With each bead its nodes draw on it, the bead's start line from the profile's: the
+            // glass's place once the bead's seat for the light's glass is known. The first node
+            // of a pair counts, as the incumbent reads them (a later one may draw the bead on
+            // another variant of the profile).
+            let mut at: Vec<BeadPlace> = Vec::new();
+            for (bead, to_bead) in nodes.beads.get(&key).into_iter().flatten() {
+                let Some(c) = calcs.get(bead) else { continue };
+                let (Some(end), true) = (c.end, glass_seats.contains_key(bead.1.as_str())) else { continue };
+                if at.len() < MAX_GLASS_SEATS && !at.iter().any(|b| b.bead == bead.1) {
+                    // A bead drawn a few hundredths off the start line is on it.
+                    let off = if to_bead.abs() < BEAD_ON_LINE { 0.0 } else { *to_bead };
+                    at.push(BeadPlace { bead: bead.1.clone(), at: round2(off + (c.start - end)) });
+                }
+            }
+            p.bead_places = at;
             let Some(place) = mode(&tally(places)).or_else(glazed) else { continue };
             // The face ends at the start line: the glass stops short of it (a negative bite) or
             // runs into the profile past it (a positive one).
             p.glass_bite = round2(-place);
             counts.glass_bites += 1;
+        }
+        for p in &mut s.profiles {
+            if let Some(g) = glass_seats.get(p.code.to_ascii_uppercase().as_str()) {
+                p.glass_seats = g.clone();
+                counts.glass_seats += 1;
+            }
         }
         for p in s.profiles.iter_mut().filter(|p| matches!(p.role, Role::Mullion | Role::Transom)) {
             let Some(ends) = nodes.reach.get(&(sk.clone(), p.code.to_ascii_uppercase())) else { continue };

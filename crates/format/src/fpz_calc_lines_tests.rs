@@ -3,7 +3,7 @@
 use framecraft_catalog::Role;
 use framecraft_geom::MeetingKind;
 
-use super::calc_lines::{Nodes, calc_of};
+use super::calc_lines::{Nodes, calc_of, glass_thickness};
 use super::import;
 use super::tests::{dxf, zip_of};
 use crate::dxf as drawing;
@@ -647,4 +647,91 @@ fn a_drawing_in_other_units_is_read_in_millimetres_when_that_makes_sense() {
     let r = profile_from_dxf("I1", &inches, DxfOptions::default()).unwrap();
     assert_eq!((r.profile.face, r.profile.depth), (45.0, 60.0));
     assert!(r.note.as_deref().is_some_and(|n| n.contains("read as millimetres")), "{:?}", r.note);
+}
+
+#[test]
+fn glass_codes_say_how_thick_the_glass_is() {
+    let cases = [
+        ("24MM", 24.0),
+        ("06mm", 6.0),
+        ("R30_6_18_6", 30.0),
+        ("6_12_6", 24.0),
+        ("33_12_33", 24.0),
+        ("44_16_44", 32.0),
+        ("10_16_10", 36.0),
+        ("4_12_4", 20.0),
+        // Codes that say nothing, or more than any glazing.
+        ("ST5_5", 0.0),
+        ("BLIND38", 0.0),
+        ("405MM", 0.0),
+        ("4124124", 0.0),
+        ("", 0.0),
+        ("_", 0.0),
+    ];
+    for (code, want) in cases {
+        assert_eq!(glass_thickness(code), want, "{code}");
+    }
+}
+
+#[test]
+fn a_bead_seats_each_glass_by_its_own_nodes_and_its_holder_knows_where_the_bead_is() {
+    use framecraft_catalog::{BeadPlace, Glass, GlassSeat};
+    let seat = |glass: &str, v: f64| seated(&[("COM\\B24.DXF", 8180), (glass, 8510)], 0.0, v);
+    let records = [
+        seat("GLASSES\\6_12_6.DXF", -12.5),
+        // A node never calculated (its result 0), then the glass's second node: the first kept.
+        seat("GLASSES\\32MM.DXF", 0.0),
+        seat("GLASSES\\32MM.DXF", -15.0),
+        seat("GLASSES\\6_12_6.DXF", -11.0),
+        seat("GLASSES\\33_12_33.DXF", -13.0),
+        seated(&[("COM\\B30.DXF", 8180), ("GLASSES\\24MM.DXF", 8510)], 0.0, -14.0),
+        // S200: B24 on its start line (drawn 0.04 off it; 15.5 across), then 4 in front of it
+        // twice: the first node of a pair counts. B30 1 in front of it (20 across).
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180)], 0.0, 0.04),
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180)], 0.0, -4.0),
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B24.DXF", 8180)], 0.0, -4.0),
+        seated(&[("S70\\S200.DXF", 8090), ("COM\\B30.DXF", 8180)], 0.0, 1.0),
+    ];
+    let zip = zip_of(&[
+        dxf("S70", "S70", "F100", drawn(70.0, 66.0, false, "Telaio 70", &[("VC_START", [10.0, 41.5])])),
+        dxf("S70", "S70", "S200", drawn(78.0, 80.0, false, "Anta", &[("VC_START", [10.0, 52.0])])),
+        dxf("COM", "COM", "B24", drawn(20.0, 20.0, false, "Fermavetro", &[("VC_START", [5.0, 18.0]), ("VC_END", [5.0, 2.5])])),
+        dxf("COM", "COM", "B30", drawn(20.0, 20.0, false, "Fermavetro", &[("VC_START", [5.0, 20.0]), ("VC_END", [5.0, 0.0])])),
+        ("Profili/ACME/S70/Nod/S70.NOD".into(), node_file(&records)),
+        ("Accessori/ACME/Acme.pru".into(), b"S70;F100;8050\r\nS70;S200;8090\r\nCOM;B24;8180\r\nCOM;B30;8180".to_vec()),
+        ("Accessori/ACME/Acme.prt".into(), b"S70;S200;Anta;1;0;41.6;0".to_vec()),
+        ("Accessori/ACME/Acme.pns".into(), b"A1;Bead;F.IRD;0.5;S70;24;41.6;COM|B24;;0\r\nA2;Bead;F.IRD;0.5;S70;32;41.6;COM|B30;;0".to_vec()),
+    ]);
+    let import = import("acme.fpz", &zip).unwrap();
+    let s = import.catalog.series("S70").unwrap();
+    // The beads are copied into the series from the common one, their seats with them.
+    let p = |code: &str| s.profiles.iter().find(|p| p.code == code).unwrap();
+    let g = |glass: &str, thickness: f64, seat: f64| GlassSeat { glass: glass.into(), thickness, seat };
+    assert_eq!(p("B24").glass_seats, vec![g("6_12_6", 24.0, -12.5), g("32MM", 32.0, -15.0), g("33_12_33", 24.0, -13.0)]);
+    assert_eq!(p("B30").glass_seats, vec![g("24MM", 24.0, -14.0)]);
+    let at = |bead: &str, at: f64| BeadPlace { bead: bead.into(), at };
+    assert_eq!(p("S200").bead_places, vec![at("B24", 15.5), at("B30", 21.0)]);
+    assert!(p("F100").bead_places.is_empty());
+    // B24 and B30, in the common series and their copies in S70.
+    assert_eq!(import.report.calc.glass_seats, 4);
+    // The glass's place in S200 now follows the glass: 24 mm in B24 stops 3 short of the start
+    // line, its own code 33_12_33 2.5, 32 mm 0.5; in B30, 7; a glass no node has, the bite.
+    let glass = |code: &str, thickness: f64| Glass {
+        code: code.into(),
+        description: String::new(),
+        thickness,
+        price_m2: 0.0,
+        kg_m2: 0.0,
+        min_area_m2: 0.0,
+        ug: 0.0,
+        psi: 0.0,
+    };
+    let bite = |bead: &str, gl: &Glass| p("S200").bite_with(Some(p(bead)), gl);
+    assert_eq!(bite("B24", &glass("G24", 24.0)), -3.0);
+    assert_eq!(bite("B24", &glass("33_12_33", 24.76)), -2.5);
+    assert_eq!(bite("B24", &glass("G32", 32.0)), -0.5);
+    assert_eq!(bite("B30", &glass("G24", 24.0)), -7.0);
+    assert_eq!(bite("B24", &glass("G40", 40.0)), p("S200").glass_bite);
+    assert_eq!(p("S200").bite_with(None, &glass("G24", 24.0)), p("S200").glass_bite);
+    import.catalog.validate().unwrap();
 }
