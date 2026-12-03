@@ -13,7 +13,7 @@ name: Release (Windows)
 #
 # When it runs:
 # - Pushing the tag starts it.
-# - Pushes have started no run in this repository so far (only manual runs have), so a run once a
+# - In case a push starts nothing (none did in this repository until December 2026), a run once a
 #   day, and a manual run without `tag`, release every tag of main above the highest version
 #   released. A tag below it whose build failed is not tried again every day.
 # - A manual run with `tag` releases that tag.
@@ -67,31 +67,42 @@ jobs:
         run: |
           set -euo pipefail
           semver='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-          # Version order: a pre-release (1.0.0-rc.1) comes before its release (1.0.0). sort -V puts
-          # `~` before everything, the end of the text included; a tag can't contain one.
-          by_version() { sed 's/-/~/' | sort -V | sed 's/~/-/'; }
-          released=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name')
+          # Lines to a JSON array of strings.
+          lines() { jq -Rsc 'split("\n") | map(select(. != ""))'; }
+          # The tags to release, oldest first. Versions are compared in jq, not with sort -V:
+          # numbers as numbers, and a pre-release (1.0.0-rc.1) before its release (1.0.0).
+          pick=$(cat <<'JQ'
+          def key: capture("^v(?<v>[0-9]+[.][0-9]+[.][0-9]+)(-(?<pre>.+))?$")
+            | [(.v | split(".") | map(tonumber)), (if .pre then 0 else 1 end),
+               ((.pre // "") | split(".") | map(if test("^[0-9]+$") then [0, tonumber] else [1, .] end))];
+          def semver: test("^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$");
+          ($released | map(select(semver and (contains("-") | not))) | max_by(key)) as $highest
+          | $tags | map(select(semver) | select(. as $t | any($released[]; . == $t) | not))
+          | if $all then map(select($highest == null or key > ($highest | key))) else . end
+          | sort_by(key) | .[]
+          JQ
+          )
+          released=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name' | lines)
           if [ -n "$TAG" ]; then
             if ! [[ "$TAG" =~ $semver ]]; then
               echo "::error::tag '$TAG' is not v<version>"
               exit 1
             fi
-            candidates=$TAG
+            if jq -e --arg t "$TAG" 'any(.[]; . == $t)' <<<"$released" >/dev/null; then
+              echo "::notice::$TAG is already released"
+            fi
+            tags=$(jq -nc --arg t "$TAG" '[$t]')
+            all=false
           else
-            candidates=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --paginate --jq '.[].ref | ltrimstr("refs/tags/")' | grep -E "$semver" || true)
             # Only the tags above the highest version released. One below it is a tag whose build
             # failed, or a version released after a newer one; a manual run with `tag` releases it.
-            highest=$(grep -E "$semver" <<<"$released" | grep -v -e - | by_version | tail -n 1 || true)
-            if [ -n "$highest" ]; then
-              candidates=$(printf '%s\n' $candidates "$highest" | by_version | uniq | sed "1,/^$highest\$/d")
-            fi
+            tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --paginate --jq '.[].ref | ltrimstr("refs/tags/")' | lines)
+            all=true
           fi
+          echo "$(jq length <<<"$tags") tags, $(jq length <<<"$released") releases"
+          todo=$(jq -nr --argjson released "$released" --argjson tags "$tags" --argjson all "$all" "$pick")
           plan='[]'
-          for tag in $(printf '%s\n' $candidates | by_version); do
-            if grep -qxF "$tag" <<<"$released"; then
-              echo "::notice::$tag is already released"
-              continue
-            fi
+          for tag in $todo; do
             sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha) || {
               echo "::error::no tag $tag"
               exit 1
@@ -257,7 +268,8 @@ jobs:
           else
             # Check for updates installs the release marked latest. That is the highest version, not
             # the newest release: an older tag released later must not take the mark.
-            highest=$( { gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName'; echo "$TAG"; } | sort -V | tail -n 1)
+            highest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '[.[].tagName]' |
+              jq -r --arg t "$TAG" '. + [$t] | map(select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))) | max_by(ltrimstr("v") | split(".") | map(tonumber))')
             if [ "$highest" = "$TAG" ]; then flags+=(--latest); else flags+=(--latest=false); fi
           fi
           gh release create "$TAG" dist/* "${flags[@]}"
