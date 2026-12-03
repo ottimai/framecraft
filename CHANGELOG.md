@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
 ### Added
 
 - Glazing bead families (M1.bb): a supplier's glazing table names several families of beads for
