@@ -7,6 +7,8 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-03
+
 ### Changed
 
 - A profile in a finish is priced at its supplier's own price for it (M1.bh). An imported
