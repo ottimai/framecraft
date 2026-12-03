@@ -220,7 +220,7 @@ impl FrameApp {
                 // After the command and its options are applied: a language switch shows its
                 // message whole in the new language ("Language: done", not "Lingua: done").
                 let label = find_command(id).map_or(id, |c| tr(c.label));
-                self.ui.status = trf("{command}: done", &[("command", &label)]);
+                self.ui.status = done_message(id, &v, label);
                 self.ui.error = None;
                 Ok(v)
             }
@@ -448,6 +448,29 @@ pub fn guard(app: &mut FrameApp, ctx: &egui::Context, f: impl FnOnce(&mut FrameA
 pub(crate) fn frame(ctx: &egui::Context, input: egui::RawInput, run_ui: impl FnMut(&mut egui::Ui)) {
     let mut out = ctx.run_ui(input, run_ui);
     out.textures_delta.clear();
+}
+
+/// The status bar's line after command `id` (shown as `label`) returned `v`: what a DXF import
+/// read and where it went, else that the command is done.
+fn done_message(id: &str, v: &Value, label: &str) -> String {
+    if id != "catalog.importDxf" {
+        return trf("{command}: done", &[("command", &label)]);
+    }
+    let count = |key: &str| v.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (profiles, skipped, series, catalog) = (count("imported") + count("replaced"), count("skipped"), text("series"), text("catalog"));
+    let args: [(&str, &dyn std::fmt::Display); 5] =
+        [("command", &label), ("profiles", &profiles), ("series", &series), ("skipped", &skipped), ("catalog", &catalog)];
+    if v.get("in_job").and_then(Value::as_bool) == Some(false) {
+        trf(
+            "{command}: series {series} of catalog {catalog}, profiles read: {profiles}; draw with them after Use in the active job in the Database window",
+            &args,
+        )
+    } else if skipped > 0 {
+        trf("{command}: series {series}, profiles read: {profiles}, drawings left out: {skipped}", &args)
+    } else {
+        trf("{command}: series {series}, profiles read: {profiles}", &args)
+    }
 }
 
 #[cfg(test)]

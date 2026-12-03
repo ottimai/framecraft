@@ -958,8 +958,13 @@ fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: 
         }
         Kind::Path { save, extensions, folder } => {
             ui.horizontal(|ui| {
-                let width = if *folder { WIDTH - 160.0 } else { WIDTH - 80.0 };
-                ui.add_sized([width, ui.spacing().interact_size.y], TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name)));
+                // As wide as the other fields, the buttons beside it: a path is long. The whole of
+                // it shows on hover.
+                let edit = TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name));
+                let shown = ui.add_sized([WIDTH, ui.spacing().interact_size.y], edit);
+                if !f.value.is_empty() {
+                    shown.on_hover_text(f.value.clone());
+                }
                 if ui.button(tr("Browse…")).clicked() {
                     let picked = if *save { dialogs.save(title, extensions, name) } else { dialogs.open(title, extensions) };
                     if let Some(p) = picked {

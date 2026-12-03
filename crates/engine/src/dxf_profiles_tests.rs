@@ -2,6 +2,7 @@
 //! out the way a profile system's drawing folder is.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
@@ -141,10 +142,37 @@ fn the_demo_job_imports_into_a_new_catalog_named_after_the_series() {
     ex(&mut s, "position.add", json!({"width": 1000, "height": 1000}));
     let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root)}));
     assert_eq!((r["catalog"].as_str(), r["new_catalog"].as_bool()), (Some("ts-70"), Some(true)));
+    // The job has an item drawn with the demo: it keeps the demo.
+    assert_eq!(r["in_job"], false);
+    assert!(Arc::ptr_eq(&s.doc().unwrap().catalog, &crate::demo_catalog()));
     // The demo itself is never changed, even when named.
     let demo = crate::demo_catalog();
     let err = s.execute("catalog.importDxf", &json!({"path": path(&root), "catalog": demo.id})).unwrap_err().to_string();
     assert!(err.contains("demo"), "{err}");
+}
+
+#[test]
+fn the_job_draws_at_once_with_what_it_imports() {
+    let root = system("in-job");
+    let mut s = Session::new();
+    // A job with nothing drawn yet takes the new catalog.
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert_eq!(r["in_job"], true);
+    assert_eq!(s.doc().unwrap().catalog.id, "acme");
+    ex(&mut s, "position.add", json!({"width": 1200, "height": 1400, "series": "TS_70"}));
+    let first = s.ds().unwrap().uid;
+    let other = ex(&mut s, "file.new", json!({}))["uid"].clone();
+    ex(&mut s, "file.activate", json!({"uid": first}));
+    // Into the job's own catalog: the next item takes the new series, with no catalog.use.
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "series": "TS_80"}));
+    assert_eq!((r["catalog"].as_str(), r["new_catalog"].as_bool(), r["in_job"].as_bool()), (Some("acme"), Some(false), Some(true)));
+    ex(&mut s, "position.add", json!({"width": 1000, "height": 1000, "series": "TS_80"}));
+    let calc = ex(&mut s, "calc.calculate", json!({}));
+    assert_eq!(calc["positions"].as_array().unwrap().len(), 2, "{calc}");
+    // Another open job keeps the copy it had until catalog.use, as after any catalog edit.
+    ex(&mut s, "file.activate", json!({"uid": other}));
+    assert!(s.doc().unwrap().catalog.series("TS_80").is_err());
+    assert!(s.catalog("acme").unwrap().series("TS_80").is_ok());
 }
 
 #[test]

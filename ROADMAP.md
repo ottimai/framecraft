@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.az: a slide-in sash's glass placed glass by glass) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.ba: a job draws at once with the profiles it imports from DXF) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -85,6 +85,14 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-03** · M1.ba: a job draws at once with the profiles it imports from DXF. Tried on
+  Windows end to end (the USB stick's TR_590TH folder picked in the native folder dialog), the
+  import added series TR_590TH to the job's catalog but the job kept its old copy, so a new
+  door/window refused the series until Use in the active job. Now an import into the job's
+  catalog, or into a new catalog while the job has nothing drawn, is the copy the job uses (the
+  result says `in_job`); other open jobs keep theirs, as after any catalog edit. The status bar
+  names the series and counts the profiles read and the drawings left out, and the form's path
+  field is as wide as the others.
 - **2026-12-03** · M1.az: a slide-in sash's glass placed glass by glass. A sash that holds its
   glass with no bead takes its glass bite from its own glass nodes (M1.at), and those place each
   glass separately too (Twin's WX7123F: a 28 mm unit 4 mm short of its start line, a 6_12_6 one

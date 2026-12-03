@@ -269,28 +269,11 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
     }
     catalog.validate().map_err(|e| bad(cmd, e.to_string()))?;
     let id = catalog.id.clone();
-    let catalog = Arc::new(catalog);
-    match s.catalogs.iter().position(|c| c.id == id) {
-        Some(i) => {
-            if let Some(slot) = s.catalogs.get_mut(i) {
-                *slot = catalog.clone();
-            }
-        }
-        None => s.catalogs.push(catalog.clone()),
-    }
-    // A new catalog is kept in the library, where its edits then go; an edit of one already there
-    // is written back with the others.
-    let saved = match s.library.as_mut() {
-        Some(lib) if new_catalog => {
-            lib.save(&catalog, None)?;
-            true
-        }
-        Some(lib) => lib.entry(&id).is_some(),
-        None => false,
-    };
+    let (in_job, saved) = keep(s, catalog, new_catalog)?;
     Ok(json!({
         "catalog": id,
         "new_catalog": new_catalog,
+        "in_job": in_job,
         "saved": saved,
         "series": series_code,
         "new_series": new_series,
@@ -302,6 +285,45 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
         "notes": notes,
         "defaults": defaults,
     }))
+}
+
+/// Loads the imported `catalog` in place of the copy it was made from (or beside the others when
+/// `new`), hands it to the active job when the job is to draw with it, and keeps it in the
+/// library. Returns whether the job took it and whether it is kept in the library.
+fn keep(s: &mut Session, catalog: Catalog, new: bool) -> Result<(bool, bool)> {
+    let id = catalog.id.clone();
+    let catalog = Arc::new(catalog);
+    match s.catalogs.iter().position(|c| c.id == id) {
+        Some(i) => {
+            if let Some(slot) = s.catalogs.get_mut(i) {
+                *slot = catalog.clone();
+            }
+        }
+        None => s.catalogs.push(catalog.clone()),
+    }
+    // The active job draws with what it has just imported, as the incumbent's archives are there
+    // for the next item at once: an import into the job's catalog, or a new catalog while the
+    // job has nothing drawn, is the copy the job uses from now on. Other open jobs keep theirs
+    // until catalog.use, as after any catalog edit.
+    let in_job = match s.doc_mut() {
+        Ok(doc) if doc.catalog.id == id || (new && doc.job.positions.is_empty()) => {
+            doc.job.catalog = id.clone();
+            doc.catalog = catalog.clone();
+            true
+        }
+        _ => false,
+    };
+    // A new catalog is kept in the library, where its edits then go; an edit of one already there
+    // is written back with the others.
+    let saved = match s.library.as_mut() {
+        Some(lib) if new => {
+            lib.save(&catalog, None)?;
+            true
+        }
+        Some(lib) => lib.entry(&id).is_some(),
+        None => false,
+    };
+    Ok((in_job, saved))
 }
 
 /// A copy of `c` to edit; the bundled demo is never edited.

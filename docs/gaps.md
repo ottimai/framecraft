@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.az: a slide-in sash's glass placed glass by glass) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** patch (M1.ba: a job draws at once with the profiles it imports from DXF) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -637,8 +637,13 @@ frame's wing from the calculation lines, weight and bar length from the attribut
 drawing with an `.ADD` record beside it is left out) and other drawings by their extent: lines,
 arcs, circles, polylines, splines and ellipses, blocks inserted (scaled, turned, mirrored,
 repeated, nested), in the units the header's `$INSUNITS` gives when that makes a plausible
-section (drawings made in millimetres on an inch template are read as millimetres). Checked on a
-real 79-drawing folder from a USB stick (74 profiles, 5 additional drawings left out). Still to do:
+section (drawings made in millimetres on an inch template are read as millimetres). The job
+draws with the profiles at once: an import into its catalog, or into a new catalog while it has
+nothing drawn, is the copy it uses from then on (M1.ba); other open jobs keep theirs until
+`catalog.use`. The status bar names the series and counts the profiles read and the drawings
+left out. Checked on a real 79-drawing folder from a USB stick (74 profiles, 5 additional
+drawings left out), on Windows too: the folder picked in the native folder dialog, then a
+window drawn and calculated with the new series. Still to do:
 
 - One profile per drawing: a catalog sheet with several sections reads as one profile, refused
   when it is wider than 1 m.
