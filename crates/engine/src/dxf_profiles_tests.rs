@@ -201,3 +201,61 @@ fn bad_imports_are_refused_and_change_nothing() {
     let err = s.execute("catalog.importDxf", &json!({"path": path(&junk), "catalog": "x"})).unwrap_err().to_string();
     assert!(err.contains("no drawing could be read"), "{err}");
 }
+
+/// A supplier's catalogue sheet: a frame, a sash and a mullion side by side with their labels,
+/// a bead with no label below them, a dimension line and the sheet's border.
+fn catalogue_sheet() -> String {
+    let mut s = String::from("  0\nSECTION\n  2\nENTITIES\n");
+    let mut line = |a: (f64, f64), b: (f64, f64)| s.push_str(&format!("  0\nLINE\n 10\n{}\n 20\n{}\n 11\n{}\n 21\n{}\n", a.0, a.1, b.0, b.1));
+    let mut rect = |x: f64, y: f64, w: f64, h: f64| {
+        let p = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+        for i in 0..4 {
+            line(p[i], p[(i + 1) % 4]);
+        }
+    };
+    rect(0.0, 200.0, 70.0, 60.0);
+    rect(150.0, 200.0, 78.0, 75.0);
+    rect(300.0, 200.0, 70.0, 84.0);
+    rect(0.0, 50.0, 20.0, 25.0);
+    rect(-50.0, -50.0, 500.0, 400.0);
+    s.push_str("  0\nLINE\n 10\n0\n 20\n190\n 11\n70\n 21\n190\n");
+    for (x, label) in [(0.0, "QX70-01 Telaio"), (150.0, "QX70-02 Anta"), (300.0, "QX70-03 Montante")] {
+        s.push_str(&format!("  0\nMTEXT\n 10\n{x}\n 20\n{}\n 40\n5\n  1\n{{\\fArial;{label}}}\n", 300.0));
+    }
+    s.push_str("  0\nENDSEC\n  0\nEOF\n");
+    s
+}
+
+#[test]
+fn a_catalogue_sheet_imports_one_profile_per_section_named_by_its_labels() {
+    let root = dir("sheet").join("QX_70");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("QX70 sheet.dxf"), catalogue_sheet()).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    let imported: Vec<(&str, &str, f64, f64)> = r["imported"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["code"].as_str().unwrap(), p["role"].as_str().unwrap(), p["face"].as_f64().unwrap(), p["depth"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(
+        imported,
+        [
+            ("QX70-01", "frame", 60.0, 70.0),
+            ("QX70-02", "sash", 75.0, 78.0),
+            ("QX70-03", "mullion", 84.0, 70.0),
+            ("QX70 sheet-4", "other", 25.0, 20.0)
+        ],
+        "{r}"
+    );
+    let notes = r["notes"].to_string();
+    assert!(notes.contains("4 sections") && notes.contains("border"), "{notes}");
+    // A window calculates with the sheet's profiles.
+    ex(&mut s, "catalog.use", json!({"id": "acme"}));
+    ex(&mut s, "position.add", json!({"width": 1200, "height": 1400, "series": "QX_70"}));
+    ex(&mut s, "style.split", json!({"direction": "vertical"}));
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "casement_left"}));
+    let calc = ex(&mut s, "calc.calculate", json!({}));
+    assert!(calc["positions"][0]["cuts"].as_u64().unwrap() > 0, "{calc}");
+}

@@ -2,7 +2,10 @@
 //! a folder holds them — a supplier's DXF set, a system's drawing folder copied from another
 //! workstation, a USB stick — or single drawings, read into a series of a catalog.
 //!
-//! Each drawing becomes a profile named after its file. Its face and depth come from the drawing's
+//! Each drawing becomes a profile named after its file; a drawing of several sections (a supplier's
+//! catalogue sheet) one profile per section, named by the code in the label beside it (when labels
+//! name at least two of them, or `split` says so), else after the file and its place on the sheet
+//! (see [`framecraft_format::profiles_from_dxf`]). Its face and depth come from the drawing's
 //! extent, or from its calculation lines when it marks them; its role (unless `role` is given),
 //! description, bar length and weight from the drawing's attributes when it has them (see
 //! [`framecraft_format::profile_from_dxf`]). What a profile archive's node files and tables would
@@ -22,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use framecraft_catalog::{Catalog, Material, Role, Series};
-use framecraft_format::{DxfOptions, profile_from_dxf};
+use framecraft_format::{DxfOptions, profiles_from_dxf};
 use framecraft_geom::limits;
 use serde_json::{Value, json};
 
@@ -34,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         "catalog.importDxf",
         "Import profiles from DXF…",
-        "{path (a .dxf drawing or a folder of them, its subfolders' included; or a list of either), catalog? (default: the active job's, or a new one named after the series when that is the bundled demo; an id no catalog has makes a new catalog), series? (default: the folder's name; made when the catalog has no series by that code), series_name?, role? (frame | sash | mullion | transom | bead | threshold | bottom_rail | other), turned? (a drawing without calculation lines has its face along x), replace? (a profile the series has already is replaced; default: kept)}",
+        "{path (a .dxf drawing or a folder of them, its subfolders' included; or a list of either), catalog? (default: the active job's, or a new one named after the series when that is the bundled demo; an id no catalog has makes a new catalog), series? (default: the folder's name; made when the catalog has no series by that code), series_name?, role? (frame | sash | mullion | transom | bead | threshold | bottom_rail | other), turned? (a drawing without calculation lines has its face along x), split? (a drawing of several sections apart is read as one profile each; default: when labels beside them name at least two, as a catalogue sheet's do; false: always one profile a drawing), replace? (a profile the series has already is replaced; default: kept)}",
         false,
         import_dxf
     )]
@@ -65,7 +68,7 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
         ),
         _ => None,
     };
-    let options = DxfOptions { role, turned: opt_bool(cmd, p, "turned")?.unwrap_or(false) };
+    let options = DxfOptions { role, turned: opt_bool(cmd, p, "turned")?.unwrap_or(false), split: opt_bool(cmd, p, "split")? };
     let replace = opt_bool(cmd, p, "replace")?.unwrap_or(false);
 
     let mut found = Vec::new();
@@ -176,10 +179,6 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
             skipped.push(json!({"file": file, "why": "the file has no name to take the profile's code from"}));
             continue;
         }
-        if !seen.insert(code.to_ascii_uppercase()) {
-            skipped.push(json!({"file": file, "why": format!("another drawing of this import is profile `{code}` already")}));
-            continue;
-        }
         let bytes = match file_access::read_capped(&f.path, MAX_DXF_BYTES) {
             Ok(b) => b,
             Err(e) => {
@@ -187,41 +186,50 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
         };
-        let read = match profile_from_dxf(&code, &bytes, options) {
+        let sheet = match profiles_from_dxf(&code, &bytes, options) {
             Ok(r) => r,
             Err(e) => {
                 skipped.push(json!({"file": file, "why": e.to_string()}));
                 continue;
             }
         };
-        let pr = read.profile;
-        if let Some(n) = read.note {
-            notes.push(format!("{}: {n}", pr.code));
-        }
-        let row = json!({
-            "code": pr.code,
-            "description": pr.description,
-            "role": pr.role,
-            "face": pr.face,
-            "wing": pr.wing,
-            "depth": pr.depth,
-            "kg_m": pr.kg_m,
-            "bar_length": pr.bar_length,
-            "calc_lines": read.calc_lines,
-        });
-        match series.profiles.iter_mut().find(|q| q.code.eq_ignore_ascii_case(&pr.code)) {
-            Some(q) if replace => {
-                *q = pr;
-                replaced.push(row);
+        let name = f.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        notes.extend(sheet.notes.iter().map(|n| format!("{name}: {n}")));
+        for read in sheet.profiles {
+            let pr = read.profile;
+            if !seen.insert(pr.code.to_ascii_uppercase()) {
+                skipped.push(json!({"file": file, "why": format!("another drawing of this import is profile `{}` already", pr.code)}));
+                continue;
             }
-            Some(q) => kept.push(q.code.clone()),
-            None => {
-                if series.profiles.len() >= limits::MAX_CATALOG_ITEMS {
-                    skipped.push(json!({"file": file, "why": "the series is full"}));
-                    continue;
+            if let Some(n) = read.note {
+                notes.push(format!("{}: {n}", pr.code));
+            }
+            let row = json!({
+                "code": pr.code,
+                "description": pr.description,
+                "role": pr.role,
+                "face": pr.face,
+                "wing": pr.wing,
+                "depth": pr.depth,
+                "kg_m": pr.kg_m,
+                "bar_length": pr.bar_length,
+                "calc_lines": read.calc_lines,
+                "file": file,
+            });
+            match series.profiles.iter_mut().find(|q| q.code.eq_ignore_ascii_case(&pr.code)) {
+                Some(q) if replace => {
+                    *q = pr;
+                    replaced.push(row);
                 }
-                series.profiles.push(pr);
-                imported.push(row);
+                Some(q) => kept.push(q.code.clone()),
+                None => {
+                    if series.profiles.len() >= limits::MAX_CATALOG_ITEMS {
+                        skipped.push(json!({"file": file, "why": "the series is full"}));
+                        continue;
+                    }
+                    series.profiles.push(pr);
+                    imported.push(row);
+                }
             }
         }
     }

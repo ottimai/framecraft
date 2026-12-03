@@ -42,6 +42,8 @@ mod hardware;
 mod kits;
 #[path = "fpz_setup.rs"]
 mod setup;
+#[path = "fpz_sheet.rs"]
+mod sheet;
 #[path = "fpz_styles.rs"]
 mod styles;
 #[path = "fpz_tables.rs"]
@@ -434,6 +436,12 @@ pub struct DxfOptions {
     /// The section is drawn with its face (the width seen from outside) along x. A drawing with
     /// calculation lines says which way it is drawn itself.
     pub turned: bool,
+    /// How [`profiles_from_dxf`] reads a drawing of several sections apart: `Some(true)` one
+    /// profile each, `Some(false)` one profile of the whole drawing, `None` one profile each
+    /// when at least two of them carry a label that reads as a code, as a supplier's catalogue
+    /// sheet does (a drawing without them is one profile drawn in pieces, as an aluminium-wood
+    /// profile is with its wooden cover beside it).
+    pub split: Option<bool>,
 }
 
 /// A profile read from a DXF drawing of its section.
@@ -460,18 +468,103 @@ pub fn profile_from_dxf(code: &str, bytes: &[u8], options: DxfOptions) -> Result
         return Err(FormatError::Drawing("the profile needs a code".into()));
     }
     let mut d = dxf::parse(bytes).map_err(|e| FormatError::Drawing(e.to_string()))?;
-    // A drawing in other units is scaled to millimetres, unless that makes its section implausible:
-    // drawings made in millimetres on an inch template say inches.
-    let mut unit_note = None;
-    if let (Some(k), Some(bb)) = (d.mm_per_unit.filter(|k| (*k - 1.0).abs() > 1e-9), d.bbox()) {
-        let side = |k: f64| (bb[2] - bb[0]).max(bb[3] - bb[1]) * k;
-        if (1.0..=1000.0).contains(&side(k)) {
-            d.scale(k);
-        } else {
-            unit_note = Some(format!("its header gives {k} mm a unit, which would make it {:.0} mm across: read as millimetres", side(k)));
+    let unit_note = to_mm(&mut d);
+    read_dxf_profile(code, &d, options, unit_note)
+}
+
+/// The profiles a DXF drawing holds, and what was left out of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DxfSheet {
+    pub profiles: Vec<DxfProfile>,
+    /// Remarks on the drawing as a whole: its sections, its border, the bits that were no section.
+    pub notes: Vec<String>,
+}
+
+/// The profiles of a DXF drawing named `stem` (its file's name): one, named `stem`, when it is a
+/// profile archive's drawing (it has attributes or calculation lines, as the incumbent's drawings
+/// do, one profile a file) or holds one section; one per section when it holds several and
+/// [`DxfOptions::split`] says so (by default when labels beside them name at least two), each
+/// named by the code in its label, else `stem-1`, `stem-2` … in reading order (rows from the
+/// top, each from the left), its description the rest of the label. Lines that make no section
+/// (dimensions, arrows) and a sheet's border are left out of a section read apart, and said so.
+pub fn profiles_from_dxf(stem: &str, bytes: &[u8], options: DxfOptions) -> Result<DxfSheet, FormatError> {
+    let stem = stem.trim();
+    if stem.is_empty() {
+        return Err(FormatError::Drawing("the profile needs a code".into()));
+    }
+    let mut d = dxf::parse(bytes).map_err(|e| FormatError::Drawing(e.to_string()))?;
+    let unit_note = to_mm(&mut d);
+    let Some(bbox) = d.bbox() else { return Err(FormatError::Drawing("the drawing has no lines or arcs".into())) };
+    let archive = !d.attributes.is_empty() || calc_lines::calc_of(&d, bbox).is_some();
+    let split = match options.split {
+        Some(false) => sheet::Split::default(),
+        None if archive => sheet::Split::default(),
+        _ => sheet::split(&d, JOIN),
+    };
+    let labelled = split.parts.iter().filter(|p| p.label.as_deref().and_then(sheet::code_of).is_some()).count();
+    let mut notes = Vec::new();
+    if split.parts.len() > 1 && !options.split.unwrap_or(labelled >= 2) {
+        notes.push(format!(
+            "the drawing holds {} sections apart and no labels name them: read as one profile (`split` reads one profile each)",
+            split.parts.len()
+        ));
+        return Ok(DxfSheet { profiles: vec![read_dxf_profile(stem, &d, options, unit_note)?], notes });
+    }
+    if split.border {
+        notes.push("a rectangle round the drawing was taken for its border and left out".to_string());
+    }
+    if split.left_out > 0 && !split.parts.is_empty() {
+        notes.push(format!("{} groups of lines with no closed outline (dimensions, arrows) were left out", split.left_out));
+    }
+    if split.parts.len() <= 1 {
+        let whole = split.parts.into_iter().next().map_or(d, |p| p.drawing);
+        return Ok(DxfSheet { profiles: vec![read_dxf_profile(stem, &whole, options, unit_note)?], notes });
+    }
+    notes.insert(0, format!("the drawing holds {} sections, read as one profile each", split.parts.len()));
+    let mut profiles = Vec::new();
+    let mut used = std::collections::BTreeSet::new();
+    for (n, part) in split.parts.into_iter().enumerate() {
+        let (mut code, description) = part.label.as_deref().and_then(sheet::code_of).unwrap_or_else(|| (format!("{stem}-{}", n + 1), String::new()));
+        let mut k = 2;
+        while !used.insert(code.to_ascii_uppercase()) {
+            code = format!("{}-{k}", code.trim_end_matches(&format!("-{}", k - 1)));
+            k += 1;
+        }
+        match read_dxf_profile(&code, &part.drawing, options, unit_note.clone()) {
+            Ok(mut read) => {
+                if !description.is_empty() {
+                    read.profile.description = description.chars().take(500).collect();
+                    if options.role.is_none() {
+                        read.profile.role = guess_role(&read.profile.description);
+                    }
+                }
+                profiles.push(read);
+            }
+            Err(e) => notes.push(format!("section {} ({code}) left out: {e}", n + 1)),
         }
     }
-    let (mut profile, calc, note) = profile_of(code, &d, options.turned).map_err(FormatError::Drawing)?;
+    if profiles.is_empty() {
+        return Err(FormatError::Drawing(notes.join("; ")));
+    }
+    Ok(DxfSheet { profiles, notes })
+}
+
+/// Scales a drawing in other units to millimetres, unless that makes its section implausible
+/// (drawings made in millimetres on an inch template say inches): the remark then.
+fn to_mm(d: &mut dxf::Drawing) -> Option<String> {
+    let (Some(k), Some(bb)) = (d.mm_per_unit.filter(|k| (*k - 1.0).abs() > 1e-9), d.bbox()) else { return None };
+    let side = |k: f64| (bb[2] - bb[0]).max(bb[3] - bb[1]) * k;
+    if (1.0..=1000.0).contains(&side(k)) {
+        d.scale(k);
+        None
+    } else {
+        Some(format!("its header gives {k} mm a unit, which would make it {:.0} mm across: read as millimetres", side(k)))
+    }
+}
+
+/// Profile `code` from drawing `d`, already in millimetres, with the units remark.
+fn read_dxf_profile(code: &str, d: &dxf::Drawing, options: DxfOptions, unit_note: Option<String>) -> Result<DxfProfile, FormatError> {
+    let (mut profile, calc, note) = profile_of(code, d, options.turned).map_err(FormatError::Drawing)?;
     let note = match (note, unit_note) {
         (Some(a), Some(b)) => Some(format!("{a}; {b}")),
         (a, b) => a.or(b),
@@ -745,6 +838,10 @@ mod calc_lines_tests;
 #[cfg(test)]
 #[path = "fpz_styles_tests.rs"]
 mod styles_tests;
+
+#[cfg(test)]
+#[path = "fpz_sheet_tests.rs"]
+mod sheet_tests;
 #[cfg(test)]
 #[path = "fpz_tests.rs"]
 mod tests;

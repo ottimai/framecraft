@@ -610,10 +610,10 @@ fn a_drawing_of_its_own_takes_its_role_and_face_from_its_description_and_calc_li
     let r = profile_from_dxf("P1", &plain, DxfOptions::default()).unwrap();
     assert!(!r.calc_lines);
     assert_eq!((r.profile.role, r.profile.face, r.profile.depth), (Role::Other, 45.0, 60.0));
-    let r = profile_from_dxf("P1", &plain, DxfOptions { role: Some(Role::Sash), turned: true }).unwrap();
+    let r = profile_from_dxf("P1", &plain, DxfOptions { role: Some(Role::Sash), turned: true, split: None }).unwrap();
     assert_eq!((r.profile.role, r.profile.face, r.profile.depth), (Role::Sash, 60.0, 45.0));
     // Turned only applies to a drawing without calculation lines: the frame says how it is drawn.
-    let r = profile_from_dxf("TR5901", &frame, DxfOptions { role: None, turned: true }).unwrap();
+    let r = profile_from_dxf("TR5901", &frame, DxfOptions { role: None, turned: true, split: None }).unwrap();
     assert_eq!((r.profile.face, r.profile.depth), (40.0, 59.0));
 }
 

@@ -4,7 +4,8 @@
 //! `CIRCLE`, `LWPOLYLINE`, `POLYLINE`/`VERTEX`/`SEQEND`, `SPLINE` and `ELLIPSE` (flattened into
 //! short lines), `INSERT` (a block from the `BLOCKS` section, placed, scaled, turned and repeated as
 //! it says, blocks within blocks included), plus `ATTDEF`/`ATTRIB` (profile archives keep their
-//! data in attribute tags). The header's `$INSUNITS` is kept ([`Drawing::mm_per_unit`]). Other
+//! data in attribute tags) and `TEXT`/`MTEXT` labels (a supplier's sheet names each section it
+//! draws, [`Drawing::texts`]). The header's `$INSUNITS` is kept ([`Drawing::mm_per_unit`]). Other
 //! sections and entity kinds are skipped and counted. Every curve is kept as a [`Segment`]: a
 //! straight piece or a circular arc given by its bulge, the tangent of a quarter of its sweep
 //! (positive counter-clockwise), the way DXF polylines store arcs. [`Drawing::paths`] chains the
@@ -38,6 +39,10 @@ const MAX_COPIES: i64 = 1_000;
 const MAX_CURVE_PIECES: usize = 64;
 /// The highest spline degree read.
 const MAX_DEGREE: usize = 11;
+/// The most text labels kept.
+pub const MAX_TEXTS: usize = 50_000;
+/// The longest label kept, in characters.
+const MAX_TEXT_CHARS: usize = 500;
 
 /// A straight piece (bulge 0) or a circular arc from `a` to `b`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +61,15 @@ pub struct Attribute {
     pub at: [f64; 2],
 }
 
+/// A text label (`TEXT` or `MTEXT`, formatting codes taken out): where it starts and how tall its
+/// letters are.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Text {
+    pub text: String,
+    pub at: [f64; 2],
+    pub height: f64,
+}
+
 /// A polyline of a drawing: its points in order; a closed one repeats its first point at the end.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Path {
@@ -68,6 +82,8 @@ pub struct Path {
 pub struct Drawing {
     pub segments: Vec<Segment>,
     pub attributes: Vec<Attribute>,
+    /// The drawing's labels, at most [`MAX_TEXTS`].
+    pub texts: Vec<Text>,
     /// Entities of kinds this reader does not use, by kind, counted.
     pub skipped: BTreeMap<String, usize>,
     /// How many millimetres one drawing unit is, from the header's `$INSUNITS`; `None` when the
@@ -164,6 +180,12 @@ impl Drawing {
         (bb[0] <= bb[2] && bb[1] <= bb[3]).then_some(bb)
     }
 
+    /// The segments chained end to end (within about `join`), each chain a polyline's pieces in
+    /// order: how [`Drawing::paths`] finds its polylines, kept as segments.
+    pub fn chains(&self, join: f64) -> Vec<Vec<Segment>> {
+        chain(&self.segments, join)
+    }
+
     /// The segments chained end to end into polylines, arcs flattened to `tol` mm. Endpoints closer
     /// than about `join` mm meet. A path that comes back to its start is closed.
     pub fn paths(&self, tol: f64, join: f64) -> Vec<Path> {
@@ -196,6 +218,10 @@ impl Drawing {
         }
         for a in &mut self.attributes {
             a.at = [a.at[0] * k, a.at[1] * k];
+        }
+        for t in &mut self.texts {
+            t.at = [t.at[0] * k, t.at[1] * k];
+            t.height *= k;
         }
     }
 
@@ -580,6 +606,18 @@ fn draw(d: &mut Drawing, ents: &[Ent], xf: Xf, blocks: &HashMap<String, Block>, 
                 let at = xf.apply([opt(groups, 10)?.unwrap_or(0.0), opt(groups, 20)?.unwrap_or(0.0)]);
                 d.attributes.push(Attribute { tag: text(2), text: text(1), at });
             }
+            "TEXT" | "MTEXT" => {
+                // MTEXT keeps a long text in chunks of group 3 before its last part in group 1.
+                let raw: String = groups.iter().filter(|p| p.0 == 3 || p.0 == 1).map(|p| p.1).collect::<Vec<_>>().concat();
+                let text = if e.kind == "MTEXT" { mtext_plain(&raw) } else { text_plain(&raw) };
+                let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TEXT_CHARS).collect();
+                let at = xf.apply([opt(groups, 10)?.unwrap_or(0.0), opt(groups, 20)?.unwrap_or(0.0)]);
+                let scale = (xf.0[0] * xf.0[3] - xf.0[1] * xf.0[2]).abs().sqrt();
+                let height = opt(groups, 40)?.unwrap_or(0.0).abs() * scale;
+                if !text.is_empty() && d.texts.len() < MAX_TEXTS && at[0].is_finite() && at[1].is_finite() && height.is_finite() {
+                    d.texts.push(Text { text, at, height });
+                }
+            }
             other => {
                 let name: String = other.chars().take(32).collect();
                 *d.skipped.entry(name).or_default() += 1;
@@ -866,3 +904,68 @@ fn int(groups: &[(i32, &str)], code: i32) -> Result<i64, FormatError> {
 #[cfg(test)]
 #[path = "dxf_tests.rs"]
 mod tests;
+
+/// A `TEXT`'s string without its `%%` control codes (`%%c` a diameter, `%%d` a degree, `%%p` plus
+/// or minus, `%%u`/`%%o` under- and overlining).
+fn text_plain(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '%' && chars.peek() == Some(&'%') {
+            chars.next();
+            match chars.next().map(|c| c.to_ascii_lowercase()) {
+                Some('c') => out.push('Ø'),
+                Some('d') => out.push('°'),
+                Some('p') => out.push('±'),
+                Some('%') => out.push('%'),
+                Some('u' | 'o') | None => {}
+                Some(other) => {
+                    out.push_str("%%");
+                    out.push(other);
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// An `MTEXT`'s string without its formatting: `\P` and `\X` break the line, `\~` is a space,
+/// `{` and `}` group, `\S a^b;` stacks a fraction (`a/b`), codes with a value (`\f…;`, `\H…;`,
+/// `\C…;` and the like) and the switches (`\L`, `\O`, `\K` …) are dropped, `\\`, `\{` and `\}`
+/// are the characters themselves.
+fn mtext_plain(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' | '}' => {}
+            '\\' => match chars.next() {
+                Some('P' | 'X' | 'n') => out.push(' '),
+                Some('~') => out.push(' '),
+                Some(c @ ('\\' | '{' | '}')) => out.push(c),
+                Some('S') => {
+                    for c in chars.by_ref() {
+                        match c {
+                            ';' => break,
+                            '^' | '#' => out.push('/'),
+                            c => out.push(c),
+                        }
+                    }
+                }
+                Some('f' | 'F' | 'H' | 'h' | 'C' | 'c' | 'T' | 't' | 'Q' | 'q' | 'W' | 'w' | 'A' | 'a' | 'p') => {
+                    for c in chars.by_ref() {
+                        if c == ';' {
+                            break;
+                        }
+                    }
+                }
+                Some('L' | 'l' | 'O' | 'o' | 'K' | 'k') | None => {}
+                Some(other) => out.push(other),
+            },
+            c => out.push(c),
+        }
+    }
+    out
+}

@@ -15,7 +15,9 @@
 pub mod dxf;
 pub mod fpz;
 
-pub use fpz::{CalcCounts, DxfOptions, DxfProfile, IMPORT_VERSION, Import, ImportReport, JointCounts, TableCounts, profile_from_dxf};
+pub use fpz::{
+    CalcCounts, DxfOptions, DxfProfile, DxfSheet, IMPORT_VERSION, Import, ImportReport, JointCounts, TableCounts, profile_from_dxf, profiles_from_dxf,
+};
 
 use std::io::{Cursor, Read, Seek, Write};
 

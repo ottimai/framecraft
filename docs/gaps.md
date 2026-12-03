@@ -31,7 +31,7 @@ Alpha blockers are marked. The alpha gate is in [`target-app-parity.md`](target-
 | 15 | Millimetres only: no inches or feet and inches | Localization | 4–8 | [architecture](architecture.md#files-and-data) |
 | 16 | No facade module | Feature | 60–120 | [target-app-parity](target-app-parity.md#by-feature-area) |
 | 17 | Interaction fidelity: the canvas selects and offers a right-click menu but nothing is dragged; the Design ribbon overflows a 1440-wide window; the drawing, properties and status bar differ from the manuals' screenshots | UI/UX | 28–55 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
-| 18 | Profiles from DXF drawings (`catalog.importDxf`) read the incumbent's drawings and other CAD programs' (lines, arcs, circles, polylines, splines, ellipses, blocks, in the units the header gives); not several profiles in one drawing, nor `.dwg` files | Supplier data | 0.5–1 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
+| 18 | Profiles from DXF drawings (`catalog.importDxf`) read the incumbent's drawings and other CAD programs' (lines, arcs, circles, polylines, splines, ellipses, blocks, in the units the header gives), and a catalogue sheet of several sections as one profile each, named by their labels; not `.dwg` files | Supplier data | 0.5–1 | [target-app-parity](target-app-parity.md#by-dimension-ready-for-real-work) |
 
 Total ~269–541 h. To alpha: gaps 1 and 2, ~5–11 h.
 
@@ -705,6 +705,14 @@ left out. Checked on a real 79-drawing folder from a USB stick (74 profiles, 5 a
 drawings left out), on Windows too: the folder picked in the native folder dialog, then a
 window drawn and calculated with the new series. Still to do:
 
-- One profile per drawing: a catalog sheet with several sections reads as one profile, refused
-  when it is wider than 1 m.
+- A catalogue sheet of several sections reads as one profile per section (M1.be), named by the
+  code in the label beside each and described by the rest of it; a section without a label is
+  named after the file and its place on the sheet. Dimension lines and arrows (groups of lines
+  with no closed outline and few lines) and a border round the sheet are left out; an outline
+  drawn in open pieces and what lies loose inside it stay together. A drawing splits by default
+  only when labels name at least two of its sections: one without labels is one profile drawn
+  in pieces (an aluminium-wood profile with its wooden cover beside it), split only when asked.
+  Checked on a sheet made of 12 of the stick's sections (all 12 read as their own drawings, with
+  labels above or below them) and on 17,000 drawings of nine supplier archives (none split).
+  Not checked on a real supplier's sheet: none is at hand.
 - `.dwg` files (AutoCAD's own binary format) are not read: save them as DXF.

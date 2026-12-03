@@ -7,6 +7,23 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
+### Added
+
+- Catalogue sheets from DXF (M1.be): a drawing of several profile sections, as suppliers publish
+  their catalogues, imports as one profile per section with Import profiles from DXF…. Each
+  section is named by the code in the label written beside it (`TEXT` or `MTEXT`, its
+  formatting taken out) and described by the rest of the label, the role guessed from that; a
+  section without a label is named after the file and its place on the sheet (rows from the top,
+  each from the left). Dimension lines and arrows, which make no section, and a border round the
+  sheet are left out. Sections whose outline is drawn in open pieces, as profile drawings often
+  are, and pieces lying loose inside them are kept together. A drawing is split by default only
+  when labels name at least two of its sections, so an aluminium-wood profile drawn with its
+  wooden cover beside it stays one profile; the form's new switch, or `split` in a script,
+  splits a sheet without labels too (`split: false` never splits). The incumbent's own drawings,
+  one profile a file, are read as before.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added
