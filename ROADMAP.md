@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bd: glazing accessories, the glass gaskets and corner pieces of each light) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.be: catalogue sheets, several profiles from one DXF drawing) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -84,6 +84,17 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
    estimate dialogs, database tables, printouts): 4–8 h.
 
 ## Progress log
+
+- **2026-12-03** · M1.be: catalogue sheets from DXF. A drawing of several sections imports as
+  one profile per section, named by the code in the label beside each (the reader now keeps
+  `TEXT` and `MTEXT`), dimension lines and the sheet's border left out; split by default only
+  when labels name at least two sections (`split` forces it either way). Checked on a sheet
+  made of 12 real sections from the USB stick's folder with their codes beside them: all 12
+  read as the same face and depth as their own drawings, with labels above or below; without
+  labels the sheet stays one profile with a note, and `split` names them in reading order.
+  17,000 drawings of nine supplier archives and the stick's 79 import exactly as before (none
+  split: they carry no labels, an aluminium-wood profile's wooden cover drawn beside it stays
+  with it).
 
 - **2026-12-03** · M1.bd: glazing accessories. The archive's `.PNF` table (FP Pro's
   `AccessoriRiempimenti`, checked in its database in the VM) imports with each bead rule: the

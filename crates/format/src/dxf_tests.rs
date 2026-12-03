@@ -145,7 +145,9 @@ fn attributes_hold_key_value_tags() {
     assert_eq!(d.attribute("DENS"), Some("1.25"));
     assert_eq!(d.attribute("NONE"), None);
     assert_eq!(d.attributes[0].at, [3.0, 4.0]);
-    assert_eq!(d.skipped.get("TEXT"), Some(&1));
+    // A label is not an attribute.
+    assert_eq!(d.attribute("ignored"), None);
+    assert_eq!(d.texts.len(), 1);
     assert_eq!(d.bbox(), None);
 }
 
@@ -372,4 +374,66 @@ fn the_header_gives_the_units() {
     let mut d = parse(&entities(&line("1", "2", "3", "4"))).unwrap();
     d.scale(10.0);
     assert!(bbox_close(&d, [10.0, 20.0, 30.0, 40.0]));
+}
+
+#[test]
+fn text_and_mtext_labels_are_kept_without_their_formatting() {
+    let d = parse(&entities(&[
+        (0, "TEXT"),
+        (8, "0"),
+        (10, "5"),
+        (20, "-8"),
+        (40, "2.5"),
+        (1, "%%uTR5938%%u %%c12"),
+        (0, "MTEXT"),
+        (8, "0"),
+        (10, "40"),
+        (20, "-8"),
+        (40, "3.5"),
+        (3, "{\\fArial|b1;AB-1200}\\PTelaio\\~"),
+        (1, "fisso \\S1^2; \\~mm"),
+    ]))
+    .unwrap();
+    assert_eq!(d.texts.len(), 2);
+    assert_eq!(d.texts[0].text, "TR5938 Ø12");
+    assert!(close(d.texts[0].height, 2.5) && close(d.texts[0].at[0], 5.0) && close(d.texts[0].at[1], -8.0));
+    assert_eq!(d.texts[1].text, "AB-1200 Telaio fisso 1/2 mm");
+    assert!(close(d.texts[1].height, 3.5));
+    // Labels make no segments, and are scaled with the drawing.
+    assert!(d.segments.is_empty());
+    let mut d = d;
+    d.scale(2.0);
+    assert!(close(d.texts[1].at[0], 80.0) && close(d.texts[1].height, 7.0));
+}
+
+#[test]
+fn a_label_in_a_block_is_placed_with_the_insert() {
+    let bytes = dxf(&[
+        (0, "SECTION"),
+        (2, "BLOCKS"),
+        (0, "BLOCK"),
+        (2, "TAG"),
+        (10, "0"),
+        (20, "0"),
+        (0, "TEXT"),
+        (10, "1"),
+        (20, "0"),
+        (40, "1"),
+        (1, "P-1"),
+        (0, "ENDBLK"),
+        (0, "ENDSEC"),
+        (0, "SECTION"),
+        (2, "ENTITIES"),
+        (0, "INSERT"),
+        (2, "TAG"),
+        (10, "100"),
+        (20, "50"),
+        (41, "2"),
+        (42, "2"),
+        (0, "ENDSEC"),
+        (0, "EOF"),
+    ]);
+    let d = parse(&bytes).unwrap();
+    assert_eq!(d.texts.len(), 1);
+    assert!(close(d.texts[0].at[0], 102.0) && close(d.texts[0].at[1], 50.0) && close(d.texts[0].height, 2.0));
 }

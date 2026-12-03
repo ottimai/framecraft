@@ -68,7 +68,7 @@ pub const NUMBERS: &[&str] = &[
 
 /// Parameter names whose value is a yes or no.
 pub const SWITCHES: &[&str] =
-    &["discard", "dimensions", "cover", "letter", "about", "about_picture_first", "closing", "terms", "back_cover", "turned", "replace"];
+    &["discard", "dimensions", "cover", "letter", "about", "about_picture_first", "closing", "terms", "back_cover", "turned", "replace", "split"];
 
 /// Parameters whose text runs over several lines: the customer offer's address and texts.
 pub const LONG_TEXTS: &[&str] = &["address", "letter_text", "about_text", "closing_text", "terms_text"];
@@ -544,6 +544,7 @@ pub fn label(name: &str) -> &str {
         "role" => tr("Role"),
         "turned" => tr("Drawn with the face along x"),
         "replace" => tr("Replace profiles already there"),
+        "split" => tr("One profile per section, labelled or not"),
         other => other,
     }
 }
@@ -784,7 +785,7 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
             _ => None,
         },
         "file.close" if name == "discard" => Some("false".into()),
-        "catalog.importDxf" if matches!(name, "turned" | "replace") => Some("false".into()),
+        "catalog.importDxf" if matches!(name, "turned" | "replace" | "split") => Some("false".into()),
         "catalog.use" | "catalog.info" | "catalog.export" if name == "id" => s.doc().ok().map(|d| d.catalog.id.clone()),
         "export.png" => match name {
             "width" | "height" => Some("800".into()),
