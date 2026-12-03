@@ -1,0 +1,175 @@
+//! Profiles from a folder of DXF drawings (`catalog.importDxf`): invented codes and shapes, laid
+//! out the way a profile system's drawing folder is.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::Session;
+
+fn ex(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+/// A folder of its own for test `name`.
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("framecraft-dxf-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A `depth` × `face` section described as `desc`, with its start (and end) calculation line
+/// that far up the face.
+fn drawing(depth: f64, face: f64, desc: &str, start: f64, end: Option<f64>) -> String {
+    let (x0, y0) = (100.0, 50.0);
+    let (x1, y1) = (x0 + depth, y0 + face);
+    let mut s = String::from("  0\r\nSECTION\r\n  2\r\nENTITIES\r\n");
+    for (a, b) in [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))] {
+        s.push_str(&format!("  0\r\nLINE\r\n  8\r\n0\r\n 10\r\n{}\r\n 20\r\n{}\r\n 11\r\n{}\r\n 21\r\n{}\r\n", a.0, a.1, b.0, b.1));
+    }
+    let mut attr = |tag: String, y: f64| s.push_str(&format!("  0\r\nATTDEF\r\n 10\r\n{x0}\r\n 20\r\n{}\r\n  1\r\n\r\n  2\r\n{tag}\r\n", y0 + y));
+    attr(format!("DESC:{desc}"), 0.0);
+    attr("DENS:1.25".into(), 0.0);
+    attr("VC_START".into(), start);
+    if let Some(e) = end {
+        attr("VC_END".into(), e);
+    }
+    s.push_str("  0\r\nENDSEC\r\n  0\r\nEOF\r\n");
+    s
+}
+
+/// A drawing folder named `TS_70` holding a frame, a sash, a mullion, a bead in a subfolder, an
+/// additional drawing with its `.ADD` record and a file that is no drawing.
+fn system(name: &str) -> PathBuf {
+    let root = dir(name).join("TS_70");
+    std::fs::create_dir_all(root.join("more")).unwrap();
+    let put = |p: &Path, text: &str| std::fs::write(p, text).unwrap();
+    put(&root.join("TS7001.DXF"), &drawing(70.0, 52.0, "Telaio Z", 45.0, Some(20.0)));
+    put(&root.join("TS7002.dxf"), &drawing(78.0, 60.0, "Anta", 50.0, None));
+    put(&root.join("TS7003.DXF"), &drawing(70.0, 84.0, "Montante", 70.0, Some(10.0)));
+    put(&root.join("more").join("TS7004.DXF"), &drawing(20.0, 25.0, "Fermavetro", 25.0, None));
+    put(&root.join("TS7002A.DXF"), &drawing(78.0, 90.0, "TS7002 - AZ1", 50.0, None));
+    put(&root.join("TS7002A.ADD"), "additional");
+    put(&root.join("readme.txt"), "not a drawing");
+    root
+}
+
+fn path(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_folder_of_drawings_becomes_a_series_a_window_calculates_with() {
+    let root = system("folder");
+    let mut s = Session::new();
+    let catalogs = s.catalogs.len();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert_eq!((r["catalog"].as_str(), r["new_catalog"].as_bool()), (Some("acme"), Some(true)));
+    assert_eq!((r["series"].as_str(), r["new_series"].as_bool()), (Some("TS_70"), Some(true)), "named after the folder");
+    let imported: Vec<(&str, &str, f64, f64)> = r["imported"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["code"].as_str().unwrap(), p["role"].as_str().unwrap(), p["face"].as_f64().unwrap(), p["wing"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(
+        imported,
+        [("TS7001", "frame", 45.0, 20.0), ("TS7002", "sash", 50.0, 0.0), ("TS7003", "mullion", 60.0, 0.0), ("TS7004", "bead", 25.0, 0.0)],
+        "faces from the calculation lines, the subfolder's drawing included"
+    );
+    let skipped = r["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0]["file"].as_str().unwrap().ends_with("TS7002A.DXF") && skipped[0]["why"].as_str().unwrap().contains(".ADD"));
+    assert_eq!(s.catalogs.len(), catalogs + 1);
+
+    // The defaults are what it has, glass and colours the demo's: a window calculates with it.
+    let d = &r["defaults"];
+    assert_eq!((d["frame"].as_str(), d["sash"].as_str(), d["mullion"].as_str()), (Some("TS7001"), Some("TS7002"), Some("TS7003")));
+    let c = s.catalog("acme").unwrap();
+    let demo = crate::demo_catalog();
+    assert_eq!((c.glass.len(), c.colours.len()), (demo.glass.len(), demo.colours.len()));
+    assert_eq!(c.series("TS_70").unwrap().profile("TS7001").unwrap().kg_m, 1.25);
+    ex(&mut s, "catalog.use", json!({"id": "acme"}));
+    ex(&mut s, "position.add", json!({"width": 1200, "height": 1400, "series": "TS_70"}));
+    ex(&mut s, "style.split", json!({"direction": "vertical"}));
+    ex(&mut s, "style.setOpening", json!({"cell": "1", "opening": "casement_left"}));
+    let calc = ex(&mut s, "calc.calculate", json!({}));
+    assert!(calc["positions"][0]["cuts"].as_u64().unwrap() > 0, "{calc}");
+
+    // One catalog undo step takes it all back.
+    ex(&mut s, "catalog.undo", json!({}));
+    assert!(s.catalogs.iter().all(|c| c.id != "acme"));
+}
+
+#[test]
+fn drawings_already_in_the_series_are_kept_unless_replaced() {
+    let root = system("again");
+    let mut s = Session::new();
+    ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme", "series_name": "Test series 70"}));
+    let before = s.catalog("acme").unwrap();
+    assert_eq!(before.series[0].name, "Test series 70");
+    let err = s.execute("catalog.importDxf", &json!({"path": path(&root), "catalog": "acme"})).unwrap_err().to_string();
+    assert!(err.contains("every profile already") && err.contains("replace"), "{err}");
+    // One drawing changed on disk and read again: the others are kept as they were.
+    std::fs::write(root.join("TS7002.dxf"), drawing(78.0, 64.0, "Anta maggiorata", 55.0, None)).unwrap();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root.join("TS7002.dxf")), "catalog": "acme", "series": "TS_70", "replace": true}));
+    assert_eq!(r["replaced"][0]["face"], 55.0);
+    assert_eq!(r["new_catalog"], false);
+    let sash = s.catalog("acme").unwrap().series[0].profile("TS7002").unwrap().clone();
+    assert_eq!((sash.description.as_str(), sash.face), ("Anta maggiorata", 55.0));
+    assert_eq!(s.catalog("acme").unwrap().series[0].profiles.len(), before.series[0].profiles.len());
+}
+
+#[test]
+fn a_list_of_drawings_with_a_role_goes_into_the_series_named() {
+    let root = system("list");
+    let mut s = Session::new();
+    let files = [path(&root.join("TS7001.DXF")), path(&root.join("TS7003.DXF"))];
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": files, "catalog": "acme", "series": "X1", "role": "Transom"}));
+    assert_eq!(r["series"], "X1");
+    let roles: Vec<&str> = r["imported"].as_array().unwrap().iter().map(|p| p["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["transom", "transom"]);
+    // A transom's face is between its two lines.
+    assert_eq!(r["imported"][1]["face"], 60.0);
+}
+
+#[test]
+fn the_demo_job_imports_into_a_new_catalog_named_after_the_series() {
+    let root = system("demo");
+    let mut s = Session::new();
+    ex(&mut s, "position.add", json!({"width": 1000, "height": 1000}));
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root)}));
+    assert_eq!((r["catalog"].as_str(), r["new_catalog"].as_bool()), (Some("ts-70"), Some(true)));
+    // The demo itself is never changed, even when named.
+    let demo = crate::demo_catalog();
+    let err = s.execute("catalog.importDxf", &json!({"path": path(&root), "catalog": demo.id})).unwrap_err().to_string();
+    assert!(err.contains("demo"), "{err}");
+}
+
+#[test]
+fn bad_imports_are_refused_and_change_nothing() {
+    let root = system("bad");
+    let empty = dir("bad-empty");
+    std::fs::write(empty.join("notes.txt"), "no drawings").unwrap();
+    let junk = dir("bad-junk");
+    std::fs::write(junk.join("J1.DXF"), "not a drawing at all").unwrap();
+    let mut s = Session::new();
+    let before = s.catalogs.len();
+    for bad in [
+        json!({}),
+        json!({"path": ""}),
+        json!({"path": 12}),
+        json!({"path": [1, 2]}),
+        json!({"path": path(&root.join("missing"))}),
+        json!({"path": path(&empty), "catalog": "x"}),
+        json!({"path": path(&junk), "catalog": "x"}),
+        json!({"path": path(&root), "catalog": "x", "role": "door"}),
+        json!({"path": path(&root), "catalog": "x", "replace": "perhaps"}),
+    ] {
+        assert!(s.execute("catalog.importDxf", &bad).is_err(), "{bad}");
+        assert_eq!(s.catalogs.len(), before, "{bad}");
+    }
+    let err = s.execute("catalog.importDxf", &json!({"path": path(&junk), "catalog": "x"})).unwrap_err().to_string();
+    assert!(err.contains("no drawing could be read"), "{err}");
+}

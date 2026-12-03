@@ -15,7 +15,7 @@
 pub mod dxf;
 pub mod fpz;
 
-pub use fpz::{CalcCounts, IMPORT_VERSION, Import, ImportReport, JointCounts, TableCounts};
+pub use fpz::{CalcCounts, DxfOptions, DxfProfile, IMPORT_VERSION, Import, ImportReport, JointCounts, TableCounts, profile_from_dxf};
 
 use std::io::{Cursor, Read, Seek, Write};
 
@@ -41,6 +41,8 @@ pub enum FormatError {
     Corrupt(String),
     #[error("this file was saved by a newer FrameCraft (format version {0})")]
     Newer(u32),
+    #[error("not a usable profile drawing: {0}")]
+    Drawing(String),
     #[error(transparent)]
     Doc(#[from] DocError),
     #[error(transparent)]

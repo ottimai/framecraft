@@ -74,6 +74,10 @@ impl Dialogs for NativeDialogs {
     fn save(&mut self, title: &str, extensions: &[&str], name: &str) -> Option<String> {
         Self::dialog(title, extensions).set_file_name(name).save_file().map(|p| p.to_string_lossy().into_owned())
     }
+
+    fn folder(&mut self, title: &str) -> Option<String> {
+        rfd::FileDialog::new().set_title(title).pick_folder().map(|p| p.to_string_lossy().into_owned())
+    }
 }
 
 /// The window around [`FrameApp`], which holds the state.

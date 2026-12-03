@@ -156,13 +156,20 @@ fn closing_a_changed_job_asks_whether_to_discard() {
 fn paths_printouts_and_choices_come_from_the_docs() {
     let (s, _) = with_item();
     let pdf = Form::for_command("export.pdf", &s).unwrap();
-    assert_eq!(pdf.fields[0].kind, Kind::Path { save: true, extensions: vec!["pdf"] });
+    assert_eq!(pdf.fields[0].kind, Kind::Path { save: true, extensions: vec!["pdf"], folder: false });
     let Kind::Set(printouts) = &pdf.fields[1].kind else { panic!() };
     assert_eq!(printouts.len(), 5);
     assert_eq!(pdf.params().unwrap_err(), format!("{}: {}", label("path"), tr("this is required")));
     let import = Form::for_command("catalog.import", &s).unwrap();
-    assert_eq!(import.fields[0].kind, Kind::Path { save: false, extensions: vec!["fpz", "toml"] });
+    assert_eq!(import.fields[0].kind, Kind::Path { save: false, extensions: vec!["fpz", "toml"], folder: false });
     assert_eq!(import.fields[1].kind, Kind::Text);
+    // DXF drawings: a file or a whole folder (a USB stick's), into a catalog and series named.
+    let dxf = Form::for_command("catalog.importDxf", &s).unwrap();
+    let kind = |name: &str| dxf.fields.iter().find(|f| f.name == name).map(|f| f.kind.clone()).unwrap();
+    assert_eq!(kind("path"), Kind::Path { save: false, extensions: vec!["dxf"], folder: true });
+    assert_eq!((kind("catalog"), kind("series")), (Kind::Text, Kind::Text));
+    assert_eq!((kind("turned"), kind("replace")), (Kind::Switch, Kind::Switch));
+    assert!(matches!(kind("role"), Kind::Choice(ref c) if c.iter().any(|(v, _)| v == "bottom_rail")));
     let status = Form::for_command("job.setStatus", &s).unwrap();
     let Kind::Choice(options) = &status.fields[0].kind else { panic!() };
     assert_eq!(options.len(), 5);
@@ -250,7 +257,7 @@ fn the_offer_setup_form_opens_on_the_setup_and_sends_what_changed() {
     assert_eq!(get(&form, "letter_text").kind, Kind::LongText);
     assert_eq!(get(&form, "address").kind, Kind::LongText);
     assert!(
-        matches!(get(&form, "logo").kind, Kind::Path { save: false, ref extensions } if extensions.contains(&"png") && extensions.contains(&"jpg"))
+        matches!(get(&form, "logo").kind, Kind::Path { save: false, ref extensions, .. } if extensions.contains(&"png") && extensions.contains(&"jpg"))
     );
     assert_eq!(form.params().unwrap(), json!({}), "nothing changed");
 

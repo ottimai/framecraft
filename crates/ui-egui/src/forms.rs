@@ -67,7 +67,8 @@ pub const NUMBERS: &[&str] = &[
 ];
 
 /// Parameter names whose value is a yes or no.
-pub const SWITCHES: &[&str] = &["discard", "dimensions", "cover", "letter", "about", "about_picture_first", "closing", "terms", "back_cover"];
+pub const SWITCHES: &[&str] =
+    &["discard", "dimensions", "cover", "letter", "about", "about_picture_first", "closing", "terms", "back_cover", "turned", "replace"];
 
 /// Parameters whose text runs over several lines: the customer offer's address and texts.
 pub const LONG_TEXTS: &[&str] = &["address", "letter_text", "about_text", "closing_text", "terms_text"];
@@ -88,10 +89,12 @@ pub enum Kind {
     Choice(Vec<(String, String)>),
     /// Some of these values; the field's value is a comma list of the ones ticked.
     Set(Vec<&'static str>),
-    /// A file to write (`save`) or read, with the extensions its picker offers.
+    /// A file to write (`save`) or read, with the extensions its picker offers; with `folder`, a
+    /// folder may be picked instead of a file.
     Path {
         save: bool,
         extensions: Vec<&'static str>,
+        folder: bool,
     },
     /// Anything else: JSON when it parses, else the text itself.
     Json,
@@ -250,11 +253,17 @@ pub fn empty_label(note: &str) -> String {
 fn kind(cmd: &str, d: &ParamDoc, s: &Session) -> Kind {
     let catalog = s.doc().ok().map(|d| d.catalog.clone());
     match d.name {
-        "path" => Kind::Path { save: !matches!(cmd, "file.open" | "catalog.import"), extensions: extensions(d.note) },
+        "path" => Kind::Path {
+            save: !matches!(cmd, "file.open" | "catalog.import" | "catalog.importDxf"),
+            extensions: extensions(d.note),
+            folder: cmd == "catalog.importDxf",
+        },
+        // A new catalog or series is named here: typed, not picked.
+        "catalog" | "series" if cmd == "catalog.importDxf" => Kind::Text,
         "theme" if cmd == "offer.setup" => {
             Kind::Choice(framecraft_engine::cmd::offer::THEMES.iter().map(|(id, _)| (id.to_string(), theme_label(id).to_string())).collect())
         }
-        n if cmd == "offer.setup" && PICTURES.contains(&n) => Kind::Path { save: false, extensions: vec!["png", "jpg", "jpeg"] },
+        n if cmd == "offer.setup" && PICTURES.contains(&n) => Kind::Path { save: false, extensions: vec!["png", "jpg", "jpeg"], folder: false },
         n if cmd == "offer.setup" && LONG_TEXTS.contains(&n) => Kind::LongText,
         "printouts" => Kind::Set(list_of(d.note)),
         "series" => {
@@ -517,6 +526,10 @@ pub fn label(name: &str) -> &str {
         "heights" => tr("Heights"),
         "customer" => tr("Customer"),
         "discount_pct" => tr("Customer discount %"),
+        "series_name" => tr("Series name"),
+        "role" => tr("Role"),
+        "turned" => tr("Drawn with the face along x"),
+        "replace" => tr("Replace profiles already there"),
         other => other,
     }
 }
@@ -754,6 +767,7 @@ fn initial(cmd: &str, name: &str, s: &Session) -> Option<String> {
             _ => None,
         },
         "file.close" if name == "discard" => Some("false".into()),
+        "catalog.importDxf" if matches!(name, "turned" | "replace") => Some("false".into()),
         "catalog.use" | "catalog.info" | "catalog.export" if name == "id" => s.doc().ok().map(|d| d.catalog.id.clone()),
         "export.png" => match name {
             "width" | "height" => Some("800".into()),
@@ -942,14 +956,21 @@ fn field_ui(ui: &mut egui::Ui, f: &mut Field, dialogs: &mut dyn Dialogs, title: 
                 }
             });
         }
-        Kind::Path { save, extensions } => {
+        Kind::Path { save, extensions, folder } => {
             ui.horizontal(|ui| {
-                ui.add_sized([WIDTH - 80.0, ui.spacing().interact_size.y], TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name)));
+                let width = if *folder { WIDTH - 160.0 } else { WIDTH - 80.0 };
+                ui.add_sized([width, ui.spacing().interact_size.y], TextEdit::singleline(&mut f.value).id_salt(("form-field", f.name)));
                 if ui.button(tr("Browse…")).clicked() {
                     let picked = if *save { dialogs.save(title, extensions, name) } else { dialogs.open(title, extensions) };
                     if let Some(p) = picked {
                         f.value = p;
                     }
+                }
+                if *folder
+                    && ui.button(tr("Folder…")).clicked()
+                    && let Some(p) = dialogs.folder(title)
+                {
+                    f.value = p;
                 }
             });
         }
