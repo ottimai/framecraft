@@ -7,6 +7,11 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+Profiles from DXF drawings: point FrameCraft at a folder of section drawings, a USB stick's for
+one, and it becomes a series you can draw and calculate windows with.
+
 ### Added
 
 - Import profiles from DXF (Database ▸ Catalogs ▸ Import profiles from DXF…,
