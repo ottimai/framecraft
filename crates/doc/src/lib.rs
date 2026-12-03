@@ -178,10 +178,11 @@ pub struct Pricing {
     pub general_pct: f64,
     /// Profit on the industrial cost (%).
     pub profit_pct: f64,
-    /// Sales commission (%), taken on the selling price: the total cost is the industrial cost
-    /// with profit, divided by (1 − commission).
+    /// Sales commission (%) on the industrial cost, like profit: the total cost is the industrial
+    /// cost plus both.
     pub commission_pct: f64,
-    /// Packaging, travel and other expenses on the total cost (%). Taxable.
+    /// Packaging, travel and other expenses on the total cost (%). Taxable, like the catalog's
+    /// expenses the job is charged, which come after the total cost too.
     pub misc_pct: f64,
     /// The customer's discount on the taxable amount (%).
     pub discount_pct: f64,
@@ -464,7 +465,8 @@ impl Job {
         ] {
             check_range(what, v, 0.0, 1000.0)?;
         }
-        // Commission divides by (1 − commission): 100 % or more has no price.
+        // Kept below 100 %: versions before 0.13.1 divided by 1 − commission and refuse a job
+        // above the cap, so a job saved now still opens in them.
         check_range("commission %", pr.commission_pct, 0.0, MAX_COMMISSION_PCT)?;
         check_range("discount %", pr.discount_pct, 0.0, 100.0)?;
         for (what, v) in [

@@ -535,43 +535,69 @@ fn cascade_worked_examples() {
         vat_pct: vat,
         ..Pricing::default()
     };
-    let s = cascade(1151.991, &pricing(15.0, 30.0, 0.0, 20.0, 20.0)).shown();
+    // FP PRO 9.5's own estimate of its demo door (user manual, "Dettagli Preventivo"): net cost
+    // 758.63, industrial cost 872.42, total cost 1134.15, misc. expenses 226.83 (four lines of
+    // 5 %), taxable 1360.98, total 1633.18.
+    let s = cascade(758.63, 0.0, &pricing(15.0, 30.0, 0.0, 20.0, 20.0)).shown();
+    assert_eq!((s.pure, s.industrial, s.total_cost), (758.63, 872.42, 1134.15));
+    assert_eq!((s.misc, s.taxable, s.total), (226.83, 1360.98, 1633.18));
+    let s = cascade(1151.991, 0.0, &pricing(15.0, 30.0, 0.0, 20.0, 20.0)).shown();
     assert_eq!((s.pure, s.industrial, s.total_cost), (1151.99, 1324.79, 1722.23));
     assert_eq!((s.misc, s.taxable, s.total), (344.44, 2066.67, 2480.01));
 
-    // A 10 % commission is a tenth of the selling price, not of the cost.
-    let s = cascade(942.586, &pricing(15.0, 30.0, 10.0, 20.0, 0.0)).shown();
-    assert_eq!((s.industrial, s.total_cost, s.misc, s.taxable), (1083.97, 1565.74, 313.15, 1878.89));
+    // Commission is on the industrial cost, like profit, and the three add up to the total cost
+    // ("Costo Industriale + Utile + Provvigioni = Costo Totale").
+    let s = cascade(942.586, 0.0, &pricing(15.0, 30.0, 10.0, 20.0, 0.0)).shown();
+    assert_eq!((s.industrial, s.total_cost, s.misc, s.taxable), (1083.97, 1517.56, 303.52, 1821.08));
     // The shown commission is the total cost less the rounded industrial cost with profit
     // (1083.9739 × 1.3 = 1409.17), not a rounding of rounded steps.
-    assert_eq!(s.commission, 156.57);
-    let raw = cascade(942.586, &pricing(15.0, 30.0, 10.0, 20.0, 0.0));
-    assert_close(raw.commission, raw.total_cost * 0.1);
+    assert_eq!(s.commission, 108.39);
+    let raw = cascade(942.586, 0.0, &pricing(15.0, 30.0, 10.0, 20.0, 0.0));
+    assert_close(raw.commission, raw.industrial * 0.1);
+    assert_close(raw.total_cost, raw.industrial + raw.profit + raw.commission);
 
+    // FP PRO 8.0's (user manual): 759.88 → 873.86 → 1136.02 → 1363.22.
     for (pure, industrial, total_cost, total) in [(759.88, 873.86, 1136.02, 1363.22), (593.58, 682.62, 887.40, 1064.88)] {
-        let s = cascade(pure, &pricing(15.0, 30.0, 0.0, 0.0, 20.0)).shown();
+        let s = cascade(pure, 0.0, &pricing(15.0, 30.0, 0.0, 0.0, 20.0)).shown();
         assert_eq!((s.pure, s.industrial, s.total_cost, s.total), (pure, industrial, total_cost, total));
     }
 
     // The discount comes off the taxable amount, before tax.
-    let c = cascade(100.0, &Pricing { general_pct: 0.0, profit_pct: 0.0, discount_pct: 10.0, vat_pct: 20.0, ..Pricing::default() });
+    let c = cascade(100.0, 0.0, &Pricing { general_pct: 0.0, profit_pct: 0.0, discount_pct: 10.0, vat_pct: 20.0, ..Pricing::default() });
     assert_close(c.net, 90.0);
     assert_close(c.total, 108.0);
 }
 
 #[test]
+fn expenses_come_after_the_total_cost_without_mark_ups() {
+    let pricing =
+        Pricing { general_pct: 15.0, profit_pct: 30.0, commission_pct: 10.0, misc_pct: 20.0, discount_pct: 5.0, vat_pct: 22.0, ..Pricing::default() };
+    let c = cascade(1000.0, 100.0, &pricing);
+    let none = cascade(1000.0, 0.0, &pricing);
+    // Overheads, profit, commission and the expense percentage don't see them …
+    assert_close(c.industrial, 1150.0);
+    assert_close(c.total_cost, 1150.0 + 345.0 + 115.0);
+    assert_close(c.misc, 322.0);
+    assert_close(c.expenses, 100.0);
+    // … the taxable amount takes them as they are, and the discount and tax follow.
+    assert_close(c.taxable, none.taxable + 100.0);
+    assert_close(c.net, 2032.0 * 0.95);
+    assert_close(c.total, 2032.0 * 0.95 * 1.22);
+}
+
+#[test]
 fn shown_cascade_columns_add_up() {
-    let c = cascade(1234.5678, &Pricing { commission_pct: 7.0, misc_pct: 3.0, discount_pct: 5.0, ..Pricing::default() });
+    let c = cascade(1234.5678, 55.555, &Pricing { commission_pct: 7.0, misc_pct: 3.0, discount_pct: 5.0, ..Pricing::default() });
     let s = c.shown();
     assert_close(money(s.pure + s.general), s.industrial);
     assert_close(money(s.industrial + s.profit + s.commission), s.total_cost);
-    assert_close(money(s.total_cost + s.misc), s.taxable);
+    assert_close(money(s.total_cost + s.misc + s.expenses), s.taxable);
     assert_close(money(s.taxable - s.discount), s.net);
     assert_close(money(s.net + s.vat), s.total);
-    // Hostile percentages are clamped rather than dividing by zero.
-    let wild = cascade(100.0, &Pricing { commission_pct: 100.0, profit_pct: f64::NAN, ..Pricing::default() });
+    // Hostile values are clamped or dropped rather than spreading.
+    let wild = cascade(100.0, f64::NAN, &Pricing { commission_pct: 100.0, profit_pct: f64::NAN, ..Pricing::default() });
     assert!(wild.total.is_finite());
-    assert_eq!(cascade(f64::INFINITY, &Pricing::default()), Cascade::default());
+    assert_eq!(cascade(f64::INFINITY, f64::INFINITY, &Pricing::default()), Cascade::default());
 }
 
 #[test]
@@ -1054,6 +1080,10 @@ fn job_expenses_are_shared_or_counted_per_window() {
     assert_close(calc.positions[0].costs.expenses, 30.0 + 25.0);
     assert_close(calc.positions[1].costs.expenses, 90.0 + 75.0);
     assert_close(calc.costs.expenses, 220.0);
+    // Not part of the net cost: the job's price takes them after the total cost.
+    assert_close(calc.cascade.expenses, 220.0);
+    assert_close(calc.cascade.pure, calc.costs.pure());
+    assert_close(calc.cascade.taxable, calc.cascade.total_cost + calc.cascade.misc + 220.0);
 
     job.expenses = vec!["GONE".into()];
     let calc = calc_job(&job, &cat()).unwrap();

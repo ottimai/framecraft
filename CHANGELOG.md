@@ -7,6 +7,19 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+### Fixed
+
+- The estimate's commission and expenses follow FP PRO's estimate (M1.bi). Commission is now a
+  percentage of the industrial cost, like profit, and the three add up to the total cost; it was
+  taken on the selling price (the total cost divided by 1 − commission), so with profit at 30% a
+  10% commission charged 4.4% of the industrial cost more. The catalog's expenses (transport, scaffolding) now come after the total
+  cost, into the taxable amount as they are, and print as their own row, Fixed expenses; they
+  were counted in the net cost, so overheads, profit and commission were charged on them (about
+  50% more with overheads at 15% and profit at 30%). Checked against FP PRO's own estimates in
+  its 9.5 and 8.0 manuals, which FrameCraft matches to the cent, and against its data layer,
+  which adds up the industrial cost, profit and commission and prices each expense line as a
+  fixed amount or a percentage of that total.
+
 ## [0.13.0] - 2026-12-03
 
 ### Changed

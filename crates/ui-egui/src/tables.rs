@@ -167,7 +167,6 @@ fn costs(ui: &mut egui::Ui, calc: &JobCalc, currency: &str) {
                 (tr("Fittings"), c.fittings),
                 (tr("Gaskets"), c.gaskets),
                 (tr("Labour"), c.labour),
-                (tr("Expenses"), c.expenses),
                 (tr("Net cost"), c.pure()),
             ] {
                 ui.label(label);
@@ -183,6 +182,7 @@ fn costs(ui: &mut egui::Ui, calc: &JobCalc, currency: &str) {
                 (tr("Commission"), k.commission),
                 (tr("Total cost"), k.total_cost),
                 (tr("Misc. expenses"), k.misc),
+                (tr("Fixed expenses"), k.expenses),
                 (tr("Discount"), k.discount),
                 (tr("Net price"), k.net),
                 (tr("VAT"), k.vat),

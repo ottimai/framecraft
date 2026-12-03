@@ -88,6 +88,24 @@ fn the_estimate_adds_up() {
 }
 
 #[test]
+fn the_catalogs_expenses_print_after_the_total_cost() {
+    let (mut job, catalog) = job();
+    let t = texts(&pages(&job, &catalog, &calc_job(&job, &catalog).unwrap(), Printout::Materials).unwrap());
+    assert!(!t.contains(&"Fixed expenses".to_string()), "{t:?}");
+    // Transport, 120 for the job, and disposal, 25 for each of the three windows.
+    job.expenses = vec!["E-TRN".into(), "E-DSP".into()];
+    let calc = calc_job(&job, &catalog).unwrap();
+    let t = texts(&pages(&job, &catalog, &calc, Printout::Materials).unwrap());
+    let at = t.iter().position(|s| s == "Fixed expenses").expect("a Fixed expenses row");
+    // The row's rate is empty: they are amounts, not a percentage.
+    assert_eq!(t.get(at + 1..at + 3), Some(&[String::new(), page::money(195.0)][..]), "{t:?}");
+    // The net cost above it leaves them out, and the price column still adds up.
+    let s = calc.cascade.shown();
+    assert!(t.contains(&page::money(s.pure)), "{t:?}");
+    assert!((s.total_cost + s.misc + s.expenses - s.taxable).abs() < 0.005);
+}
+
+#[test]
 fn the_cutting_list_and_bar_plan_cover_every_cut() {
     let (job, catalog) = job();
     let calc = calc_job(&job, &catalog).unwrap();
