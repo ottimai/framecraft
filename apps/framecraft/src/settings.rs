@@ -1,9 +1,13 @@
 //! The window's settings, kept between runs in `settings.toml` in the user's config folder
 //! (`%APPDATA%\FrameCraft` on Windows, `~/Library/Application Support/FrameCraft` on macOS,
 //! `$XDG_CONFIG_HOME/framecraft` or `~/.config/framecraft` elsewhere). A missing or unreadable
-//! file gives the defaults; a value the app doesn't know is ignored.
+//! file gives the defaults; a value the app doesn't know is ignored. Holding the assistant's API
+//! key, the file is readable by its owner only (on Windows the user folder already is).
 
+use std::fmt;
 use std::path::{Path, PathBuf};
+
+use framecraft_assistant::Config;
 
 use framecraft_engine::cmd::database::CeSetup;
 use framecraft_engine::cmd::offer::OfferSetup;
@@ -37,6 +41,50 @@ pub struct Settings {
     /// FrameCraft's own repository. Only edited in the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_source: Option<String>,
+    /// The assistant's endpoint, model and API key (its settings window); unset: DeepSeek V4.1
+    /// Flash on OpenRouter, with no key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<AssistantSettings>,
+}
+
+/// The assistant's settings as the file keeps them; an empty endpoint or model is the default.
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AssistantSettings {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub endpoint: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
+}
+
+/// The key is never printed or logged.
+impl fmt::Debug for AssistantSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AssistantSettings")
+            .field("endpoint", &self.endpoint)
+            .field("model", &self.model)
+            .field("key", &if self.key.is_empty() { "(none)" } else { "(set)" })
+            .finish()
+    }
+}
+
+impl AssistantSettings {
+    /// The assistant's configuration: the defaults where the file names nothing.
+    pub fn config(&self) -> Config {
+        let d = Config::default();
+        let or = |v: &str, d: String| if v.trim().is_empty() { d } else { v.trim().to_string() };
+        Config { endpoint: or(&self.endpoint, d.endpoint), model: or(&self.model, d.model), key: self.key.trim().to_string() }
+    }
+
+    /// What the file keeps for `c`: nothing when it is the default.
+    pub fn of(c: &Config) -> Option<AssistantSettings> {
+        let d = Config::default();
+        let keep = |v: &str, d: &str| if v == d { String::new() } else { v.to_string() };
+        let s = AssistantSettings { endpoint: keep(&c.endpoint, &d.endpoint), model: keep(&c.model, &d.model), key: c.key.clone() };
+        (s != AssistantSettings::default()).then_some(s)
+    }
 }
 
 /// The folder FrameCraft keeps its settings in, if the environment names one.
@@ -74,8 +122,22 @@ impl Settings {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         let path = dir.join("settings.toml");
-        craft_atomic::atomic_write(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+        craft_atomic::atomic_write(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+        owner_only(&path)
     }
+}
+
+/// Let only the file's owner read it: it may hold the assistant's API key.
+#[cfg(unix)]
+fn owner_only(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The user folder the file is in is the owner's alone.
+#[cfg(not(unix))]
+fn owner_only(_path: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// The language to start in: `--lang`, then `FRAMECRAFT_LANG`, then the saved choice, then the

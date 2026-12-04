@@ -32,8 +32,11 @@ it stands and [`docs/gaps.md`](docs/gaps.md) for what is missing.
 - **Printouts.** A4 PDF: style sheets with dimensioned drawings, materials, the cutting list, the
   bar plan and the estimate. Each item's elevation also exports as a PNG.
 - **Desktop app.** A ribbon window with the job tree on the left, the drawing in the middle,
-  properties on the right and the cutting, glass, accessory, bar and cost tables below. Light and
-  dark themes.
+  properties and the assistant on the right and the cutting, glass, accessory, bar and cost
+  tables below. Light and dark themes.
+- **Assistant.** A panel at the window's right edge where an AI model (any OpenAI-compatible
+  endpoint; OpenRouter's DeepSeek V4.1 Flash by default) changes the job on request through the
+  same commands as the menus, asking before it touches a file ([assistant](docs/assistant.md)).
 - **Automation.** Every action is an engine command. The CLI, scripts and a localhost JSON-lines
   control channel all run the same commands an agent or a test would, and file access can be
   confined to chosen folders.

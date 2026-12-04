@@ -17,6 +17,8 @@ framecraft-ui-egui = { workspace = true }
 framecraft-i18n = { workspace = true }
 # Check for updates: the latest release, downloaded with the system's curl.
 framecraft-update = { workspace = true }
+# The assistant panel's requests, sent with the system's curl.
+framecraft-assistant = { workspace = true }
 egui = { workspace = true }
 # The window: wgpu on every desktop (DirectX 12 on Windows, falling back to its WARP software
 # adapter in a VM without a GPU), with screen-reader support and both Linux display servers.

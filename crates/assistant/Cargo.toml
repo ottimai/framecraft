@@ -1,0 +1,13 @@
+[package]
+name = "framecraft-assistant"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "FrameCraft's AI assistant client: chat completions with tool calls from an OpenAI-compatible endpoint (OpenRouter by default), sent with the system curl"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }

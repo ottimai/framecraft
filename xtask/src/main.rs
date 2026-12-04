@@ -81,7 +81,7 @@ fn wasm() -> bool {
     let mut c = cargo();
     c.args(["check", "--keep-going", "--target", "wasm32-unknown-unknown"]);
     // Crates that are not written yet are skipped, so the check covers whatever exists.
-    for p in ["geom", "i18n", "doc", "catalog", "calc", "optimize", "render", "format", "pdf", "engine", "update", "ui-egui"] {
+    for p in ["geom", "i18n", "doc", "catalog", "calc", "optimize", "render", "format", "pdf", "engine", "update", "assistant", "ui-egui"] {
         if root().join("crates").join(p).join("Cargo.toml").is_file() {
             c.args(["-p", &format!("framecraft-{p}")]);
         }
