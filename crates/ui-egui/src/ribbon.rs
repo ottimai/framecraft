@@ -217,6 +217,7 @@ fn view_toggles(app: &mut FrameApp, ui: &mut egui::Ui) {
     ui.checkbox(&mut app.ui.show_tree, tr("Tree"));
     ui.checkbox(&mut app.ui.show_properties, tr("Properties"));
     ui.checkbox(&mut app.ui.show_tables, tr("Tables"));
+    ui.checkbox(&mut app.ui.show_assistant, tr("Assistant"));
     // The 3D view, here too: the Design tab's last panel is off the edge of a narrow window.
     let mut three_d = app.session.view3d.show;
     if ui.checkbox(&mut three_d, tr("3D view")).changed() {

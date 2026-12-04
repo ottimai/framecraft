@@ -16,10 +16,16 @@
 //! - `ui.input {events: [{move|down|up: [x, y], button?} | {key, shift?, alt?, cmd?} | {text}
 //!   | {scroll: [dx, dy]} | {leave: true}]}` — raw events for the next frame, as if from the window
 //! - `ui.menu.invoke {id}` — a ribbon or menu item exactly like clicking it (a form may open)
-//! - `ui.set {tab?, bottom?, tree?, properties?, tables?, theme?, language?, form?, formAction?, updateAction?}` —
+//! - `ui.set {tab?, bottom?, tree?, properties?, tables?, assistant?, theme?, language?, form?, formAction?, updateAction?,
+//!   assistantInput?, assistantAction?, assistantSettings?}` —
 //!   window state (`language`: `en` or `it`, as `app.setLanguage`); `form` sets fields of the open form (`{"width": 900}`), `formAction` is `submit` or
 //!   `cancel`; `updateAction` presses a button of the update window (`check`, `install`, `cancel`,
-//!   `restart`, `close`; open it with `ui.menu.invoke {"id": "app.checkForUpdates"}`)
+//!   `restart`, `close`; open it with `ui.menu.invoke {"id": "app.checkForUpdates"}`);
+//!   `assistantInput` fills the assistant's message box and `assistantAction` presses `send`,
+//!   `stop`, `clear` (New chat), `allow` or `deny` (the command waiting), `settings` or
+//!   `closeSettings`; `assistantSettings {endpoint?, model?}` changes its settings (the key only
+//!   in its window or `FRAMECRAFT_AI_KEY`)
+//! - `assistant.inspect {}` — the assistant's state and its conversation as sent to the model
 //! - `ui.screenshot {path?}` — a PNG of the window, written to `path` or returned as base64 `data`
 //! - `app.quit {discard?}` — quit (asks first about unsaved changes unless `discard`)
 //!
@@ -360,6 +366,7 @@ pub fn handle(app: &mut FrameApp, ctx: &Context, method: &str, p: &Value) -> Res
             app.run(command, params)
         }
         "engine.commands" => Ok(commands()),
+        "assistant.inspect" => Ok(json!({"state": app.assistant.inspect(), "messages": app.assistant.transcript()})),
         "document.inspect" => document(app),
         "ui.inspect" => Ok(inspect(app)),
         "ui.pointer" => pointer(app, ctx, p),
@@ -432,7 +439,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "title": app.title(),
         "tab": app.ui.tab,
         "bottom": app.ui.bottom.name(),
-        "panels": {"tree": app.ui.show_tree, "properties": app.ui.show_properties, "tables": app.ui.show_tables},
+        "panels": {"tree": app.ui.show_tree, "properties": app.ui.show_properties, "tables": app.ui.show_tables, "assistant": app.ui.show_assistant},
         "theme": if app.tokens.dark { "dark" } else { "light" },
         "language": framecraft_i18n::current().code(),
         "status": app.ui.status,
@@ -443,6 +450,7 @@ pub fn inspect(app: &FrameApp) -> Value {
         "form": form,
         "database": crate::database::inspect(app),
         "updates": app.updates.inspect(app.updater.as_ref()),
+        "assistant": app.assistant.inspect(),
         "confirmQuit": app.ui.confirm_quit,
         "quit": app.quit,
         "screenshots": app.pending.shots.len(),
@@ -452,7 +460,9 @@ pub fn inspect(app: &FrameApp) -> Value {
 
 fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
     let obj = p.as_object().ok_or("params must be an object")?;
-    for (k, v) in obj {
+    // The assistant's button is pressed after the other settings, whatever order they came in, so
+    // `{"assistantInput": "…", "assistantAction": "send"}` sends that text.
+    for (k, v) in obj.iter().filter(|(k, _)| *k != "assistantAction").chain(obj.get_key_value("assistantAction")) {
         match k.as_str() {
             "tab" => {
                 let name = v.as_str().unwrap_or_default();
@@ -464,13 +474,49 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
                 let names: Vec<_> = BottomTab::ALL.iter().map(|t| t.name()).collect();
                 app.ui.bottom = BottomTab::parse(name).ok_or_else(|| format!("no table `{name}` (one of {})", names.join(", ")))?;
             }
-            "tree" | "properties" | "tables" => {
+            "tree" | "properties" | "tables" | "assistant" => {
                 let on = v.as_bool().ok_or_else(|| format!("`{k}` is true or false"))?;
                 match k.as_str() {
                     "tree" => app.ui.show_tree = on,
                     "properties" => app.ui.show_properties = on,
-                    _ => app.ui.show_tables = on,
+                    "tables" => app.ui.show_tables = on,
+                    _ => app.ui.show_assistant = on,
                 }
+            }
+            "assistantInput" => {
+                let text = v.as_str().ok_or("`assistantInput` is the message text")?;
+                if text.len() > crate::assistant::MAX_INPUT {
+                    return Err(format!("`assistantInput` is longer than {} bytes", crate::assistant::MAX_INPUT));
+                }
+                app.assistant.input = text.to_string();
+            }
+            "assistantAction" => match v.as_str() {
+                Some("send") => crate::assistant::submit(app)?,
+                Some("stop") => crate::assistant::stop(app),
+                Some("clear") => crate::assistant::clear(app),
+                Some("allow") => crate::assistant::decide(app, true)?,
+                Some("deny") => crate::assistant::decide(app, false)?,
+                Some("settings") => crate::assistant::open_settings(app),
+                Some("closeSettings") => app.assistant.settings = None,
+                _ => return Err("`assistantAction` is send, stop, clear, allow, deny, settings or closeSettings".into()),
+            },
+            "assistantSettings" => {
+                let o = v.as_object().ok_or("`assistantSettings` is {endpoint?, model?}")?;
+                let mut form = crate::assistant::SettingsForm {
+                    endpoint: app.assistant.config.endpoint.clone(),
+                    model: app.assistant.config.model.clone(),
+                    key: app.assistant.config.key.clone(),
+                    ..Default::default()
+                };
+                for (name, value) in o {
+                    let text = value.as_str().ok_or_else(|| format!("`{name}` is text"))?.to_string();
+                    match name.as_str() {
+                        "endpoint" => form.endpoint = text,
+                        "model" => form.model = text,
+                        _ => return Err(format!("`assistantSettings` takes endpoint and model, not `{name}`")),
+                    }
+                }
+                crate::assistant::save_settings(app, &form)?;
             }
             "theme" => {
                 app.tokens = match v.as_str() {
@@ -515,7 +561,7 @@ fn set(app: &mut FrameApp, p: &Value) -> Result<(), String> {
             }
             _ => {
                 return Err(format!(
-                    "unknown setting `{k}` (tab, bottom, tree, properties, tables, theme, language, form, formAction, updateAction, database)"
+                    "unknown setting `{k}` (tab, bottom, tree, properties, tables, assistant, theme, language, form, formAction, updateAction, database, assistantInput, assistantAction, assistantSettings)"
                 ));
             }
         }

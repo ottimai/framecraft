@@ -1,10 +1,12 @@
 //! FrameCraft's egui frontend: the ribbon, the jobs and items tree, the style designer canvas,
-//! the properties panel, the bill-of-materials tables and the localhost control channel.
+//! the properties panel, the bill-of-materials tables, the assistant panel and the localhost
+//! control channel.
 //!
 //! The UI is thin: panels read engine state and act through the same command ids the CLI and the
 //! control channel use. Nothing below this crate depends on egui, so it can be swapped.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod assistant;
 pub mod canvas;
 pub mod control;
 pub mod database;
@@ -111,6 +113,8 @@ pub struct UiState {
     pub show_tree: bool,
     pub show_properties: bool,
     pub show_tables: bool,
+    /// The assistant panel at the window's right edge.
+    pub show_assistant: bool,
     /// The last command's outcome, for the status bar.
     pub status: String,
     /// The last command's error, shown in the status bar until the next command.
@@ -118,7 +122,7 @@ pub struct UiState {
     /// Where the drawing was laid out in the last frame (window points).
     pub canvas_rect: Option<egui::Rect>,
     /// Where each side panel was laid out in the last frame (window points), by name: `tree`,
-    /// `properties`, `tables`. A hidden panel has none.
+    /// `properties`, `tables`, `assistant`. A hidden panel has none.
     pub panel_rects: Vec<(&'static str, egui::Rect)>,
     /// Quitting waits for an answer about unsaved changes.
     pub confirm_quit: bool,
@@ -132,6 +136,7 @@ impl Default for UiState {
             show_tree: true,
             show_properties: true,
             show_tables: true,
+            show_assistant: true,
             status: String::new(),
             error: None,
             canvas_rect: None,
@@ -158,6 +163,8 @@ pub struct FrameApp {
     pub updater: Arc<dyn updates::Updater>,
     /// The update window.
     pub updates: updates::UpdateWindow,
+    /// The assistant: its settings, the conversation and the request on its way.
+    pub assistant: assistant::Assistant,
     canvas: canvas::Cache,
     view3d: view3d::Cache,
     tables: tables::Cache,
@@ -193,6 +200,7 @@ impl FrameApp {
             database: database::DatabaseWindow::default(),
             updater: Arc::new(updates::NoUpdater),
             updates: updates::UpdateWindow::default(),
+            assistant: assistant::Assistant::default(),
             canvas: canvas::Cache::default(),
             view3d: view3d::Cache::default(),
             tables: tables::Cache::default(),
@@ -326,12 +334,18 @@ impl FrameApp {
             }
         }
         shortcuts::handle(self, &ctx);
+        assistant::poll(self, &ctx);
         ribbon::show(self, ui);
         egui::Panel::bottom("status").exact_size(24.0).show(ui, |ui| self.status_bar(ui));
         let mut rects = Vec::new();
         if self.ui.show_tree {
             let r = egui::Panel::left("tree").resizable(true).default_size(220.0).min_size(140.0).show(ui, |ui| tree::show(self, ui));
             rects.push(("tree", r.response.rect));
+        }
+        // Laid out before the properties, so it takes the window's right edge.
+        if self.ui.show_assistant {
+            let r = egui::Panel::right("assistant").resizable(true).default_size(340.0).min_size(240.0).show(ui, |ui| assistant::show(self, ui));
+            rects.push(("assistant", r.response.rect));
         }
         if self.ui.show_properties {
             let r = egui::Panel::right("properties").resizable(true).default_size(280.0).min_size(200.0).show(ui, |ui| properties::show(self, ui));
@@ -346,6 +360,7 @@ impl FrameApp {
         database::show(self, &ctx);
         forms::show(self, &ctx);
         updates::show(self, &ctx);
+        assistant::settings_window(self, &ctx);
         self.quit_dialog(&ctx);
         control::drain(self, &ctx);
         if self.quit {

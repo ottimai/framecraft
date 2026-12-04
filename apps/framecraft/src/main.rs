@@ -19,6 +19,10 @@
 //! Application ▸ Check for updates… looks for a newer release ([`updater`]): by default the latest
 //! GitHub release of FrameCraft's repository (`FRAMECRAFT_UPDATE_SOURCE` or `update_source` in
 //! `settings.toml` names another).
+//!
+//! The assistant panel asks the endpoint and model in its settings (`assistant` in
+//! `settings.toml`; by default DeepSeek V4.1 Flash on OpenRouter) with the API key from its settings
+//! window, or `FRAMECRAFT_AI_KEY` when set.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -40,6 +44,7 @@ mod updater_tests;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use framecraft_assistant::Config as AssistantConfig;
 use framecraft_engine::Session;
 use framecraft_engine::cmd::database::CeSetup;
 use framecraft_engine::cmd::offer::OfferSetup;
@@ -108,6 +113,8 @@ struct Seen {
     ce: CeSetup,
     /// The customer offer's setup (`offer.setup`).
     offer: OfferSetup,
+    /// The assistant's endpoint, model and key (its settings window).
+    assistant: AssistantConfig,
 }
 
 impl Seen {
@@ -118,6 +125,7 @@ impl Seen {
             catalog: app.session.options.catalog.clone(),
             ce: app.session.ce.clone(),
             offer: app.session.offer.clone(),
+            assistant: app.assistant.config.clone(),
         }
     }
 }
@@ -141,6 +149,9 @@ impl Prefs {
         }
         if self.seen.offer != now.offer {
             self.settings.offer = Some(now.offer.clone()).filter(|o| *o != OfferSetup::default());
+        }
+        if self.seen.assistant != now.assistant {
+            self.settings.assistant = settings::AssistantSettings::of(&now.assistant);
         }
         self.seen = now;
         if let Some(dir) = &self.dir
@@ -269,6 +280,9 @@ fn main() -> eframe::Result {
         log::warn!("updates: {e}");
     }
     app.updater = Arc::new(updater::DesktopUpdater::new(source, exe.clone(), Arc::clone(&restart)));
+    app.assistant.config = saved.assistant.as_ref().map(settings::AssistantSettings::config).unwrap_or_default();
+    app.assistant.env_key = std::env::var(framecraft_assistant::KEY_VAR).ok().filter(|k| !k.trim().is_empty());
+    app.assistant.transport = Arc::new(framecraft_assistant::Curl::new());
     app.automation_roots = roots;
     app.ui.error = failed;
     if saved.theme.as_deref() == Some("dark") {
@@ -333,7 +347,7 @@ fn viewport() -> egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{CeSetup, OfferSetup, Prefs, Seen, Session, roots, session, settings::Settings, viewport};
+    use super::{AssistantConfig, CeSetup, OfferSetup, Prefs, Seen, Session, roots, session, settings::Settings, viewport};
     use framecraft_i18n::Lang;
 
     #[test]
@@ -350,12 +364,22 @@ mod tests {
         assert_eq!(Settings::load(&dir), Settings { language: Some("en".into()), theme: Some("dark".into()), ..Settings::default() });
         let ce = CeSetup { manufacturer: "Serramenti Rossi".into(), next_dop: 7, ..CeSetup::default() };
         let offer = OfferSetup { theme: "orange".into(), letter_text: "Dear customer,\n\nhere is our offer.".into(), ..OfferSetup::default() };
-        p.note(Seen { lang: Lang::En, dark: true, catalog: Some("mine".into()), ce: ce.clone(), offer: offer.clone() });
+        let assistant = AssistantConfig { key: "sk-or-v1-test".into(), ..AssistantConfig::default() };
+        p.note(Seen { lang: Lang::En, dark: true, catalog: Some("mine".into()), ce: ce.clone(), offer: offer.clone(), assistant: assistant.clone() });
         let s = Settings::load(&dir);
         assert_eq!((s.catalog.as_deref(), s.ce, s.offer), (Some("mine"), Some(ce), Some(offer)));
+        assert_eq!(s.assistant.unwrap().config(), assistant, "the key is kept; the default endpoint and model are not written");
+        let text = std::fs::read_to_string(dir.join("settings.toml")).unwrap();
+        assert!(text.contains("[assistant]\nkey = \"sk-or-v1-test\"\n"), "{text}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("settings.toml")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "the key is readable by its owner only");
+        }
         p.note(Seen { lang: Lang::En, dark: true, ..Seen::default() });
         let s = Settings::load(&dir);
-        assert_eq!((s.catalog, s.ce, s.offer), (None, None, None), "cleared");
+        assert_eq!((s.catalog, s.ce, s.offer, s.assistant), (None, None, None, None), "cleared");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

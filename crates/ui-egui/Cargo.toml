@@ -18,11 +18,14 @@ framecraft-render = { workspace = true }
 framecraft-engine = { workspace = true }
 framecraft-i18n = { workspace = true }
 framecraft-update = { workspace = true }
+framecraft-assistant = { workspace = true }
 craft-ui = { workspace = true }
 # The bundled faces, so text draws without system fonts (tests, the browser).
 egui = { workspace = true, features = ["default_fonts"] }
 kurbo = { workspace = true }
 serde_json = { workspace = true }
+# Today's date for the assistant's instructions (dates go through chrono).
+chrono = { workspace = true }
 log = { workspace = true }
 toml = { workspace = true }
 # Screenshots are encoded to PNG with the renderer's own encoder.

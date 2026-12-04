@@ -7,6 +7,24 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-04
+
+### Added
+
+- The Assistant panel at the window's right edge, shown by default (View ▸ Assistant hides it;
+  M1.bj): a conversation with an AI model that works on the open job through FrameCraft's own
+  commands. Ask it to add items, set the customer or the dates, split a window, change the glass,
+  or calculate and price the job. The model is told every command and runs them with one tool,
+  each exactly as a menu would, so every edit is an undo step. The panel lists what it ran, with
+  each result. A command that reads or writes a file, or closes a job without saving, runs only
+  after you press Allow. The endpoint is any OpenAI-compatible one: by default OpenRouter, with
+  DeepSeek V4.1 Flash. Its Settings take the endpoint, the model and the API key (kept in
+  `settings.toml`, or `FRAMECRAFT_AI_KEY`). Requests go through the system's curl, the key on its
+  standard input ([assistant](docs/assistant.md)).
+- Over the control channel, `ui.set` types in the panel and presses its buttons
+  (`assistantInput`, `assistantAction`), `ui.inspect` reports its state and `assistant.inspect`
+  the conversation.
+
 ## [0.13.2] - 2026-12-03
 
 ### Added

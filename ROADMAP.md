@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bi: the price cascade checked against FP PRO's worked estimates; commission on the industrial cost, expenses after the total cost) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-04 · **Change:** minor (M1.bj: the Assistant panel, an AI model that edits the job through the commands) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -85,6 +85,12 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-04** · M1.bj: the Assistant panel at the window's right edge, shown by default. An AI
+  model behind any OpenAI-compatible endpoint (OpenRouter's DeepSeek V4.1 Flash by default) is
+  told every command and works on the job through them, one undo step each; a command that
+  touches a file or drops unsaved work waits for the person's Allow. The new `assistant` crate
+  sends the requests through the system's curl, like the updater. The incumbent has no such
+  panel, so it moves no parity number.
 - **2026-12-03** · M1.bh: a profile in a finish is priced at its supplier's own price. The
   archives' profile prices in other finishes and per colour group are kept on each profile and
   come before the finish's rate per kg. The rate was within 1% for 65% of the 100,162 prices

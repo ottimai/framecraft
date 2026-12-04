@@ -19,8 +19,9 @@ wasm, and lets the egui frontend be replaced without touching the engine.
 | L4 | `pdf` | A4 printouts written with krilla: style sheets, materials, cutting list, bar plan and estimate |
 | L5 | `engine` | Sessions of open jobs and catalogs, the undo journal, the command registry and the menu mirror of the incumbent (the parity metric), the automation file-access roots |
 | L5 | `update` | Self-update: the latest release of an update source (a GitHub repository, by default FrameCraft's own), semantic-version comparison, the download through the system's `curl` (no networking crate is linked), its SHA-256 and size checks, and the swap that puts it in the place of the running executable ([updates](updates.md)) |
-| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, the update window, theme tokens, icons drawn in code, and the control channel's UI side |
-| apps | `framecraft` | The desktop shell: arguments, the saved settings (language, theme, update source), the window, the updater behind Check for updates, and the localhost control server |
+| L5 | `assistant` | The AI assistant's client: the conversation, the chat completions request with its tools and the reply read back, in the shape OpenAI's API gives them (OpenRouter by default), sent through the system's `curl` on a worker thread ([assistant](assistant.md)). It knows nothing of the commands |
+| L6 | `ui-egui` | The egui frontend: ribbon, job tree, the style designer canvas, properties, the tables below, forms, the update window, the assistant panel (which offers the model every command and runs its calls), theme tokens, icons drawn in code, and the control channel's UI side |
+| apps | `framecraft` | The desktop shell: arguments, the saved settings (language, theme, update source, the assistant's endpoint, model and key), the window, the updater behind Check for updates, the assistant's curl transport, and the localhost control server |
 | apps | `framecraft-cli` | The command line: `info`, `export`, `run`, `commands` |
 | tools | `xtask` | `ci`, `layers`, `assets`, `docs`, `locales`, `parity`, `wasm`, `version` |
 

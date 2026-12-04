@@ -31,6 +31,11 @@ fn settings_round_trip_and_a_bad_file_gives_the_defaults() {
         ce: Some(ce),
         offer: Some(framecraft_engine::cmd::offer::OfferSetup { company: "Synthetic Windows Ltd".into(), about: true, ..Default::default() }),
         update_source: Some("someone/fork".into()),
+        assistant: Some(crate::settings::AssistantSettings {
+            endpoint: "http://localhost:11434/v1".into(),
+            model: "llama3.1".into(),
+            key: String::new(),
+        }),
     };
     s.save(&dir).unwrap();
     assert_eq!(Settings::load(&dir), s);
@@ -72,4 +77,21 @@ fn the_longest_offer_setup_fits_in_the_file() {
     s.save(&dir).unwrap();
     assert_eq!(Settings::load(&dir), s);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_assistant_defaults_to_deepseek_on_openrouter_and_never_shows_its_key() {
+    use crate::settings::AssistantSettings;
+    use framecraft_assistant::Config;
+    assert_eq!(AssistantSettings::default().config(), Config::default());
+    assert_eq!(Config::default().model, "deepseek/deepseek-v4.1-flash");
+    assert_eq!(Config::default().endpoint, "https://openrouter.ai/api/v1");
+    assert_eq!(AssistantSettings::of(&Config::default()), None, "nothing to keep");
+    let mine = Config { endpoint: "https://api.openai.com/v1".into(), model: "gpt-5-mini".into(), key: "sk-proj-1".into() };
+    let kept = AssistantSettings::of(&mine).unwrap();
+    assert_eq!(kept.config(), mine);
+    let shown = format!("{kept:?} {:?}", crate::settings::Settings { assistant: Some(kept.clone()), ..Default::default() });
+    assert!(!shown.contains("sk-proj"), "{shown}");
+    let read: crate::settings::Settings = toml::from_str("[assistant]\nmodel = \" qwen/qwen3-coder \"\n").unwrap();
+    assert_eq!(read.assistant.unwrap().config(), Config { model: "qwen/qwen3-coder".into(), ..Config::default() });
 }

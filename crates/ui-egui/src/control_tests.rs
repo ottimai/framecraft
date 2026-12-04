@@ -309,3 +309,77 @@ fn junk_params_never_panic() {
         }
     }
 }
+
+/// The assistant over the channel: its panel, its message box and buttons, its settings and its
+/// state. The text is in the box before Send is pressed, whatever order the keys came in.
+#[test]
+fn the_assistant_is_driven_over_the_channel() {
+    let ctx = Context::default();
+    let mut app = FrameApp::new(Session::new());
+    let state = call(&mut app, &ctx, "ui.inspect", json!({})).unwrap();
+    assert_eq!(state["panels"]["assistant"], true);
+    assert_eq!(state["assistant"]["model"], "deepseek/deepseek-v4.1-flash");
+    assert_eq!(state["assistant"]["hasKey"], false);
+    call(&mut app, &ctx, "ui.set", json!({"assistant": false})).unwrap();
+    assert!(!app.ui.show_assistant);
+    let r = call(&mut app, &ctx, "ui.set", json!({"assistantSettings": {"endpoint": "http://localhost:11434/v1", "model": "llama3.1"}})).unwrap();
+    assert_eq!(r["assistant"]["endpoint"], "http://localhost:11434/v1");
+    assert_eq!(r["assistant"]["hasKey"], true, "a server on this computer needs no key");
+    assert!(call(&mut app, &ctx, "ui.set", json!({"assistantSettings": {"key": "sk-1"}})).is_err(), "the key only in the window");
+    assert!(call(&mut app, &ctx, "ui.set", json!({"assistantSettings": {"endpoint": "http://example.com/v1"}})).is_err());
+    // Sent with no transport: the message goes in, the answer is an error.
+    let r = call(&mut app, &ctx, "ui.set", json!({"assistantAction": "send", "assistantInput": "ciao"})).unwrap();
+    assert_eq!(r["assistant"]["messages"], 1);
+    assert_eq!(r["assistant"]["input"], "");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.assistant.waiting() {
+        assert!(std::time::Instant::now() < deadline);
+        crate::assistant::poll(&mut app, &ctx);
+    }
+    let all = call(&mut app, &ctx, "assistant.inspect", json!({})).unwrap();
+    assert_eq!(all["messages"], json!([{"role": "user", "content": "ciao"}]));
+    assert!(all["state"]["error"].is_string());
+    assert!(call(&mut app, &ctx, "ui.set", json!({"assistantAction": "allow"})).is_err(), "nothing waits");
+    assert!(call(&mut app, &ctx, "ui.set", json!({"assistantAction": "fly"})).is_err());
+    call(&mut app, &ctx, "ui.set", json!({"assistantAction": "clear"})).unwrap();
+    assert!(app.assistant.chat.messages.is_empty());
+    call(&mut app, &ctx, "ui.set", json!({"assistantAction": "settings"})).unwrap();
+    assert!(app.assistant.settings.is_some());
+    call(&mut app, &ctx, "ui.set", json!({"assistantAction": "closeSettings"})).unwrap();
+    assert!(app.assistant.settings.is_none());
+}
+
+/// A click in the assistant's message box, typed text and Enter, all over the channel, as a
+/// person would: the message is sent.
+#[test]
+fn typing_in_the_assistant_box_and_pressing_enter_sends() {
+    let ctx = Context::default();
+    let mut app = FrameApp::new(Session::new());
+    app.assistant.config.endpoint = "http://localhost:9/v1".into();
+    let size = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1009.0));
+    let frame = |app: &mut FrameApp| {
+        let events = app.take_input();
+        crate::frame(&ctx, RawInput { screen_rect: Some(size), events, ..RawInput::default() }, |ui| app.ui(ui));
+    };
+    for _ in 0..2 {
+        frame(&mut app);
+    }
+    let r = app.ui.panel_rects.iter().find(|(n, _)| *n == "assistant").map(|(_, r)| *r).unwrap();
+    let (x, y) = ((r.min.x + r.max.x) / 2.0, r.max.y - 70.0);
+    let send = |app: &mut FrameApp, method: &str, params: Value| {
+        let (req, rx) = request(method, params);
+        app.control_queue.push_back(req);
+        frame(app);
+        rx.try_recv().map(|r| r.result).unwrap_or_else(|_| Err("no reply".into())).unwrap();
+        for _ in 0..3 {
+            frame(app);
+        }
+    };
+    send(&mut app, "ui.pointer", json!({"kind": "click", "x": x, "y": y}));
+    send(&mut app, "ui.input", json!({"events": [{"text": "Quante posizioni?"}]}));
+    assert_eq!(app.assistant.input, "Quante posizioni?");
+    send(&mut app, "ui.key", json!({"key": "Enter"}));
+    assert_eq!(app.assistant.chat.messages.len(), 1, "Enter sent the message");
+    assert!(app.assistant.input.is_empty());
+    crate::assistant::stop(&mut app);
+}
