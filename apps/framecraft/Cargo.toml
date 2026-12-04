@@ -21,8 +21,10 @@ framecraft-update = { workspace = true }
 framecraft-assistant = { workspace = true }
 egui = { workspace = true }
 # The window: wgpu on every desktop (DirectX 12 on Windows, falling back to its WARP software
-# adapter in a VM without a GPU), with screen-reader support and both Linux display servers.
-eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11"] }
+# adapter in a VM without a GPU), with screen-reader support, both Linux display servers and the
+# system clipboard. Without `clipboard`, paste takes only text copied inside FrameCraft and copy
+# reaches no other program; on Windows it brings two BSL-1.0 crates (docs/licences.md).
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "clipboard"] }
 serde_json = { workspace = true }
 log = { workspace = true }
 # The system open and save dialogs behind the window's file pickers (never the control channel's).

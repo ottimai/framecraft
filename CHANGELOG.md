@@ -7,6 +7,16 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-04
+
+### Fixed
+
+- Paste (Ctrl+V) in FrameCraft's text fields takes text copied in other programs, such as an API
+  key copied from a browser into the assistant's settings, and text copied in FrameCraft reaches
+  other programs. The window was built without the system clipboard, so only text copied inside
+  FrameCraft could be pasted. On Windows this brings two BSL-1.0 crates, an approved exception
+  ([licences](docs/licences.md)).
+
 ## [0.14.0] - 2026-12-04
 
 ### Added

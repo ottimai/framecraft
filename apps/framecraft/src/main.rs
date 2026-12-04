@@ -350,6 +350,15 @@ mod tests {
     use super::{AssistantConfig, CeSetup, OfferSetup, Prefs, Seen, Session, roots, session, settings::Settings, viewport};
     use framecraft_i18n::Lang;
 
+    /// The window uses the system clipboard. Without eframe's `clipboard` feature, Ctrl+V takes
+    /// only text copied inside FrameCraft: an API key copied from a browser could not be pasted.
+    #[test]
+    fn the_window_is_built_with_the_system_clipboard() {
+        let manifest = include_str!("../Cargo.toml");
+        let eframe = manifest.lines().find(|l| l.starts_with("eframe ")).unwrap_or_default();
+        assert!(eframe.contains("\"clipboard\""), "eframe without the system clipboard: {eframe}");
+    }
+
     #[test]
     fn what_the_app_started_with_is_not_saved_but_a_change_is() {
         let dir = std::env::temp_dir().join(format!("framecraft-prefs-{}", std::process::id()));
