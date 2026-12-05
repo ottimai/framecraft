@@ -7,6 +7,23 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-05
+
+### Added
+
+- Import profiles from DXF… reads the use table a profile system's drawing folder keeps beside
+  its drawings (`SHAPES.DAT`; M1.bl). The table lists each profile's uses (frame, sash, mullion,
+  transom, bottom rail, threshold, glazing bead and others) and its shape (Z, T or L). A profile
+  now takes its role from its uses, the same role a supplier's archive gives it, and from its
+  description only when the table does not list it or lists no use FrameCraft has a role for,
+  such as a multi-purpose profile. Until now the role was always guessed from the description,
+  so a profile with no description, or described by another word, came in with no role. The
+  series' default profiles prefer one the table lists for the role. On a real folder of 74
+  profiles, four roles change and the default mullion becomes the profile listed as a mullion
+  instead of a multi-purpose one described as one. The command's result reports each profile's
+  uses and shape, where its role came from and the table read. A folder without the table
+  imports as before.
+
 ## [0.14.1] - 2026-12-04
 
 ### Fixed

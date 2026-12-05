@@ -6,8 +6,8 @@
 //! catalogue sheet) one profile per section, named by the code in the label beside it (when labels
 //! name at least two of them, or `split` says so), else after the file and its place on the sheet
 //! (see [`framecraft_format::profiles_from_dxf`]). Its face and depth come from the drawing's
-//! extent, or from its calculation lines when it marks them; its role (unless `role` is given),
-//! description, bar length and weight from the drawing's attributes when it has them (see
+//! extent, or from its calculation lines when it marks them; its description, bar length and
+//! weight from the drawing's attributes when it has them (see
 //! [`framecraft_format::profile_from_dxf`]). What a profile archive's node files and tables would
 //! add (glass bites, overlaps, prices) is left for the Database window. The series is made when
 //! the catalog has none by that code, and the catalog when no catalog has that id. A new catalog
@@ -16,16 +16,27 @@
 //! mullion, transom, threshold, bottom rail, colour and glass left empty are filled from what it
 //! has, so a window can be drawn and calculated with it straight away.
 //!
+//! **Roles.** A profile system's own drawing folder keeps a table beside the drawings,
+//! `SHAPES.DAT`, with each profile's use codes (frame, sash, mullion and so on; see
+//! [`framecraft_format::fp_shapes`]). A profile's role is, in this order: `role` when given; the
+//! role its use codes name, the same one a profile archive's use tables give it; the role its
+//! description names. A profile whose codes name no role of FrameCraft's (a multi-purpose
+//! profile, a band, a pivot insert) or that the table does not list keeps the description's.
+//! The defaults filled in are, for each role, the first profile whose use codes and description
+//! both name it, else the first whose use codes do, else the first whose description does. The
+//! table is looked for in the folder of each drawing, in any case; a folder without one is read
+//! as before.
+//!
 //! The drawings are read only. A folder's drawing with an `.ADD` file of the same name beside it
 //! is an additional drawing of another profile (the profile with a fitting on it), not a profile,
 //! and is left out.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use framecraft_catalog::{Catalog, Material, Role, Series};
-use framecraft_format::{DxfOptions, profiles_from_dxf};
+use framecraft_catalog::{Catalog, Material, Profile, Role, Series};
+use framecraft_format::{DxfOptions, MAX_SHAPES_BYTES, SHAPES_FILE, profiles_from_dxf, role_of_description, shapes_dat};
 use framecraft_geom::limits;
 use serde_json::{Value, json};
 
@@ -37,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         "catalog.importDxf",
         "Import profiles from DXF…",
-        "{path (a .dxf drawing or a folder of them, its subfolders' included; or a list of either), catalog? (default: the active job's, or a new one named after the series when that is the bundled demo; an id no catalog has makes a new catalog), series? (default: the folder's name; made when the catalog has no series by that code), series_name?, role? (frame | sash | mullion | transom | bead | threshold | bottom_rail | other), turned? (a drawing without calculation lines has its face along x), split? (a drawing of several sections apart is read as one profile each; default: when labels beside them name at least two, as a catalogue sheet's do; false: always one profile a drawing), replace? (a profile the series has already is replaced; default: kept)}",
+        "{path (a .dxf drawing or a folder of them, its subfolders' included; or a list of either; unless `role` is given, a profile takes the role the use codes in its folder's SHAPES.DAT name, else the one its description names), catalog? (default: the active job's, or a new one named after the series when that is the bundled demo; an id no catalog has makes a new catalog), series? (default: the folder's name; made when the catalog has no series by that code), series_name?, role? (frame | sash | mullion | transom | bead | threshold | bottom_rail | other), turned? (a drawing without calculation lines has its face along x), split? (a drawing of several sections apart is read as one profile each; default: when labels beside them name at least two, as a catalogue sheet's do; false: always one profile a drawing), replace? (a profile the series has already is replaced; default: kept)}",
         false,
         import_dxf
     )]
@@ -52,10 +63,138 @@ const MAX_DEPTH: usize = 6;
 /// The series code when neither the params nor a folder name give one.
 const DEFAULT_SERIES: &str = "DXF";
 
+/// The most bytes of use tables one import reads, over all its folders. The 2,655 tables of 89
+/// supplier archives come to 18 MB together.
+const MAX_SHAPES_TOTAL: u64 = 64 * 1024 * 1024;
+
 /// A drawing to read: its file, and why it is left out when it is.
 struct Found {
     path: PathBuf,
     skip: Option<String>,
+    /// Its folder's use table, as a place in [`UseTables::read`].
+    table: Option<usize>,
+}
+
+/// What a use table says of one profile.
+struct Listed {
+    uses: BTreeSet<u32>,
+    /// The shape number: 1 Z, 2 T, 3 L, 0 none.
+    form: u16,
+    role: Option<Role>,
+}
+
+/// One folder's use table (`SHAPES.DAT`).
+struct UseTable {
+    path: PathBuf,
+    /// By the profile's code in capitals; the first record of a code counts.
+    by_code: BTreeMap<String, Listed>,
+    /// How many drawings of this import it lists, and how many took their role from it.
+    drawings: usize,
+    roles: usize,
+}
+
+/// The use tables of the folders the drawings are in, each read once.
+struct UseTables {
+    /// Each folder looked at, with its table's place in `read` when it has one.
+    folders: BTreeMap<PathBuf, Option<usize>>,
+    read: Vec<UseTable>,
+    /// How many bytes may still be read.
+    left: u64,
+    notes: Vec<String>,
+}
+
+impl UseTables {
+    fn new() -> Self {
+        Self { folders: BTreeMap::new(), read: Vec::new(), left: MAX_SHAPES_TOTAL, notes: Vec::new() }
+    }
+
+    /// The use table of folder `dir`, whose entries are `entries` when they were listed already.
+    /// A table that can't be read is said so and the folder is read without one.
+    fn of_folder(&mut self, dir: &Path, entries: Option<&[PathBuf]>) -> Option<usize> {
+        let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+        if let Some(known) = self.folders.get(dir) {
+            return *known;
+        }
+        let listed;
+        let entries = match entries {
+            Some(e) => e,
+            None => {
+                listed = file_access::read_dir(dir).unwrap_or_default();
+                &listed
+            }
+        };
+        let file = entries.iter().find(|e| {
+            e.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(SHAPES_FILE))
+                && file_access::link_metadata(e).is_ok_and(|m| m.is_file())
+        });
+        let table = file.and_then(|f| self.table(f));
+        self.folders.insert(dir.to_path_buf(), table);
+        table
+    }
+
+    fn table(&mut self, file: &Path) -> Option<usize> {
+        let name = file.display();
+        if self.left == 0 {
+            self.notes.push(format!("{name}: not read, the use tables of this import are more than {} MB together", MAX_SHAPES_TOTAL >> 20));
+            return None;
+        }
+        let bytes = match file_access::read_capped(file, MAX_SHAPES_BYTES.min(self.left)) {
+            Ok(b) => b,
+            Err(e) => {
+                self.notes.push(format!("the use table was not read ({e}): roles are taken from the descriptions"));
+                return None;
+            }
+        };
+        self.left = self.left.saturating_sub(bytes.len() as u64);
+        let table = shapes_dat(&bytes);
+        if let Some(note) = &table.note {
+            self.notes.push(format!("{name}: {note}"));
+        }
+        if table.records.is_empty() {
+            return None;
+        }
+        let mut by_code = BTreeMap::new();
+        for r in table.records {
+            let role = r.role();
+            by_code.entry(r.code.to_ascii_uppercase()).or_insert(Listed { uses: r.uses, form: r.form, role });
+        }
+        self.read.push(UseTable { path: file.to_path_buf(), by_code, drawings: 0, roles: 0 });
+        Some(self.read.len() - 1)
+    }
+
+    /// What the table at `table` says of the drawing of profile `code`, which the command was
+    /// given role `given` for; the table counts the drawing.
+    fn look_up(&mut self, table: Option<usize>, code: &str, given: Option<Role>) -> Use {
+        let table = table.and_then(|t| self.read.get_mut(t));
+        let listed = table.as_ref().and_then(|t| t.by_code.get(&code.to_ascii_uppercase()));
+        let (uses, shape, role) = match listed {
+            Some(l) => (json!(l.uses), shape_name(l.form), l.role),
+            None => (Value::Null, Value::Null, None),
+        };
+        let role_from = match (given, role) {
+            (Some(_), _) => "role",
+            (None, Some(_)) => "uses",
+            (None, None) => "description",
+        };
+        let is_listed = listed.is_some();
+        if let Some(t) = table {
+            t.drawings += usize::from(is_listed);
+            t.roles += usize::from(role_from == "uses");
+        }
+        Use { uses, shape, role, role_from }
+    }
+}
+
+/// What its folder's use table says of a drawing.
+struct Use {
+    /// The use codes and the shape's letter, for the result; null when the table does not list
+    /// the profile.
+    uses: Value,
+    shape: Value,
+    /// The role the use codes name.
+    role: Option<Role>,
+    /// Where the profile's role comes from: `role` (the one given), `uses` or `description`.
+    role_from: &'static str,
 }
 
 fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
@@ -72,11 +211,13 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
     let replace = opt_bool(cmd, p, "replace")?.unwrap_or(false);
 
     let mut found = Vec::new();
+    let mut tables = UseTables::new();
     for root in &roots {
         if file_access::is_dir(root) {
-            walk(root, 0, &mut found)?;
+            walk(root, 0, &mut found, &mut tables)?;
         } else if file_access::exists(root) {
-            found.push(Found { path: root.clone(), skip: None });
+            let table = root.parent().and_then(|dir| tables.of_folder(dir, None));
+            found.push(Found { path: root.clone(), skip: None, table });
         } else {
             return Err(bad(cmd, format!("{}: no such file or folder", root.display())));
         }
@@ -166,8 +307,12 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
         series.name = name;
     }
 
-    let (mut imported, mut replaced, mut kept, mut skipped, mut notes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut imported, mut replaced, mut kept, mut skipped) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut notes = std::mem::take(&mut tables.notes);
     let mut seen = BTreeSet::new();
+    // The profiles (codes in capitals) whose role their use codes named, and whether their
+    // description names it too.
+    let mut by_use = BTreeMap::new();
     for f in found {
         let file = f.path.display().to_string();
         if let Some(why) = f.skip {
@@ -186,7 +331,10 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
         };
-        let sheet = match profiles_from_dxf(&code, &bytes, options) {
+        // The role: as given, else the one the folder's use table names for this drawing, else
+        // (left to the reader) the one its description names.
+        let Use { uses, shape, role: use_role, role_from } = tables.look_up(f.table, &code, role);
+        let sheet = match profiles_from_dxf(&code, &bytes, DxfOptions { role: role.or(use_role), ..options }) {
             Ok(r) => r,
             Err(e) => {
                 skipped.push(json!({"file": file, "why": e.to_string()}));
@@ -208,6 +356,9 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
                 "code": pr.code,
                 "description": pr.description,
                 "role": pr.role,
+                "role_from": role_from,
+                "uses": uses,
+                "shape": shape,
                 "face": pr.face,
                 "wing": pr.wing,
                 "depth": pr.depth,
@@ -216,12 +367,17 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
                 "calc_lines": read.calc_lines,
                 "file": file,
             });
+            let key = pr.code.to_ascii_uppercase();
+            let described = role_of_description(&pr.description) == pr.role;
             match series.profiles.iter_mut().find(|q| q.code.eq_ignore_ascii_case(&pr.code)) {
                 Some(q) if replace => {
                     *q = pr;
                     replaced.push(row);
                 }
-                Some(q) => kept.push(q.code.clone()),
+                Some(q) => {
+                    kept.push(q.code.clone());
+                    continue;
+                }
                 None => {
                     if series.profiles.len() >= limits::MAX_CATALOG_ITEMS {
                         skipped.push(json!({"file": file, "why": "the series is full"}));
@@ -231,36 +387,13 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
                     imported.push(row);
                 }
             }
+            if role_from == "uses" {
+                by_use.insert(key, described);
+            }
         }
     }
 
-    // Defaults left empty: the first profile of each role.
-    let first = |role: Role| series.profiles.iter().find(|q| q.role == role).map(|q| q.code.clone()).unwrap_or_default();
-    let d = &series.defaults;
-    let fill = [
-        d.frame.is_empty().then(|| first(Role::Frame)),
-        d.sash.is_empty().then(|| first(Role::Sash)),
-        d.mullion.is_empty().then(|| first(Role::Mullion)),
-        d.transom.is_empty().then(|| first(Role::Transom)),
-        d.threshold.is_empty().then(|| first(Role::Threshold)),
-        d.bottom_rail.is_empty().then(|| first(Role::BottomRail)),
-    ];
-    let d = &mut series.defaults;
-    for (slot, v) in [&mut d.frame, &mut d.sash, &mut d.mullion, &mut d.transom, &mut d.threshold, &mut d.bottom_rail].into_iter().zip(fill) {
-        if let Some(v) = v {
-            *slot = v;
-        }
-    }
-    if d.colour.is_empty()
-        && let Some(c) = catalog_colours.first()
-    {
-        d.colour = c.clone();
-    }
-    if d.glass.is_empty()
-        && let Some(g) = catalog_glass.first()
-    {
-        d.glass = g.clone();
-    }
+    fill_defaults(series, &by_use, &catalog_colours, &catalog_glass);
     let defaults = serde_json::to_value(&series.defaults).map_err(|e| EngineError::Other(e.to_string()))?;
     let profiles = series.profiles.len();
 
@@ -278,6 +411,11 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
     catalog.validate().map_err(|e| bad(cmd, e.to_string()))?;
     let id = catalog.id.clone();
     let (in_job, saved) = keep(s, catalog, new_catalog)?;
+    let use_tables: Vec<Value> = tables
+        .read
+        .iter()
+        .map(|t| json!({"file": t.path.display().to_string(), "profiles": t.by_code.len(), "drawings": t.drawings, "roles": t.roles}))
+        .collect();
     Ok(json!({
         "catalog": id,
         "new_catalog": new_catalog,
@@ -291,8 +429,53 @@ fn import_dxf(s: &mut Session, p: &Value) -> Result<Value> {
         "kept": kept,
         "skipped": skipped,
         "notes": notes,
+        "use_tables": use_tables,
         "defaults": defaults,
     }))
+}
+
+/// Fills the defaults `series` has left empty: the first profile of each role, the first of the
+/// catalog's `colours` and `glass`. A profile whose use codes name the role goes before one only
+/// described so (a multi-purpose profile described as a mullion is no better a default than the
+/// profile the system lists as its mullion), and among those, one also described so before the
+/// others (of the profiles listed as bottom rails, the one called a bottom rail). `by_use` has
+/// the profiles (codes in capitals) whose role their use codes named, and whether their
+/// description names it too.
+fn fill_defaults(series: &mut Series, by_use: &BTreeMap<String, bool>, colours: &[String], glass: &[String]) {
+    let first = |role: Role| {
+        let rank = |q: &Profile| match by_use.get(&q.code.to_ascii_uppercase()) {
+            Some(true) => 0,
+            Some(false) => 1,
+            None => 2,
+        };
+        // `min_by_key` keeps the first of equals: the series' order within a rank.
+        series.profiles.iter().filter(|q| q.role == role).min_by_key(|q| rank(q)).map(|q| q.code.clone()).unwrap_or_default()
+    };
+    let d = &series.defaults;
+    let fill = [
+        d.frame.is_empty().then(|| first(Role::Frame)),
+        d.sash.is_empty().then(|| first(Role::Sash)),
+        d.mullion.is_empty().then(|| first(Role::Mullion)),
+        d.transom.is_empty().then(|| first(Role::Transom)),
+        d.threshold.is_empty().then(|| first(Role::Threshold)),
+        d.bottom_rail.is_empty().then(|| first(Role::BottomRail)),
+    ];
+    let d = &mut series.defaults;
+    for (slot, v) in [&mut d.frame, &mut d.sash, &mut d.mullion, &mut d.transom, &mut d.threshold, &mut d.bottom_rail].into_iter().zip(fill) {
+        if let Some(v) = v {
+            *slot = v;
+        }
+    }
+    if d.colour.is_empty()
+        && let Some(c) = colours.first()
+    {
+        d.colour = c.clone();
+    }
+    if d.glass.is_empty()
+        && let Some(g) = glass.first()
+    {
+        d.glass = g.clone();
+    }
 }
 
 /// Loads the imported `catalog` in place of the copy it was made from (or beside the others when
@@ -363,8 +546,19 @@ fn paths(cmd: &str, p: &Value) -> Result<Vec<PathBuf>> {
     Ok(list)
 }
 
-/// The `.dxf` drawings of folder `dir` and its subfolders, by name; links are not followed.
-fn walk(dir: &Path, depth: usize, out: &mut Vec<Found>) -> Result<()> {
+/// The letter a use table's shape number stands for.
+fn shape_name(form: u16) -> Value {
+    match form {
+        1 => json!("Z"),
+        2 => json!("T"),
+        3 => json!("L"),
+        _ => Value::Null,
+    }
+}
+
+/// The `.dxf` drawings of folder `dir` and its subfolders, by name, each with its folder's use
+/// table; links are not followed.
+fn walk(dir: &Path, depth: usize, out: &mut Vec<Found>, tables: &mut UseTables) -> Result<()> {
     let mut entries = file_access::read_dir(dir)?;
     entries.sort();
     // The names (uppercase) of the additional-drawing records beside the drawings.
@@ -374,14 +568,17 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<Found>) -> Result<()> {
         .filter_map(|e| e.file_stem().map(|n| n.to_string_lossy().to_ascii_uppercase()))
         .collect();
     let mut subdirs = Vec::new();
-    for e in entries {
-        let Ok(meta) = file_access::link_metadata(&e) else { continue };
+    // Looked for when the folder turns out to hold a drawing.
+    let mut table: Option<Option<usize>> = None;
+    for e in &entries {
+        let Ok(meta) = file_access::link_metadata(e) else { continue };
         if meta.is_dir() {
-            subdirs.push(e);
+            subdirs.push(e.clone());
         } else if meta.is_file() && e.extension().is_some_and(|x| x.eq_ignore_ascii_case("dxf")) {
             let stem = e.file_stem().map(|n| n.to_string_lossy().to_ascii_uppercase()).unwrap_or_default();
             let skip = adds.contains(&stem).then(|| "an additional drawing of another profile (it has an .ADD file), not a profile".to_string());
-            out.push(Found { path: e, skip });
+            let table = *table.get_or_insert_with(|| tables.of_folder(dir, Some(&entries)));
+            out.push(Found { path: e.clone(), skip, table });
         }
         if out.len() > MAX_DXF_FILES {
             return Ok(());
@@ -389,7 +586,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<Found>) -> Result<()> {
     }
     if depth < MAX_DEPTH {
         for d in subdirs {
-            walk(&d, depth + 1, out)?;
+            walk(&d, depth + 1, out, tables)?;
         }
     }
     Ok(())

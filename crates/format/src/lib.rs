@@ -9,14 +9,17 @@
 //!
 //! Catalogs are FrameCraft TOML ([`Catalog::from_toml`]) or supplier profile archives (`.fpz`,
 //! see [`fpz`]); [`import_catalog`] reads either. [`dxf`] is the small DXF reader the archive
-//! import draws sections with.
+//! import draws sections with, and [`fp_shapes`] reads the use table a drawing folder keeps.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod dxf;
+pub mod fp_shapes;
 pub mod fpz;
 
+pub use fp_shapes::{MAX_SHAPES_BYTES, SHAPES_FILE, ShapeRecord, ShapeTable, shapes_dat};
 pub use fpz::{
-    CalcCounts, DxfOptions, DxfProfile, DxfSheet, IMPORT_VERSION, Import, ImportReport, JointCounts, TableCounts, profile_from_dxf, profiles_from_dxf,
+    CalcCounts, DxfOptions, DxfProfile, DxfSheet, IMPORT_VERSION, Import, ImportReport, JointCounts, TableCounts, profile_from_dxf,
+    profiles_from_dxf, role_of_description, role_of_uses,
 };
 
 use std::io::{Cursor, Read, Seek, Write};

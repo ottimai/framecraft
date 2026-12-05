@@ -73,6 +73,11 @@ pub(super) fn tenths(mm: f64) -> i64 {
 
 /// The role a profile's uses give it.
 fn role_of(uses: &BTreeSet<u32>) -> Role {
+    named_role(uses).unwrap_or(Role::Other)
+}
+
+/// The role the use codes name, or `None` when none of them is a role of FrameCraft's.
+pub(super) fn named_role(uses: &BTreeSet<u32>) -> Option<Role> {
     const ORDER: &[(u32, Role)] = &[
         (8180, Role::Bead),
         (8270, Role::Bead),
@@ -83,7 +88,7 @@ fn role_of(uses: &BTreeSet<u32>) -> Role {
         (8060, Role::Mullion),
         (8070, Role::Transom),
     ];
-    ORDER.iter().find(|(u, _)| uses.contains(u)).map_or(Role::Other, |&(_, r)| r)
+    ORDER.iter().find(|(u, _)| uses.contains(u)).map(|&(_, r)| r)
 }
 
 /// A bead rule before its profile is found: thickness range, the bead's series and code, and the
