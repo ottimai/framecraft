@@ -259,3 +259,253 @@ fn a_catalogue_sheet_imports_one_profile_per_section_named_by_its_labels() {
     let calc = ex(&mut s, "calc.calculate", json!({}));
     assert!(calc["positions"][0]["cuts"].as_u64().unwrap() > 0, "{calc}");
 }
+
+/// A use table (`SHAPES.DAT`) of `records`: each a code, a shape number and its use codes. The
+/// bytes nothing reads are filled as the real files leave them, with whatever was in memory.
+fn shapes(records: &[(&str, u16, &[u16])]) -> Vec<u8> {
+    let mut b = Vec::new();
+    for (code, form, uses) in records {
+        let mut r = vec![0xcdu8; 65];
+        r[..code.len()].copy_from_slice(code.as_bytes());
+        r[code.len()] = 0;
+        r[41..43].copy_from_slice(&form.to_le_bytes());
+        r[43..45].copy_from_slice(&(uses.len() as u16).to_le_bytes());
+        b.extend(r);
+        for u in *uses {
+            b.extend(u.to_le_bytes());
+        }
+    }
+    b
+}
+
+/// A drawing folder `TS_70` as the incumbent keeps one: drawings and their use table. The
+/// descriptions alone would name other roles than the table does.
+fn system_with_uses(name: &str) -> PathBuf {
+    let root = dir(name).join("TS_70");
+    std::fs::create_dir_all(&root).unwrap();
+    let put = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
+    put("TS7000.DXF", &drawing(60.0, 80.0, "Zoccolo", 70.0, None));
+    put("TS7001.DXF", &drawing(70.0, 52.0, "Telaio Z", 45.0, Some(20.0)));
+    put("TS7002.DXF", &drawing(78.0, 60.0, "Anta", 50.0, None));
+    put("TS7003.DXF", &drawing(70.0, 84.0, "Montante", 70.0, Some(10.0)));
+    put("TS7005.DXF", &drawing(70.0, 84.0, "Traverso", 70.0, Some(10.0)));
+    put("TS7006.DXF", &drawing(78.0, 60.0, "", 50.0, None));
+    put("TS7007.DXF", &drawing(60.0, 90.0, "Fascia vetro infilare", 80.0, None));
+    put("TS7008.DXF", &drawing(30.0, 40.0, "Telaio per bilico", 30.0, None));
+    put("TS7009.DXF", &drawing(60.0, 70.0, "Zoccolo riportato", 60.0, None));
+    let table = shapes(&[
+        ("TS7001", 1, &[8050]),
+        ("TS7002", 0, &[8090, 8170]),
+        // A multi-purpose profile: no role of its own.
+        ("TS7003", 0, &[8170]),
+        ("TS7005", 2, &[8060, 8070, 8550]),
+        ("TS7006", 3, &[8090]),
+        ("TS7007", 0, &[8120, 8110]),
+        ("TS7008", 0, &[8250]),
+        ("TS7009", 0, &[8120]),
+        // A profile with no drawing here.
+        ("TS7099", 0, &[8050]),
+    ]);
+    std::fs::write(root.join("SHAPES.DAT"), table).unwrap();
+    root
+}
+
+/// Each imported profile's code, role and where the role came from.
+fn roles(r: &Value) -> Vec<(String, String, String)> {
+    r["imported"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["code"].as_str().unwrap().to_string(), p["role"].as_str().unwrap().to_string(), p["role_from"].as_str().unwrap().to_string()))
+        .collect()
+}
+
+fn triple(code: &str, role: &str, from: &str) -> (String, String, String) {
+    (code.to_string(), role.to_string(), from.to_string())
+}
+
+#[test]
+fn the_folders_use_table_names_the_roles() {
+    let root = system_with_uses("uses");
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert_eq!(
+        roles(&r),
+        [
+            triple("TS7000", "bottom_rail", "description"),
+            triple("TS7001", "frame", "uses"),
+            triple("TS7002", "sash", "uses"),
+            // Multi-purpose: what its description says.
+            triple("TS7003", "mullion", "description"),
+            // Described as a transom, listed as a mullion first.
+            triple("TS7005", "mullion", "uses"),
+            // No description at all.
+            triple("TS7006", "sash", "uses"),
+            triple("TS7007", "bottom_rail", "uses"),
+            // Its only use is none of FrameCraft's roles: the description's.
+            triple("TS7008", "frame", "description"),
+            triple("TS7009", "bottom_rail", "uses"),
+        ]
+    );
+    let row = |code: &str| r["imported"].as_array().unwrap().iter().find(|p| p["code"] == code).unwrap().clone();
+    assert_eq!(row("TS7005")["uses"], json!([8060, 8070, 8550]));
+    assert_eq!(
+        (row("TS7001")["shape"].as_str(), row("TS7005")["shape"].as_str(), row("TS7006")["shape"].as_str()),
+        (Some("Z"), Some("T"), Some("L"))
+    );
+    assert_eq!(
+        (row("TS7002")["shape"].clone(), row("TS7000")["uses"].clone(), row("TS7000")["shape"].clone()),
+        (Value::Null, Value::Null, Value::Null)
+    );
+    // The role is there before the face is read: a sash's face is at its start line, where a
+    // profile of no role has the drawing's whole extent.
+    assert_eq!(row("TS7006")["face"], 50.0);
+
+    // The table it read, and what it did with it.
+    let t = &r["use_tables"];
+    assert_eq!(t.as_array().unwrap().len(), 1);
+    assert!(t[0]["file"].as_str().unwrap().ends_with("SHAPES.DAT"));
+    assert_eq!((t[0]["profiles"].as_u64(), t[0]["drawings"].as_u64(), t[0]["roles"].as_u64()), (Some(9), Some(8), Some(6)));
+    assert_eq!(r["notes"], json!([]));
+
+    // The defaults are the profiles the table lists for the role, before the ones described so.
+    let d = &r["defaults"];
+    assert_eq!((d["frame"].as_str(), d["sash"].as_str()), (Some("TS7001"), Some("TS7002")));
+    assert_eq!(d["mullion"].as_str(), Some("TS7005"), "not the multi-purpose TS7003, which comes first");
+    assert_eq!(d["bottom_rail"].as_str(), Some("TS7009"), "listed and described as one: before TS7007 (listed only) and TS7000 (described only)");
+    let c = s.catalog("acme").unwrap();
+    assert_eq!(c.series("TS_70").unwrap().profile("TS7006").unwrap().role, framecraft_catalog::Role::Sash);
+}
+
+#[test]
+fn a_role_given_goes_before_the_use_table() {
+    let root = system_with_uses("uses-role");
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme", "role": "other"}));
+    assert!(roles(&r).iter().all(|(_, role, from)| role == "other" && from == "role"), "{:?}", roles(&r));
+    assert_eq!(r["use_tables"][0]["roles"], 0);
+    // What the table says is still reported.
+    assert_eq!(r["imported"][1]["uses"], json!([8050]));
+}
+
+#[test]
+fn a_drawing_on_its_own_is_read_with_its_folders_use_table() {
+    let root = system_with_uses("uses-single");
+    let mut s = Session::new();
+    // Twice the same folder: its table is read once.
+    let files = [path(&root.join("TS7005.DXF")), path(&root.join("TS7006.DXF"))];
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": files, "catalog": "acme", "series": "X1"}));
+    assert_eq!(roles(&r), [triple("TS7005", "mullion", "uses"), triple("TS7006", "sash", "uses")]);
+    assert_eq!(r["use_tables"].as_array().unwrap().len(), 1);
+    assert_eq!((r["use_tables"][0]["drawings"].as_u64(), r["use_tables"][0]["roles"].as_u64()), (Some(2), Some(2)));
+}
+
+#[test]
+fn a_use_table_is_found_in_any_case_and_only_for_its_own_folder() {
+    let root = system_with_uses("uses-case");
+    std::fs::rename(root.join("SHAPES.DAT"), root.join("Shapes.dat")).unwrap();
+    // A subfolder's drawing of the same code as a listed profile: the table is not its folder's.
+    std::fs::create_dir_all(root.join("more")).unwrap();
+    std::fs::write(root.join("more").join("TS7099.DXF"), drawing(78.0, 60.0, "Anta", 50.0, None)).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    let got = roles(&r);
+    assert!(got.contains(&triple("TS7005", "mullion", "uses")), "{got:?}");
+    assert!(got.contains(&triple("TS7099", "sash", "description")), "{got:?}");
+}
+
+#[test]
+fn a_folder_without_a_use_table_is_read_as_before() {
+    let root = system_with_uses("uses-none");
+    std::fs::remove_file(root.join("SHAPES.DAT")).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert_eq!(
+        roles(&r),
+        [
+            triple("TS7000", "bottom_rail", "description"),
+            triple("TS7001", "frame", "description"),
+            triple("TS7002", "sash", "description"),
+            triple("TS7003", "mullion", "description"),
+            triple("TS7005", "transom", "description"),
+            triple("TS7006", "other", "description"),
+            triple("TS7007", "other", "description"),
+            triple("TS7008", "frame", "description"),
+            triple("TS7009", "bottom_rail", "description"),
+        ]
+    );
+    assert_eq!(r["imported"][5]["face"], 60.0, "a profile of no role has the drawing's extent");
+    assert_eq!(r["use_tables"], json!([]));
+    let d = &r["defaults"];
+    assert_eq!((d["mullion"].as_str(), d["transom"].as_str(), d["bottom_rail"].as_str()), (Some("TS7003"), Some("TS7005"), Some("TS7000")));
+}
+
+#[test]
+fn a_damaged_use_table_is_said_so_and_the_drawings_are_still_read() {
+    // Cut inside its third record: the two whole ones still count.
+    let root = system_with_uses("uses-cut");
+    let whole = std::fs::read(root.join("SHAPES.DAT")).unwrap();
+    std::fs::write(root.join("SHAPES.DAT"), &whole[..67 + 69 + 30]).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    let got = roles(&r);
+    assert!(got.contains(&triple("TS7001", "frame", "uses")) && got.contains(&triple("TS7002", "sash", "uses")), "{got:?}");
+    assert!(got.contains(&triple("TS7005", "transom", "description")), "{got:?}");
+    assert_eq!(r["use_tables"][0]["profiles"], 2);
+    let notes = r["notes"].as_array().unwrap();
+    assert!(notes.iter().any(|n| n.as_str().unwrap().contains("SHAPES.DAT") && n.as_str().unwrap().contains("read 2 records")), "{notes:?}");
+
+    // Not a table at all (a text file, random bytes, nothing, a folder of that name): the
+    // import goes on from the descriptions.
+    let junk: Vec<u8> = (0u32..5000).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    for (n, bytes) in [b"not a table\r\n".to_vec(), junk, Vec::new()].into_iter().enumerate() {
+        let root = system_with_uses(&format!("uses-junk-{n}"));
+        std::fs::write(root.join("SHAPES.DAT"), bytes).unwrap();
+        let mut s = Session::new();
+        let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+        assert_eq!(r["imported"].as_array().unwrap().len(), 9);
+        assert!(roles(&r).iter().all(|(_, _, from)| from == "description"), "{:?}", roles(&r));
+        assert_eq!(r["use_tables"], json!([]));
+    }
+    let root = system_with_uses("uses-folder");
+    std::fs::remove_file(root.join("SHAPES.DAT")).unwrap();
+    std::fs::create_dir_all(root.join("SHAPES.DAT")).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert_eq!((r["imported"].as_array().unwrap().len(), r["use_tables"].clone()), (9, json!([])));
+}
+
+#[test]
+fn a_profile_replaced_takes_its_role_from_the_use_table() {
+    let root = system_with_uses("uses-replace");
+    let table = std::fs::read(root.join("SHAPES.DAT")).unwrap();
+    std::fs::remove_file(root.join("SHAPES.DAT")).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert_eq!(r["defaults"]["mullion"], "TS7003");
+    // The table arrives, and the folder is read again over the series.
+    std::fs::write(root.join("SHAPES.DAT"), table).unwrap();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme", "replace": true}));
+    let got: Vec<(&str, &str)> =
+        r["replaced"].as_array().unwrap().iter().map(|p| (p["code"].as_str().unwrap(), p["role"].as_str().unwrap())).collect();
+    assert!(got.contains(&("TS7005", "mullion")) && got.contains(&("TS7006", "sash")), "{got:?}");
+    // Defaults already set are the user's: they stay.
+    assert_eq!(r["defaults"]["mullion"], "TS7003");
+}
+
+#[test]
+fn a_use_table_too_large_is_not_read() {
+    let root = system_with_uses("uses-large");
+    std::fs::write(root.join("SHAPES.DAT"), vec![b'A'; framecraft_format::MAX_SHAPES_BYTES as usize + 1]).unwrap();
+    let mut s = Session::new();
+    let r = ex(&mut s, "catalog.importDxf", json!({"path": path(&root), "catalog": "acme"}));
+    assert!(roles(&r).iter().all(|(_, _, from)| from == "description"), "{:?}", roles(&r));
+    assert_eq!(r["use_tables"], json!([]));
+    let notes = r["notes"].as_array().unwrap();
+    assert!(
+        notes.iter().any(|n| n.as_str().unwrap().contains("the use table was not read") && n.as_str().unwrap().contains("SHAPES.DAT")),
+        "{notes:?}"
+    );
+    // It is 8 MiB: not left behind.
+    let _ = std::fs::remove_dir_all(root.parent().unwrap());
+}

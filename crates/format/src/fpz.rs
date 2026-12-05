@@ -428,6 +428,19 @@ fn pick_dir<'a>(series: &str, dirs: impl Iterator<Item = &'a String>) -> Option<
     dirs.first().map(|d| d.to_string())
 }
 
+/// The role a profile's use codes name (8050 frame, 8090 sash, 8060 mullion, 8070 transom, 8130
+/// threshold, 8120 bottom rail, 8180 and 8270 glazing bead), as the archive import reads them, or
+/// `None` when none of them is a role of FrameCraft's.
+pub fn role_of_uses(uses: &std::collections::BTreeSet<u32>) -> Option<Role> {
+    setup::named_role(uses)
+}
+
+/// The role a profile's description names first (Italian or English), or [`Role::Other`]: the
+/// role [`profile_from_dxf`] gives a drawing when [`DxfOptions::role`] gives none.
+pub fn role_of_description(description: &str) -> Role {
+    guess_role(description)
+}
+
 /// How [`profile_from_dxf`] reads a drawing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DxfOptions {

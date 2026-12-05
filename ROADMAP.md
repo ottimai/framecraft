@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-04 · **Change:** minor (M1.bj: the Assistant panel, an AI model that edits the job through the commands) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-05 · **Change:** minor (M1.bl: roles from a drawing folder's use table) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -85,6 +85,14 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-05** · M1.bl: the DXF import reads the use table of a drawing folder. The incumbent
+  keeps `SHAPES.DAT` beside a series' drawings, with each profile's uses and shape; a profile
+  now takes its role from it (the role an archive's use tables give) and from its description
+  only when the table says nothing FrameCraft has a role for. The layout was found by reading
+  the files and checked on the 2,655 tables of 89 supplier archives: all read to the last byte,
+  and 99.6% of 198,028 profiles get the role the archive's own tables give. The incumbent's
+  database names the codes and the shapes. On the stick's 74-profile folder four roles change
+  and the default mullion is the profile listed as one. No parity number moves.
 - **2026-12-04** · M1.bj: the Assistant panel at the window's right edge, shown by default. An AI
   model behind any OpenAI-compatible endpoint (OpenRouter's DeepSeek V4.1 Flash by default) is
   told every command and works on the job through them, one undo step each; a command that

@@ -1,6 +1,6 @@
 # Where FrameCraft falls short of FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bh: profiles priced at their own price in a finish; gap 1) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-05 · **Change:** minor (M1.bl: roles from a drawing folder's use table; gap 18) · **Target:** FP PRO 9.7.1
 
 Every known shortfall against the incumbent, one entry each, ranked by how much it stops a
 fabricator from doing real work in FrameCraft. Agents: pick work from the top unless the owner
@@ -753,9 +753,10 @@ From the side-by-side with the manuals' screenshots (gap 2):
 
 Database ▸ Catalogs ▸ Import profiles from DXF… (`catalog.importDxf`) reads a folder of profile
 section drawings, its subfolders' included, or single drawings, into a series of the job's catalog
-or a new one. It reads the incumbent's own drawings fully (role from the description, face and a
-frame's wing from the calculation lines, weight and bar length from the attributes; an additional
-drawing with an `.ADD` record beside it is left out) and other drawings by their extent: lines,
+or a new one. It reads the incumbent's own drawings fully (role from the use codes in the folder's
+`SHAPES.DAT`, else from the description; face and a frame's wing from the calculation lines;
+weight and bar length from the attributes; an additional drawing with an `.ADD` record beside it
+is left out) and other drawings by their extent: lines,
 arcs, circles, polylines, splines and ellipses, blocks inserted (scaled, turned, mirrored,
 repeated, nested), in the units the header's `$INSUNITS` gives when that makes a plausible
 section (drawings made in millimetres on an inch template are read as millimetres). The job
@@ -777,6 +778,19 @@ window drawn and calculated with the new series. Still to do:
   labels above or below them) and on 17,000 drawings of nine supplier archives (none split).
   Not checked on a real supplier's sheet: none is at hand.
 - `.dwg` files (AutoCAD's own binary format) are not read: save them as DXF.
+- A drawing folder's use table (`SHAPES.DAT`) gives each profile its role (M1.bl), checked on the
+  stick's folder (41 of 74 profiles take their role from it, four roles change) and on the 2,655
+  tables of 89 supplier archives (99.6% of 198,028 profiles get the role the archive's own use
+  tables give). A profile has one role where the incumbent lists several uses: a profile listed
+  as mullion and transom is a mullion. Uses with no role in FrameCraft keep the description's:
+  sliding sash (8100), band (8110), add-ons (8150, 8160), pivot add-ons (8240, 8250), reveal
+  (8540, 8550) and the multi-purpose profile (8170), which the incumbent offers in any place.
+- What else the incumbent's drawings carry is not read: the bar optimisation settings of each
+  profile (`OPTI`: reusable offcut, the bar lengths to try), its usable glazing space
+  (`PANE_WIDTH`, filled for about 40% of the profiles in two archives looked at), inertia
+  (`JX`, `JY`, `WX`, `WY`), glass thickness range and developed perimeter (zero nearly
+  everywhere), and the pairing an `.ADD` record names (the profile and the other series' part
+  drawn on it).
 
 ### 19. The 3D view
 

@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-03 · **Change:** minor (M1.bh: a profile in a finish priced at its supplier's own price) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-05 · **Change:** minor (M1.bl: roles from a drawing folder's use table) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -125,6 +125,15 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-05: M1.bl, roles from a drawing folder's use table: `catalog.importDxf` reads the
+  `SHAPES.DAT` the incumbent keeps beside a series' drawings (each profile's use codes and its
+  shape) and gives a profile the role its uses name, as the archive import does from the use
+  tables; the description decides only where the table says nothing FrameCraft has a role for.
+  The series' empty defaults prefer a profile listed for the role. The layout was found by
+  reading the files; all 2,655 tables of 89 supplier archives read to the last byte and 197,217
+  of 198,028 profiles get the role the archive's own tables give. The code and shape names are
+  the incumbent's database's (`tipi_utilizzi`, `tipi_forma`). On the stick's folder 41 of 74
+  profiles take their role from the table and four roles change. File exchange stays 20%.
 - 2026-12-03: M1.bh, a profile in a finish priced at its supplier's own price: the archives'
   per-profile prices in other finishes and per colour group are kept and come before the
   finish's rate per kg (100,162 prices from 46 archives; the rate was 30% off them
