@@ -1,10 +1,10 @@
 # Parity checklist
 
-> **Generated:** 2026-12-03 by `cargo xtask parity`. Do not edit by hand.
+> **Generated:** 2026-12-05 by `cargo xtask parity`. Do not edit by hand.
 
-FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (95 commands in the engine).
+FrameCraft commands registered for the incumbent's application menu, ribbon, job control panel and Database program (97 commands in the engine).
 
-**57 / 131 menu items (43.5%)**
+**56 / 130 menu items (43.1%)**
 
 ## Missing
 

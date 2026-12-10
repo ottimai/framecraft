@@ -323,6 +323,8 @@ name = "Italiano"
 "pc" = "pz"
 "{command}: done" = "{command}: fatto"
 "{command}: series {series}, profiles read: {profiles}" = "{command}: serie {series}, profili letti: {profiles}"
+"{command}: {count}" = "{command}: {count}"
+"{command}: {count}; the job uses {catalog}" = "{command}: {count}; la commessa usa {catalog}"
 "{command}: series {series}, profiles read: {profiles}, drawings left out: {skipped}" = "{command}: serie {series}, profili letti: {profiles}, disegni esclusi: {skipped}"
 "{command}: series {series} of catalog {catalog}, profiles read: {profiles}; draw with them after Use in the active job in the Database window" = "{command}: serie {series} del catalogo {catalog}, profili letti: {profiles}; per disegnare con essi, Usa nella commessa attiva negli Archivi tecnici"
 # Member roles in the cutting list.

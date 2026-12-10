@@ -68,7 +68,9 @@ pub static MENU: &[MenuItem] = &[
     m!("Home/Block", "Copy", "block.copy"),
     m!("Home/Block", "Paste", "block.paste"),
     m!("Home/Block", "Select", "block.select"),
-    m!("Home/Tools", "Start FP_PRO Database", "catalog.list"),
+    // The incumbent starts its separate archive program here; FrameCraft opens its Database
+    // window, the same one as Database ▸ Archives.
+    m!("Home/Tools", "Start FP_PRO Database", "database.profiles"),
     m!("Home/Tools", "FPC", "quality.fpc"),
     // Design tab.
     m!("Design/Opening", "4-sided right-angle opening", "style.reset"),
@@ -223,6 +225,7 @@ pub static MENU: &[MenuItem] = &[
     m!("Database/Tools", "CE Marking Setup", "ce.setup"),
     m!("Database/Tools", "Options", "app.options"),
     // FrameCraft's own (in `OWN`): catalogs are files it imports, switches between and writes.
+    m!("Database/Catalogs", "Catalogs", "catalog.list"),
     m!("Database/Catalogs", "Catalog details", "catalog.info"),
     m!("Database/Catalogs", "Import catalog…", "catalog.import"),
     m!("Database/Catalogs", "Import profiles from DXF…", "catalog.importDxf"),
@@ -254,7 +257,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 }
 
 /// Items of FrameCraft's own that the parity count leaves out.
-const OWN: [&str; 40] = [
+const OWN: [&str; 41] = [
     "file.saveAs",
     "app.setLanguage",
     "app.checkForUpdates",
@@ -280,6 +283,7 @@ const OWN: [&str; 40] = [
     "export.png",
     "export.stl",
     "view.3d",
+    "catalog.list",
     "catalog.info",
     "catalog.import",
     "catalog.importDxf",

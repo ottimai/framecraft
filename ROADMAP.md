@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · next: alpha, ~5–11 h away (one agent)
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-05 · **Change:** minor (M1.bl: roles from a drawing folder's use table) · **Target:** FP PRO 9.7.1
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-10 · **Change:** patch (M1.bm: Profile database opens the Database window) · **Target:** FP PRO 9.7.1
 
 FrameCraft is a clean-room, open-source, pure-Rust reimplementation of the window and door
 fabrication workflow of FP PRO 9.x, drivable by agents through the CLI and a JSON control
@@ -14,7 +14,7 @@ channel. This page is the one-page summary; agents choosing work start with
 
 | | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **43.5%** (57 / 131) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
+| Menu/command breadth | **43.1%** (56 / 130) | measured, [`docs/parity-checklist.md`](docs/parity-checklist.md) (`cargo xtask parity`) |
 | Feature breadth | **~38%** | estimated, [`docs/target-app-parity.md`](docs/target-app-parity.md#by-feature-area) |
 | Ready for real work | **~35%** | estimated, same doc (dimension weights and scores) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
@@ -85,6 +85,13 @@ Ranked; detail in [`docs/gaps.md`](docs/gaps.md).
 
 ## Progress log
 
+- **2026-12-10** · M1.bm: Home ▸ Tools ▸ Profile database opens the Database window on its
+  profiles. The incumbent's item starts its separate archive program (profiles, fittings, kits,
+  colours and treatments, per its 9.5 manual); FrameCraft's item ran the catalog list instead,
+  which opens nothing and only said "done", so it seemed not to work. The catalog list moves to
+  Database ▸ Catalogs as FrameCraft's own item and says how many catalogs there are and which one
+  the job uses. Menu breadth 43.5 → 43.1%: the item now shares the Profiles item's command, which
+  the count takes once, and the catalog list is no longer counted as the incumbent's.
 - **2026-12-05** · M1.bl: the DXF import reads the use table of a drawing folder. The incumbent
   keeps `SHAPES.DAT` beside a series' drawings, with each profile's uses and shape; a profile
   now takes its role from it (the role an archive's use tables give) and from its description

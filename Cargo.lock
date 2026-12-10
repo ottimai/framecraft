@@ -1414,7 +1414,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "framecraft"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "craft-atomic",
  "eframe",
@@ -1435,14 +1435,14 @@ dependencies = [
 
 [[package]]
 name = "framecraft-assistant"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "framecraft-calc"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "framecraft-catalog",
  "framecraft-doc",
@@ -1455,7 +1455,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-catalog"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "framecraft-geom",
  "framecraft-i18n",
@@ -1466,7 +1466,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-cli"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "clap",
  "framecraft-engine",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-doc"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "framecraft-geom",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-engine"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "craft-atomic",
@@ -1510,7 +1510,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-format"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "craft-atomic",
  "framecraft-catalog",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-geom"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "kurbo",
  "serde",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-i18n"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "toml",
@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-optimize"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-pdf"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "framecraft-calc",
@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-render"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "framecraft-calc",
  "framecraft-catalog",
@@ -1578,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-ui-egui"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "craft-ui",
@@ -1601,7 +1601,7 @@ dependencies = [
 
 [[package]]
 name = "framecraft-update"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "serde_json",
  "sha2",
@@ -5075,7 +5075,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "framecraft-engine",
  "framecraft-i18n",

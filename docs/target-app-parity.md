@@ -1,6 +1,6 @@
 # FrameCraft parity with FP PRO
 
-> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-05 · **Change:** minor (M1.bl: roles from a drawing folder's use table) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
+> **Last reviewed:** 2026-11-15 · **Last updated:** 2026-12-10 · **Change:** patch (M1.bm: Profile database opens the Database window) · **Target:** FP PRO 9.7.1 (behaviour from the published English manuals for 6.0, 7.0, 8.0 and 9.5 and the facade module 8.0)
 
 The authoritative assessment of how close FrameCraft is to the incumbent. [`ROADMAP.md`](../ROADMAP.md)
 summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured menu checklist is
@@ -10,7 +10,7 @@ summarises it, [`gaps.md`](gaps.md) is the ranked work list, and the measured me
 
 | Number | Value | Kind |
 |---|---|---|
-| Menu/command breadth | **43.5%** (57 / 131 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-12-03) |
+| Menu/command breadth | **43.1%** (56 / 130 catalogued menu items have a live command) | **measured** (`cargo xtask parity`, 2026-12-10) |
 | Feature breadth (does each feature exist, weighted) | **~38%** | estimated from the area table below |
 | Ready for real work | **~35%** | estimated (dimension table below) |
 | Remaining to alpha | **~5–11 h** one agent | estimated |
@@ -125,6 +125,10 @@ What has run, and where:
 
 ## Revision history
 
+- 2026-12-10: M1.bm, Profile database (Home ▸ Tools) opens the Database window on its profiles,
+  as the incumbent's item starts its archive program; it ran `catalog.list`, which opens nothing.
+  `catalog.list` becomes FrameCraft's own item under Database ▸ Catalogs. Menu breadth 43.5 →
+  43.1% (measured): the item now shares `database.profiles`, counted once. Other scores unchanged.
 - 2026-12-05: M1.bl, roles from a drawing folder's use table: `catalog.importDxf` reads the
   `SHAPES.DAT` the incumbent keeps beside a series' drawings (each profile's use codes and its
   shape) and gives a profile the role its uses name, as the archive import does from the use

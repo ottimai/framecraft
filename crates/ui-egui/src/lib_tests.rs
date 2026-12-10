@@ -345,3 +345,16 @@ fn a_dxf_import_says_what_it_read_and_where_it_went() {
     assert!(line.contains("of catalog ts-70") && line.contains("Use in the active job"), "{line}");
     assert_eq!(done_message("position.add", &json!({}), "New door/window"), "New door/window: done");
 }
+
+#[test]
+fn the_catalog_list_says_how_many_and_which_one_the_job_uses() {
+    // It used to say only "done", so the button seemed to do nothing.
+    let rows = json!([{"name": "Demo", "active": true}, {"name": "TR_590TH", "active": false}]);
+    assert_eq!(done_message("catalog.list", &rows, "Catalogs"), "Catalogs: 2; the job uses Demo");
+    let none_active = json!([{"name": "TR_590TH", "active": false}]);
+    assert_eq!(done_message("catalog.list", &none_active, "Catalogs"), "Catalogs: 1");
+    assert_eq!(done_message("catalog.list", &json!({}), "Catalogs"), "Catalogs: 0");
+    let mut app = FrameApp::new(Session::new());
+    app.invoke("catalog.list").unwrap();
+    assert!(app.ui.status.starts_with("Catalogs: ") && app.ui.status.contains("the job uses"), "{}", app.ui.status);
+}

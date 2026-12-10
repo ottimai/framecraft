@@ -373,3 +373,19 @@ fn a_long_list_field_scrolls_in_a_box_of_eight_rows() {
     }
     assert!(height > 0.0 && height <= 8.0 * row_height + 1.0, "{height} > 8 × {row_height}");
 }
+
+#[test]
+fn the_profile_database_item_opens_the_database_window() {
+    // Home ▸ Tools ▸ Profile database stands for the incumbent's separate archive program. It ran
+    // the catalog list, which opens nothing, so the button seemed not to work.
+    let item = framecraft_engine::catalog::items().find(|m| m.shown() == "Profile database").unwrap();
+    assert!(crate::FrameApp::implemented(item.id));
+    let mut app = app();
+    let r = app.invoke(item.id).unwrap();
+    assert_eq!(r, json!({"window": "database", "table": "profiles"}));
+    assert!(app.database.open);
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx);
+    frame(&mut app, &ctx);
+    assert!(app.ui.error.is_none() && app.database.error.is_none(), "{:?} {:?}", app.ui.error, app.database.error);
+}

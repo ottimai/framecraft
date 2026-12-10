@@ -7,6 +7,16 @@ The milestone ids (M1.ab) are the commits' and [`ROADMAP.md`](ROADMAP.md)'s.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-10
+
+### Fixed
+
+- Home ▸ Tools ▸ Profile database now opens the Database window on the profiles, where the
+  catalog's series, profiles, fittings, glass, colours and the other tables are edited (M1.bm).
+  It used to run the catalog list, which opens nothing and only wrote "done" in the status bar,
+  so the button seemed not to work. The catalog list has its own button, Database ▸ Catalogs ▸
+  Catalogs, and now says how many catalogs there are and which one the job uses.
+
 ## [0.15.0] - 2026-12-05
 
 ### Added

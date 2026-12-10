@@ -471,9 +471,26 @@ pub(crate) fn frame(ctx: &egui::Context, input: egui::RawInput, run_ui: impl FnM
 /// The status bar's line after command `id` (shown as `label`) returned `v`: what a DXF import
 /// read and where it went, else that the command is done.
 fn done_message(id: &str, v: &Value, label: &str) -> String {
-    if id != "catalog.importDxf" {
-        return trf("{command}: done", &[("command", &label)]);
+    match id {
+        "catalog.importDxf" => import_message(v, label),
+        "catalog.list" => catalogs_message(v, label),
+        _ => trf("{command}: done", &[("command", &label)]),
     }
+}
+
+/// The catalog list in one line: how many, and the one the active job uses.
+fn catalogs_message(v: &Value, label: &str) -> String {
+    let rows = v.as_array().map_or(&[][..], Vec::as_slice);
+    let count = rows.len();
+    let active = rows.iter().find(|r| r.get("active").and_then(Value::as_bool) == Some(true));
+    match active.and_then(|r| r.get("name")).and_then(Value::as_str) {
+        Some(name) => trf("{command}: {count}; the job uses {catalog}", &[("command", &label), ("count", &count), ("catalog", &name)]),
+        None => trf("{command}: {count}", &[("command", &label), ("count", &count)]),
+    }
+}
+
+/// What a DXF import read, in one line.
+fn import_message(v: &Value, label: &str) -> String {
     let count = |key: &str| v.get(key).and_then(Value::as_array).map_or(0, Vec::len);
     let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let (profiles, skipped, series, catalog) = (count("imported") + count("replaced"), count("skipped"), text("series"), text("catalog"));
