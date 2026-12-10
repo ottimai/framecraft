@@ -17,7 +17,7 @@ use crate::{EngineError, MAX_CATALOGS, Result, Session, bad, file_access, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        spec!("catalog.list", "Profile database", "{}", false, list),
+        spec!("catalog.list", "Catalogs", "{}", false, list),
         spec!("catalog.info", "Catalog details", "{id? (default: the active job's catalog)}", false, info),
         spec!(
             "catalog.import",

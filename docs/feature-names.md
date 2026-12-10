@@ -10,7 +10,7 @@ the mirror's `RENAMED` table maps the label to FrameCraft's name, and this log s
 
 | Incumbent | FrameCraft | Command | Why |
 |---|---|---|---|
-| Start FP_PRO Database (Home ▸ Tools) | Profile database | `catalog.list` | The label names the incumbent's product. FrameCraft's interface shows no third-party product names |
+| Start FP_PRO Database (Home ▸ Tools) | Profile database | `database.profiles` | The label names the incumbent's product. FrameCraft's interface shows no third-party product names. The incumbent starts its separate archive program; FrameCraft opens its Database window on the profiles |
 | The Database program (a separate window) | Database (ribbon tab) | `catalog.*`, `database.*` | FrameCraft keeps the catalogs and tables a job is priced from in the main window |
 | Job / Lot control panel | Job (ribbon tab) | `job.*`, `calc.*`, `print.*` | The job's actions sit on a ribbon tab instead of a separate panel |
 | Estimate window (opened from the job) | Estimate (ribbon tab) | `calc.estimate`, `job.setPricing` | Same name, on its own tab |
